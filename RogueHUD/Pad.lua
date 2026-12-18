@@ -142,6 +142,8 @@ local function loaded(name)
     return false
 end
 P.Loaded = loaded
+-- Backhand's frames come from the standalone addon or from our embedded copy (Backhand/_Guard.lua).
+local function backhandOn() return loaded("Backhand") or (ns.BH ~= nil and ns.BH.Running()) end
 
 local blz = {}           -- main, pageUnit, anchors[1..4]
 local bh = {}            -- buttons[p][k], panels[p], driver
@@ -1298,7 +1300,7 @@ function P.Apply()
     local d = db()
     if not d then return true end
     local haveBlz = findBlizzard()
-    local haveBh = findBackhand() and loaded("Backhand")
+    local haveBh = findBackhand() and backhandOn()
     local triggerBar = loaded("TriggerBar")
     -- Sections
     local sections = false
@@ -1376,7 +1378,7 @@ function P.StatusText()
         elseif P.paddles then
             parts[#parts + 1] = P.mode == "sections" and "Palettes : sous les sections." or "Palettes : à la place des panneaux de Backhand."
         end
-    elseif not (P.haveBackhand or loaded("Backhand")) then
+    elseif not (P.haveBackhand or backhandOn()) then
         parts[#parts + 1] = "Backhand introuvable."
     end
     if #parts == 0 then return "Barres de Blizzard et de Backhand inchangées." end
@@ -1421,6 +1423,7 @@ function P.RecordLogin()
     found.backhand = { buttons = haveBh, driver = bh.driver ~= nil, activePanel = bh.driver and Enc(attr(bh.driver, "activePanel")) or "none" }
     local addons = {}
     for _, n in ipairs({ "TriggerBar", "Backhand", "Blizzard_GamepadActionBars" }) do addons[n] = loaded(n) end
+    addons.BackhandEmbedded = ns.BH ~= nil and ns.BH.Running() or false
     local cv = {}
     for _, n in ipairs(CVARS) do cv[n] = cvar(n) end
     local apis = {}

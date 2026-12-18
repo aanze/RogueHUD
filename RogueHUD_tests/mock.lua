@@ -42,6 +42,9 @@ end
 
 inCombat = false
 now = 1000
+-- Wall clock (time / date) as the client has them, from the mock clock.
+function time() return 1765000000 + math.floor(now) end
+function date(fmt, t) return os.date(fmt, t or time()) end
 function GetTime() return now end
 function InCombatLockdown() return inCombat end
 -- Item targeting (a spell waiting for an item), as the gamepad bag frame reads it.
@@ -224,8 +227,21 @@ if CONFIG.upt then loaded.UsefulPlatesAndTooltips = true end
 if CONFIG.triggerBar then loaded.TriggerBar = true end
 if CONFIG.backhand then loaded.Backhand = true end
 if CONFIG.gamepad then loaded.Blizzard_GamepadActionBars = true end
+-- Enable state of the standalone Backhand for this character (Enum.AddOnEnableState:
+-- 0 none, 2 all). Default 2: the scenarios written before 0.11.0 keep the
+-- embedded copy inert, as with the standalone addon installed and enabled.
+BH_ENABLE = CONFIG.bhEnable or 2
 C_AddOns = {
     IsAddOnLoaded = function(name) return loaded[name] == true end,
+    GetAddOnEnableState = function(name, character)
+        assert(type(name) == "string", "GetAddOnEnableState(name, character)")
+        if name == "Backhand" then return BH_ENABLE end
+        return loaded[name] and 2 or 0
+    end,
+    GetAddOnMetadata = function(name, field)
+        if name == "Backhand" and field == "Version" then return "0.9.1-test" end
+        return nil
+    end,
     LoadAddOn = function(name)
         if inCombat then violation("LoadAddOn in combat") end
         loaded[name] = true
@@ -436,6 +452,9 @@ function CreateFrame(kind, name, parent, template)
     local f = new(kind, parent, { isFrame = true, name = name, template = template })
     if kind == "AuraContainer" then f.protected = true end
     if type(template) == "string" and template:find("SecureActionButtonTemplate", 1, true) then f.protected = true end
+    -- Template children the embedded Backhand's settings page uses.
+    if template == "InterfaceOptionsCheckButtonTemplate" then f.Text = f:CreateFontString() end
+    if template == "OptionsSliderTemplate" then f.Text, f.Low, f.High = f:CreateFontString(), f:CreateFontString(), f:CreateFontString() end
     if name then _G[name] = f end
     FRAMES[#FRAMES + 1] = f
     return f
@@ -506,10 +525,11 @@ C_TooltipInfo = {
 function GetNumSkillLines() return 1 end
 function GetSkillLineInfo(i) return "Crochetage", false, false, STATE.lockSkill end
 GameTooltip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+SETTINGS_ALL = {}
 if CONFIG.settingsApi then
     Settings = {
         RegisterCanvasLayoutCategory = function(frame, name) return { frame = frame, name = name, GetID = function() return 7 end } end,
-        RegisterAddOnCategory = function(cat) SETTINGS_REG = cat end,
+        RegisterAddOnCategory = function(cat) SETTINGS_REG = cat SETTINGS_ALL[cat.name] = cat end,
     }
 end
 if CONFIG.libs then
@@ -759,6 +779,9 @@ if CONFIG.gamepad then
     function pu:SetActiveActionBar(b) self.activeBar = b end
     function pu:GetCurrentPage() return self.page end
     function pu:SetCurrentPage(p) self.page = p end
+    -- The page tracker's button (Backhand's BackhandPageStep clicks it).
+    pu.PageTracker = CreateFrame("Frame", nil, pu)
+    pu.PageTracker.ChangePageButton = CreateFrame("Button", nil, pu.PageTracker)
     function GamepadMainActionBarFrame:PressActionButton(i, button, down) PRESSED = { i, down } end
     GamepadActionBarEditFrame = CreateFrame("Frame", "GamepadActionBarEditFrame", UIParent)
     GamepadActionBarEditFrame.shown = false
@@ -806,3 +829,75 @@ if CONFIG.backhand then
         end
     end
 end
+
+---------------------------------------------------------------------------
+-- Secure handlers, override bindings and gamepad storage: what the embedded
+-- Backhand (RogueHUD/Backhand) needs. Minimal, but strict where it matters:
+-- protected calls refuse combat, bindings must name an existing button.
+---------------------------------------------------------------------------
+OVERRIDE_BINDINGS = {}        -- key -> { owner, button name }
+function ClearOverrideBindings(owner)
+    if inCombat then violation("ClearOverrideBindings in combat") end
+    for key, b in pairs(OVERRIDE_BINDINGS) do if b.owner == owner then OVERRIDE_BINDINGS[key] = nil end end
+end
+function SetOverrideBindingClick(owner, isPriority, key, buttonName, mouseButton)
+    if inCombat then violation("SetOverrideBindingClick in combat") end
+    assert(type(owner) == "table" and type(key) == "string" and type(buttonName) == "string", "SetOverrideBindingClick args")
+    assert(rawget(_G, buttonName) ~= nil, "SetOverrideBindingClick: no button named " .. buttonName)
+    OVERRIDE_BINDINGS[key] = { owner = owner, button = buttonName, mouse = mouseButton }
+end
+function SetOverrideBinding(owner, isPriority, key, command)
+    if inCombat then violation("SetOverrideBinding in combat") end
+    OVERRIDE_BINDINGS[key] = { owner = owner, command = command }
+end
+function GetBindingAction(key, checkOverride)
+    local b = checkOverride and OVERRIDE_BINDINGS[key]
+    if b then return b.button and ("CLICK " .. b.button .. ":" .. (b.mouse or "LeftButton")) or b.command end
+    return ""
+end
+function GetBindingName(action) return action end
+function RegisterStateDriver(frame, state, condition)
+    if inCombat then violation("RegisterStateDriver in combat") end
+    assert(type(frame) == "table" and type(state) == "string" and type(condition) == "string", "RegisterStateDriver args")
+    frame.stateDrivers = frame.stateDrivers or {}
+    frame.stateDrivers[state] = condition
+end
+function UnregisterStateDriver(frame, state)
+    if inCombat then violation("UnregisterStateDriver in combat") end
+    if frame.stateDrivers then frame.stateDrivers[state] = nil end
+end
+function SecureHandlerSetFrameRef(frame, label, ref)
+    if inCombat then violation("SecureHandlerSetFrameRef in combat") end
+    frame.frameRefs = frame.frameRefs or {}
+    frame.frameRefs[label] = ref
+end
+function methods:SetFrameRef(label, ref) SecureHandlerSetFrameRef(self, label, ref) end
+function methods:WrapScript(frame, script, pre, post)
+    if inCombat then violation("WrapScript in combat") end
+    frame.wrapped = frame.wrapped or {}
+    frame.wrapped[script] = pre
+end
+function methods:Execute(body) self.executed = (self.executed or 0) + 1 end
+function CopyTable(t)
+    local out = {}
+    for k, v in pairs(t) do out[k] = type(v) == "table" and CopyTable(v) or v end
+    return out
+end
+-- Gamepad action storage: slots 181-436 (pet storage starts lower, at 11).
+C_GamepadUI = {
+    GetFirstGamepadActionStorageSlotIndex = function() return 181 end,
+    GetFirstGamepadPetActionStorageSlotIndex = function() return 11 end,
+    IsValidGamepadActionStorageSlotIndex = function(slot) return type(slot) == "number" and slot >= 181 and slot <= 436 end,
+    GetFirstGamepadActionBarStorageSlotIndexForActiveStance = function() return 101 end,
+}
+-- Global action API (the embedded Backhand calls these directly), on the same ACTIONS.
+function GetActionTexture(slot) return C_ActionBar.GetActionTexture(slot) end
+function IsUsableAction(slot) return C_ActionBar.IsUsableAction(slot) end
+function IsActionInRange(slot) return C_ActionBar.IsActionInRange(slot) end
+function GetActionCount(slot) local a = ACTIONS[slot] return a and a.count or 0 end
+function GetActionInfo(slot) if ACTIONS[slot] then return "spell", 1752 end return nil end
+function GetActionText() return nil end
+function IsCurrentAction() return false end
+function IsAutoRepeatAction() return false end
+function IsAttackAction() return false end
+function IsEquippedAction() return false end

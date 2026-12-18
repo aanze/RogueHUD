@@ -15,7 +15,7 @@ def toc_files():
     for line in open(os.path.join(ADDON, "RogueHUD.toc"), encoding="utf-8"):
         line = line.strip()
         if line and not line.startswith("#"):
-            files.append(line)
+            files.append(line.replace("\\", os.sep))
     return files
 
 
@@ -2283,6 +2283,143 @@ def pad_runs():
     r.check()
 
 
+BH_DB = """{ version = 8, paddleKeys = { P1 = 'F13', P2 = 'F14', P3 = 'F15', P4 = 'F16' },
+    paddleBehaviors = { P1 = 'action', P2 = 'action', P3 = 'action', P4 = 'next' }, hudScale = 1.1, gamepadOnly = true,
+    panelPositions = {}, nativeSlots = {}, fallbackActions = { {}, {}, {}, {} } }"""
+BH_CHAR = """{ nativeSlots = { 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416 },
+    fallbackActions = { {}, {}, {}, {} } }"""
+BH_GLOBALS = ["BackhandSecureDriver", "BackhandStanceDriver", "BackhandPageStep", "BackhandPageNavHeader",
+              "BackhandPagePrevious", "BackhandPageNext", "BackhandPanel1", "BackhandButton1_1", "BackhandButton4_4",
+              "SLASH_BACKHAND1", "SlashCmdList.BACKHAND", "BackhandDB", "BackhandCharDB", "RH.BackhandNS"]
+DUMP = """
+function Dump(t, seen)
+    if type(t) ~= 'table' then return tostring(t) end
+    local keys = {}
+    for k in pairs(t) do keys[#keys + 1] = k end
+    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    local out = {}
+    for _, k in ipairs(keys) do out[#out + 1] = tostring(k) .. '=' .. Dump(t[k]) end
+    return '{' .. table.concat(out, ',') .. '}'
+end
+"""
+
+
+def backhand_embed_runs():
+    """0.11.0: Backhand embedded in RogueHUD (Backhand/_Guard.lua), its import and its guard."""
+    nothing = lambda names: " and ".join(f"{n} == nil" for n in names)
+
+    # 1. Standalone Backhand enabled and loaded: the embedded copy is inert,
+    #    RogueHUD only takes read-only snapshots at login and logout.
+    r = Run("backhand : addon séparé actif", gamepad=True, backhand=True, bhEnable=2, settingsApi=True)
+    r.lua.globals().RH = r.ns
+    r.do(DUMP + f"BackhandDB = {BH_DB}; BackhandCharDB = {BH_CHAR}; BEFORE = Dump(BackhandDB) .. Dump(BackhandCharDB)")
+    r.expect("RH.BH.mode == 'standalone' and RH.BackhandLoader == nil and #RH.BH.files == 0", "inert from the first line")
+    r.do(LOGIN)
+    r.expect(nothing(["BackhandStanceDriver", "BackhandPageStep", "BackhandRouter1", "SLASH_BACKHAND1",
+                      "SlashCmdList.BACKHAND", "RH.BackhandNS", "RogueHUD_BackhandDB", "RogueHUD_BackhandCharDB"])
+             + " and next(OVERRIDE_BINDINGS) == nil and SETTINGS_ALL.Backhand == nil and SETTINGS_ALL.RogueHUD ~= nil", "no Backhand frame, global, binding or settings page from us")
+    r.expect("RogueHUDDB.backhandImport.db.paddleKeys.P1 == 'F13' and RogueHUDDB.backhandImport.db ~= BackhandDB "
+             "and RogueHUDDB.backhandImport.version == '0.9.1-test' and type(RogueHUDDB.backhandImport.at) == 'number'",
+             "account snapshot at login (deep copy)")
+    r.expect("RogueHUDCharDB.backhandImport.char.nativeSlots[16] == 416 and RogueHUDCharDB.backhandImport.char ~= BackhandCharDB",
+             "character snapshot at login")
+    r.expect("RogueHUDDB.diag.bh[1].what == 'decision' and RogueHUDDB.diag.bh[1].mode == 'standalone' "
+             "and RogueHUDDB.diag.bh[2].what == 'snapshot' and RogueHUDDB.diag.bh[2].dbKeys == 8 "
+             "and RogueHUDDB.diag.bh[2].paddleKeys == nil", "journal: decision and key counts, not the content")
+    r.expect("Dump(BackhandDB) .. Dump(BackhandCharDB) == BEFORE", "Backhand's tables not written")
+    # Backhand changes a setting during the session: the logout snapshot follows.
+    r.do("BackhandDB.hudScale = 1.3; BEFORE = Dump(BackhandDB) .. Dump(BackhandCharDB); Advance(60); Fire('PLAYER_LOGOUT')")
+    r.expect("RogueHUDDB.backhandImport.db.hudScale == 1.3 and RogueHUDDB.diag.bh[3].reason == 'logout'", "snapshot again at logout")
+    r.expect("Dump(BackhandDB) .. Dump(BackhandCharDB) == BEFORE", "still not written at logout")
+    r.expect("RH.BH.StatusText():find('Backhand %(addon séparé%) est actif : la copie intégrée est en veille%. Réglages importés le') ~= nil",
+             "status: standalone")
+    r.do("Slash(''); Advance(0.1)")
+    r.expect("RH.modules.Options.bhStatus.text:find('en veille') ~= nil and RH.modules.Options.ctl.gpEmbed ~= nil", "options: check box and status")
+    r.check()
+
+    # 1b. Standalone enabled but not loaded: still inert, and the status says so.
+    r = Run("backhand : séparé activé, non chargé", gamepad=True, bhEnable=2)
+    r.lua.globals().RH = r.ns
+    r.do(LOGIN)
+    r.expect("RH.BH.mode == 'standalone' and BackhandSecureDriver == nil and RogueHUDDB.backhandImport == nil "
+             "and RH.BH.StatusText():find(\"n'est pas chargé : aucune palette active\") ~= nil", "inert, no snapshot, status")
+    r.check()
+
+    # 2. Standalone disabled, import present: seeded, frames as Backhand makes them.
+    r = Run("backhand : intégré, import", gamepad=True, bhEnable=0, settingsApi=True)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.BH.mode == 'pending' and #RH.BH.files == 15 and BackhandSecureDriver == nil", "file load: bodies kept, nothing run")
+    r.do(f"""RogueHUDDB = {{ gp = {{ paddles = true }}, backhandImport = {{ db = {BH_DB}, at = 1765000000, version = '0.9.1-test' }} }}
+RogueHUDCharDB = {{ backhandImport = {{ char = {BH_CHAR}, at = 1765000000 }} }}
+for i = 1, 16 do ACTIONS[400 + i] = {{ tex = 9400 + i }} end
+""" + LOGIN)
+    r.expect("RH.BH.mode == 'embedded' and RH.BH.error == nil", "embedded copy running")
+    r.expect(" and ".join(f"{n} ~= nil" for n in BH_GLOBALS), "Backhand's frames and globals under their own names")
+    r.expect("BackhandDB == RogueHUD_BackhandDB and BackhandCharDB == RogueHUD_BackhandCharDB "
+             "and RogueHUD_BackhandDB ~= RogueHUDDB.backhandImport.db and RogueHUD_BackhandDB.paddleKeys.P1 == 'F13' "
+             "and RogueHUD_BackhandDB.hudScale == 1.1", "seeded from the import (deep copy), aliased")
+    r.expect("RogueHUD_BackhandCharDB.nativeSlots[1] == 401 and RH.BackhandNS.nativeStorageEnabled == true "
+             "and RH.BackhandNS.nativeStorageStatus == 'using previously reserved C_GamepadUI slots'", "imported slots reused")
+    r.expect("BackhandButton1_1:GetAttribute('type') == 'action' and BackhandButton1_1:GetAttribute('action') == 401 "
+             "and BackhandButton2_3:GetAttribute('action') == 407", "a paddle button holds the imported slot")
+    r.expect("BackhandButton1_1.protected and BackhandSecureDriver.template == 'SecureHandlerStateTemplate'", "secure templates")
+    r.expect("OVERRIDE_BINDINGS.F13 ~= nil and OVERRIDE_BINDINGS.F13.button:find('^Backhand') ~= nil "
+             "and OVERRIDE_BINDINGS.PADPADDLE1 == nil", "paddle keys bound from the imported mapping")
+    r.expect("BackhandButton1_1.visual.slotArt.texture == 'Interface\\\\AddOns\\\\RogueHUD\\\\Backhand\\\\Media\\\\SlotBase'",
+             "media from RogueHUD's folder")
+    r.expect("SETTINGS_ALL.Backhand ~= nil", "Backhand's own settings page registered (Blizzard Settings panel)")
+    r.expect("RH.BackhandNS ~= RH and RH.PANELS == nil and RH.addon == nil and RH.BackhandNS.PANELS ~= nil", "private namespace")
+    r.expect("RogueHUDDB.diag.bh[1].mode == 'embedded' and RogueHUDDB.diag.bh[2].what == 'seed' "
+             "and RogueHUDDB.diag.bh[2].db == 1765000000 and RogueHUDDB.diag.bh[2].char == 1765000000", "journal: seed")
+    r.expect("RH.modules.Pad.mode == 'paddles' and RH.modules.Pad.haveBackhand and BackhandButton1_1.visual.alpha == 0 "
+             "and RH.modules.Pad.padGroups[1].pads[1].icon.texture == 9401", "our mirror finds the embedded buttons")
+    r.expect("RogueHUDDB.diag.gp.login.addons.BackhandEmbedded == true and RogueHUDDB.diag.gp.login.addons.Backhand == false",
+             "login record knows the embedded copy")
+    r.expect("RH.BH.StatusText():find('^Backhand intégré actif %(réglages importés le') ~= nil", "status: embedded, imported")
+    r.do("SlashCmdList.BACKHAND('keys')")
+    r.expect("table.concat(CHAT, ' '):find('P1: Keyboard F13') ~= nil", "/backhand works")
+    r.do("Fire('PLAYER_LOGOUT')")
+    r.expect("RogueHUD_BackhandDB == BackhandDB and RogueHUDDB.diag.bh[3] == nil", "logout: stored copy kept, no snapshot")
+    r.check()
+
+    # 2b. Next session: the stored copy is not empty, the import is not applied again.
+    r = Run("backhand : intégré, session suivante", gamepad=True, bhEnable=0)
+    r.lua.globals().RH = r.ns
+    r.do(f"""RogueHUDDB = {{ backhandImport = {{ db = {BH_DB}, at = 1765000000 }} }}
+RogueHUDCharDB = {{ backhandImport = {{ char = {BH_CHAR}, at = 1765000000 }} }}
+RogueHUD_BackhandDB = {BH_DB}; RogueHUD_BackhandDB.paddleKeys.P1 = 'F20'
+RogueHUD_BackhandCharDB = {BH_CHAR}
+""" + LOGIN)
+    r.expect("RH.BH.mode == 'embedded' and BackhandDB.paddleKeys.P1 == 'F20' and OVERRIDE_BINDINGS.F20 ~= nil "
+             "and RH.BH.seeded.db == nil", "stored copy wins, no reseed")
+    r.check()
+
+    # 3. Standalone disabled, no import: Backhand's defaults; any class.
+    r = Run("backhand : intégré, sans import", gamepad=True, bhEnable=0)
+    r.lua.globals().RH = r.ns
+    r.do("STATE.class = 'WARRIOR'" + LOGIN)
+    r.expect("RH.isRogue ~= true and RH.BH.mode == 'embedded'", "runs for every class")
+    r.expect("RogueHUD_BackhandDB.paddleKeys.P1 == 'PADPADDLE1' and RogueHUD_BackhandDB.version == 8 "
+             "and #RogueHUD_BackhandCharDB.nativeSlots == 16 and RogueHUD_BackhandCharDB.nativeSlots[16] == 436",
+             "defaults, slots reserved by Backhand itself")
+    r.expect("RogueHUDDB.diag.bh[2].what == 'seed' and RogueHUDDB.diag.bh[2].db == false", "journal: nothing to seed")
+    r.expect("RH.BH.StatusText():find('réglages par défaut : aucun import trouvé') ~= nil "
+             "and RH.BH.StatusText():find('réactive Backhand') ~= nil", "status: defaults, how to import")
+    r.check()
+
+    # 4. Setting off: inert even with the standalone addon disabled.
+    r = Run("backhand : intégré désactivé", gamepad=True, bhEnable=0)
+    r.lua.globals().RH = r.ns
+    r.do("RogueHUDDB = { gp = { embedBackhand = false, paddles = true } }" + LOGIN)
+    r.expect("RH.BH.mode == 'off' and RH.BackhandLoader == nil and #RH.BH.files == 0", "off")
+    r.expect(nothing(BH_GLOBALS + ["RogueHUD_BackhandDB"]) + " and next(OVERRIDE_BINDINGS) == nil", "nothing created")
+    r.expect("RH.BH.StatusText():find('^Backhand intégré désactivé%.') ~= nil and RH.modules.Pad.why.paddles == 'Backhand not found'",
+             "status and mirror")
+    r.do("Slash(''); RH.modules.Options.ctl.gpEmbed.scripts.OnClick()")
+    r.expect("RH.db.gp.embedBackhand == true and RH.modules.Options.status.text:find('/reload') ~= nil", "check box: saved, asks for /reload")
+    r.check()
+
+
 def licence_runs():
     """0.9.0: GPL-3.0-or-later, credits, adapted-file header."""
     def read(name):
@@ -2293,10 +2430,11 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.10.2" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.0" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
-    for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):
+    for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
+                 "SillyNameRandomNumber", "snrn-Pontus/Backhand"):
         if need not in cr:
             errors.append("CREDITS.md: " + need)
     head = read("KillModel.lua")[:3000]
@@ -2304,6 +2442,14 @@ def licence_runs():
                  "Modules/DoTInfo/DeathMark.lua", "Modules/DoTInfo/Modifiers.lua", "Core/Meter.lua"):
         if need not in head:
             errors.append("KillModel.lua header: " + need)
+    # 0.11.0: embedded Backhand keeps its MIT notice and a header on every file.
+    if "Copyright (c) 2026 SillyNameRandomNumber" not in read(os.path.join("Backhand", "LICENSE")):
+        errors.append("Backhand/LICENSE")
+    for f in toc_files():
+        if f.startswith("Backhand" + os.sep) and not f.endswith("_Guard.lua"):
+            head = read(f)[:400]
+            if "SillyNameRandomNumber" not in head or "lines marked RHUD" not in head:
+                errors.append(f + ": origin header")
     if os.path.exists(os.path.join(ADDON, "KillLearn.lua")) or "KillLearn" in read("RogueHUD.toc"):
         errors.append("KillLearn.lua should be gone")
     if errors:
@@ -2349,6 +2495,7 @@ if __name__ == "__main__":
     cannibal_runs()
     ghostly_runs()
     pad_runs()
+    backhand_embed_runs()
     licence_runs()
     s = static_review()
     print("static review, lines to inspect by hand:", len(s))

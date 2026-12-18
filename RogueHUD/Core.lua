@@ -1,6 +1,6 @@
 -- RogueHUD core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "0.10.2"
+ns.VERSION = "0.11.0"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 BINDING_HEADER_ROGUEHUD = "RogueHUD"
@@ -157,6 +157,7 @@ ns.DEFAULTS = {
         style = "filet",     --   "filet", "ecrin" or "galet"
         inactive = 0.6,      --   opacity of the sections not in use
         quiet = true,        --   out of combat with no hostile target: whole bar at 65 %
+        embedBackhand = true, -- run the embedded Backhand when the standalone addon is not enabled (after /reload)
     },
     reminders = {            -- per spell: "lancer", "savoir" or "off"
         kick = "savoir",     -- Kick's own "ready again" pop; the interrupt alert is interruptAlert
@@ -537,6 +538,7 @@ function ns.Migrate(db)
     local a = tonumber(gp.inactive) or ns.DEFAULTS.gp.inactive
     gp.inactive = math.max(0.1, math.min(1, a))
     gp.sections, gp.paddles, gp.quiet = gp.sections == true, gp.paddles == true, gp.quiet ~= false
+    gp.embedBackhand = gp.embedBackhand ~= false
     db.interruptAlert = db.interruptAlert ~= false
 end
 

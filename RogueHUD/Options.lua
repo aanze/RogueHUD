@@ -313,6 +313,19 @@ local function build()
     O.gpStatus:SetWidth(WIDTH - PAD * 2)
     Call(O.gpStatus.SetWordWrap, O.gpStatus, true)
     place(O.gpStatus, 34)
+    -- Embedded Backhand (Backhand/_Guard.lua): read once per load, so a change needs a /reload.
+    O.ctl.gpEmbed = W.Check(content, "Palettes gérées par RogueHUD (Backhand intégré) — après /reload",
+        function() return ns.db.gp.embedBackhand ~= false end,
+        function(v)
+            ns.db.gp.embedBackhand = v and true or false
+            say("Rechargez l'interface (/reload) pour appliquer.", COL.gold)
+        end)
+    O.ctl.gpEmbed:SetWidth(WIDTH - PAD * 2)
+    place(O.ctl.gpEmbed, 26) controls[#controls + 1] = O.ctl.gpEmbed
+    O.bhStatus = W.Label(content, "", 11, COL.mute)
+    O.bhStatus:SetWidth(WIDTH - PAD * 2)
+    Call(O.bhStatus.SetWordWrap, O.bhStatus, true)
+    place(O.bhStatus, 46)
 
     header("Utilitaires")
     O.ctl.poisons = W.Check(content, "Poisons des armes (clic : appliquer le dernier poison)",
@@ -494,6 +507,7 @@ function O.Refresh()
             or "Aucun sort d'interruption connu.")
     end
     if O.gpStatus and ns.modules.Pad then O.gpStatus:SetText(ns.modules.Pad.StatusText()) end
+    if O.bhStatus and ns.BH then O.bhStatus:SetText(ns.BH.StatusText()) end
     O.did:SetShown(DID.Loaded())
     O.did.text:SetText(DID.Status())
     local K = ns.modules.Kill

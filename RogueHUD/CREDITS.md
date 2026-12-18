@@ -104,6 +104,43 @@ icon's skull, and the unit frame art in branding/) belong to Blizzard
 Entertainment and are not covered by this license.
 ```
 
+### Backhand — SillyNameRandomNumber (MIT)
+
+Upstream: https://github.com/snrn-Pontus/Backhand. Version embedded: 0.9.1
+with upstream pull requests #23 and #26 ("0.9.1-stance").
+
+`Backhand/` holds Backhand's Lua files and its `Media/` textures, embedded so
+the paddle slots can run without the separate addon (see `Backhand/_Guard.lua`,
+RogueHUD's own loader, GPL-3.0-or-later). The files stay under the MIT
+licence; its notice is kept in `Backhand/LICENSE` and below. Each file starts
+with a short origin header; every changed line ends with `-- RHUD`: the file
+body is handed to the loader (first and last line), the texture folder
+(`Core.lua`) and the version shown by `/backhand diag` (`Diagnostics.lua`).
+
+```
+MIT License
+
+Copyright (c) 2026 SillyNameRandomNumber
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Facts only (no code)
 
 RoguecraftForever and RogueResources are all rights reserved: RogueHUD uses
