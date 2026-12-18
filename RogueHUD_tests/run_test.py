@@ -1624,6 +1624,8 @@ def kill_runs():
              "marker at the 3-point estimate (low end 300), health above: not lit")
     r.do("STATE.targetCP = 5; Fire('UNIT_POWER_UPDATE', 'player', 'COMBO_POINTS'); Advance(0.1)")
     r.expect(f"{K}.marker.value == 500", "marker moves with combo points")
+    r.expect(f"{K}.marker.cap.texture:find('caret$') ~= nil and {K}.marker.cap.points[1][2] == {K}.marker.barTexture and {K}.marker.line.points[1][5] == 0",
+             "marker: gold line inside the bar under a chevron (no pale overflowing line)")
     r.do("STATE.tHealth = 400; Fire('UNIT_HEALTH', 'target'); Advance(0.1)")
     r.expect(f"GateShows({K}.exec) and GateShows({K}.zone) and GateShows({K}.sug) and GateShows({K}.sugName)", "health under 450: execute lit, Éviscération suggested")
     r.expect(f"{K}.sug._level > RH.modules.RotationUI.layer._level and {K}.sug._level > RH.modules.Reminders.layers.shank._level and {K}.sugName.text.text == 'Sort11300'",
@@ -1636,10 +1638,12 @@ def kill_runs():
     r.expect(f"not {K}.slice.shown and not GateShows({K}.skull)", "slice and skull settings off")
     r.expect("""(function() local t, e, b = false, false, false
         for _, x in ipairs(RogueHUDDB.diag.kill) do
-            if x.ev == 'thresholds' then t = true end
+            if x.ev == 'thresholds' then return false end
             if x.ev == 'evis read' and x.source == 'description' then e = true end
             if x.ev == 'bleed cast' then b = true end
-        end return t and e and b end)()""", "diag: thresholds, Eviscerate source, bleed casts")
+        end
+        for _, x in ipairs(RogueHUDDB.diag.killThresholds) do if x.ev == 'thresholds' then t = true end end
+        return t and e and b end)()""", "diag: Eviscerate source and bleed casts kept apart from the many thresholds")
     # Ambiguous Eviscerate description -> table for the known rank.
     r2 = Run("mise à mort table")
     r2.do("STATE.desc = { [11300] = 'Finisseur qui inflige des dégâts.' }" + LOGIN)
@@ -2048,7 +2052,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.9.6" not in read("RogueHUD.toc"):
+    if "## Version: 0.9.7" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):

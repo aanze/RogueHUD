@@ -329,10 +329,17 @@ local function build()
     marker.line:SetTexture(C.WHITE)
     marker.line:SetWidth(2)
     local mf = marker:GetStatusBarTexture()
-    marker.line:SetPoint("TOP", mf, "TOPRIGHT", 0, 2)
-    marker.line:SetPoint("BOTTOM", mf, "BOTTOMRIGHT", 0, -2)
-    marker.line:SetVertexColor(COL.bone[1], COL.bone[2], COL.bone[3])
-    marker.line:SetAlpha(0.7)
+    marker.line:SetPoint("TOP", mf, "TOPRIGHT", 0, 0)
+    marker.line:SetPoint("BOTTOM", mf, "BOTTOMRIGHT", 0, 0)
+    -- Gold, inside the bar, under a small gold chevron above it: up to 0.9.6
+    -- it was a pale line overflowing the bar, taken in game for a glitch.
+    marker.line:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3])
+    marker.line:SetAlpha(0.9)
+    marker.cap = marker:CreateTexture(nil, "OVERLAY", nil, 1)
+    marker.cap:SetTexture(C.MEDIA .. "caret")             -- points down
+    marker.cap:SetSize(10, 10)
+    marker.cap:SetPoint("BOTTOM", mf, "TOPRIGHT", 0, -2)
+    marker.cap:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3])
     -- Lit zone: a gate over the zone [bar start .. marker], content = glow.
     zone = ns.SecretGate(marker, 4000)
     zone:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
@@ -515,8 +522,15 @@ function K.Diag(ev, extra)
     db.kill = db.kill or {}
     local e = { t = GetTime(), ev = ev }
     if extra then for k, v in pairs(extra) do e[k] = v end end
-    if #db.kill >= 60 then table.remove(db.kill, 1) end
-    db.kill[#db.kill + 1] = e
+    -- The thresholds change at every combo point: their own ring, so they do
+    -- not push the rare entries (bleed cast, slice drawn) out of the journal.
+    local ring, cap = db.kill, 60
+    if ev == "thresholds" then
+        db.killThresholds = db.killThresholds or {}
+        ring, cap = db.killThresholds, 40
+    end
+    if #ring >= cap then table.remove(ring, 1) end
+    ring[#ring + 1] = e
 end
 
 -- Preview (/rhud test): bleeds, then bleeds killing, then execute, 3 s each.
