@@ -1606,7 +1606,10 @@ def kill_runs():
              "slice: inside the fill, at its leading edge, on the secret max")
     r.expect(f"{K}.slice.bar.width == RH.modules.Console.foe.hp:GetWidth() and {K}.slice.bar.width > 0",
              "slice bar has the health bar's width (two right anchors alone drew nothing in game)")
-    r.expect(f"{K}.slice.hatch ~= nil and {K}.slice.hatch.texture:find('hatch$') ~= nil", "slice is hatched")
+    r.expect(f"{K}.slice.hatchBar.barTexture.texture:find('hatch%-wide$') ~= nil and {K}.slice.hatchBar.reverse "
+             f"and {K}.slice.hatchBar.value == {K}.slice.bar.value and issecretvalue({K}.slice.hatchBar.max) "
+             f"and {K}.slice.hatchBar.width == {K}.slice.bar.width",
+             "slice is hatched: a status bar with the hatch as its own texture, same range and value (no tiled region)")
     r.expect(f"GateShows({K}.skull)", "skull: 900 x 0.95 = 855 >= 700 health")
     r.do("Advance(4.5)")
     r.expect(f"not GateShows({K}.skull)", "4.6 s later (2 ticks gone): 675 x 0.95 < 700 -> no skull")
@@ -1957,7 +1960,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.9.4" not in read("RogueHUD.toc"):
+    if "## Version: 0.9.5" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):

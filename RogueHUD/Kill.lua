@@ -249,7 +249,7 @@ end)
 local slice, skull, execBox, marker, zone, sug, sugName
 K.SKULL = C.MEDIA .. "kill-skull"
 K.EXEC = C.MEDIA .. "kill-exec"
-K.HATCH = C.MEDIA .. "hatch"
+K.HATCH = C.MEDIA .. "hatch-wide"
 
 -- The target health bar's width: the setting (what the layout uses), or the
 -- frame's own answer when it is a real size.
@@ -299,13 +299,20 @@ local function build()
     local sf = slice.bar:GetStatusBarTexture()
     slice.edge:SetPoint("TOPLEFT", sf, "TOPLEFT", 0, 0)
     slice.edge:SetPoint("BOTTOMLEFT", sf, "BOTTOMLEFT", 0, 0)
-    -- Diagonal hatching over the slice (its own tiled texture, laid on the
-    -- fill's rectangle): the part of the health the bleeds will still take.
-    slice.hatch = slice.bar:CreateTexture(nil, "ARTWORK", nil, 2)
-    if not pcall(slice.hatch.SetTexture, slice.hatch, K.HATCH, "REPEAT", "REPEAT") then slice.hatch:SetTexture(K.HATCH) end
-    Call(slice.hatch.SetHorizTile, slice.hatch, true)
-    Call(slice.hatch.SetVertTile, slice.hatch, true)
-    slice.hatch:SetAllPoints(sf)
+    -- Diagonal hatching: a second status bar on the same range and value,
+    -- whose own texture is the hatch (the game shows the part the fill
+    -- covers). A tiled texture laid on the fill's rectangle did not draw in
+    -- combat (0.9.2 - 0.9.4: only the pale line showed).
+    slice.hatchBar = CreateFrame("StatusBar", nil, slice)
+    slice.hatchBar:EnableMouse(false)
+    slice.hatchBar:SetStatusBarTexture(K.HATCH)
+    slice.hatchBar:SetReverseFill(true)
+    slice.hatchBar:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, 0)
+    slice.hatchBar:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
+    slice.hatchBar:SetWidth(K.BarWidth())
+    slice.hatchBar:SetMinMaxValues(0, 1)
+    slice.hatchBar:SetValue(0)
+    slice.hatchBar:SetFrameLevel(base + 2)
     K.slice = slice
 
     -- 3. Execute marker: a transparent bar over the health bar, the marker at
@@ -393,6 +400,7 @@ function K.Layout()
     local slot = C.foe.killSlot
     slot:SetSize(s * 2 + 4, s)
     slice.bar:SetWidth(K.BarWidth())
+    slice.hatchBar:SetWidth(K.BarWidth())
     skull:ClearAllPoints() skull:SetPoint("LEFT", slot, "LEFT", 0, 0) skull:SetSize(s, s)
     skull.content:SetWidth(s)
     execBox:ClearAllPoints() execBox:SetPoint("LEFT", skull, "RIGHT", 4, 0) execBox:SetSize(s, s)
@@ -413,8 +421,8 @@ function K.Skin()
     local s = ns.modules.Bars and ns.modules.Bars.Skin() or "satin"
     -- A darker, red-tinted slice inside the fill; a faint line where it starts.
     -- A light dark veil, dark hatching on top, a pale line where it starts.
-    slice.bar:SetStatusBarColor(0.1, 0.01, 0.01, 0.22)
-    slice.hatch:SetVertexColor(0.08, 0.015, 0.015) slice.hatch:SetAlpha(0.72)
+    slice.bar:SetStatusBarColor(0.1, 0.01, 0.01, 0.18)
+    slice.hatchBar:SetStatusBarColor(0.07, 0.012, 0.012, 0.8)
     slice.edge:SetVertexColor(1, 0.9, 0.82) slice.edge:SetAlpha(0.7)
 end
 
@@ -439,6 +447,8 @@ function K.Update()
     if hostile and db.killSlice ~= false and bleed > 0 then
         pcall(slice.bar.SetMinMaxValues, slice.bar, 0, max)
         slice.bar:SetValue(bleed)
+        pcall(slice.hatchBar.SetMinMaxValues, slice.hatchBar, 0, max)
+        slice.hatchBar:SetValue(bleed)
         slice:Show()
         if not K.sliceNoted then
             K.sliceNoted = true
@@ -448,8 +458,8 @@ function K.Update()
             K.Diag("slice drawn", { bleed = math.floor(bleed), combat = ns.InCombat(), maxSecret = IsSecret(max),
                 shown = n(slice, "IsShown"), visible = n(slice, "IsVisible"), alpha = n(slice, "GetEffectiveAlpha"),
                 windowW = n(slice, "GetWidth"), barW = n(slice.bar, "GetWidth"), fillW = n(sf, "GetWidth"),
-                level = n(slice, "GetFrameLevel"), hpLevel = n(C.foe.hp, "GetFrameLevel"), hatch = n(slice.hatch, "GetTexture"),
-                hatchShown = n(slice.hatch, "IsVisible") })
+                level = n(slice, "GetFrameLevel"), hpLevel = n(C.foe.hp, "GetFrameLevel"), hatch = n(slice.hatchBar:GetStatusBarTexture(), "GetTexture"),
+                hatchShown = n(slice.hatchBar, "IsVisible"), hatchLevel = n(slice.hatchBar, "GetFrameLevel") })
         end
     else
         slice:Hide()
@@ -517,6 +527,7 @@ function K.SetTest(on, phase)
     phase = phase or 1
     local hp = 50
     slice.bar:SetMinMaxValues(0, 100) slice.bar:SetValue(phase == 1 and 20 or 60) slice:Show()
+    slice.hatchBar:SetMinMaxValues(0, 100) slice.hatchBar:SetValue(phase == 1 and 20 or 60)
     skull:Update(hp, phase == 2 and 60 or 10)
     marker:SetMinMaxValues(0, 100) marker:SetValue(phase == 3 and 55 or 35) marker:Show()
     zone:Update(hp, phase == 3 and 55 or 35)
