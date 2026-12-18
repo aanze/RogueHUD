@@ -2239,6 +2239,11 @@ def pad_runs():
     r.expect(f"{P}.padGroups[1].pads[1].icon.texture == 7201 and {P}.padGroups[1].pads[4].points[1][4] == 102", "paddle-only row")
     r.do("BackhandSecureDriver:SetAttribute('activePanel', 2); Advance(0.3)")
     r.expect(f"{P}.panel == 2 and #RogueHUDDB.diag.gp.panel >= 1", "Backhand's active panel followed and journaled")
+    # In game the attribute stays at 1: Backhand's own panel.isActive wins.
+    r.do("for i = 1, 4 do _G['BackhandPanel' .. i].isActive = (i == 3) end; Advance(0.05)")
+    r.expect(f"{P}.panel == 3 and RogueHUDDB.diag.gp.panel[#RogueHUDDB.diag.gp.panel].how == 'isActive'",
+             "panel.isActive beats the stuck attribute, within a frame")
+    r.do("for i = 1, 4 do _G['BackhandPanel' .. i].isActive = nil end")
     r.do("RH.modules.Options.ctl.gpPaddles.scripts.OnClick(); Advance(0.1)")
     r.expect(f"{P}.mode == 'off' and not RogueHUDPadPaddles1.shown and " + visuals(1)
              + " and BackhandPanel1.focusBackground.alpha == 0.375 and BackhandPanel2.modifierIcon.alpha == 1",
@@ -2286,7 +2291,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.10.0" not in read("RogueHUD.toc"):
+    if "## Version: 0.10.1" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):

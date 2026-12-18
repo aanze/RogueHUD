@@ -864,6 +864,7 @@ local function build()
     root.driver:SetScript("OnUpdate", function(_, elapsed)
         if P.mode == "off" then return end
         if P.dirty then P.dirty = false P.Refresh() end
+        P.TrackPanel()
         P.PollPaddlePress()
         acc = acc + (elapsed or 0)
         if acc >= P.POLL then acc = 0 P.Poll() end
@@ -1040,12 +1041,6 @@ function P.Poll()
                 if b ~= s.source or paddleIdentity(b) ~= s.ident then changed = true end
             end
         end
-        local panel = bh.driver and tonumber(attr(bh.driver, "activePanel"))
-        if panel and panel ~= P.panel then
-            journal("panel", { from = P.panel, to = panel })
-            P.panel = panel
-            if P.mode == "paddles" then P.Look() end
-        end
     end
     if changed then P.Refresh() return end
     -- Range only.
@@ -1147,6 +1142,34 @@ end
 
 -- Re-dress the slots whose press / range state changed; a lost release
 -- (bar switched mid-press) clears after a second.
+-- Which Backhand panel the triggers select. The secure driver's
+-- "activePanel" attribute was seen stuck at 1 in game while the triggers
+-- were held, so Backhand's own plain field panel.isActive (what its visuals
+-- follow) comes first; the attribute is only the fallback.
+function P.BackhandPanel()
+    local seen = false
+    for i = 1, 4 do
+        local panel = bh.panels and bh.panels[i]
+        local on = panel and RawField(panel, "isActive")
+        if on ~= nil then seen = true end
+        if on == true then return i, "isActive" end
+    end
+    if seen then return nil end
+    local v = bh.driver and tonumber(attr(bh.driver, "activePanel"))
+    return v, "attribute"
+end
+
+-- Every frame: a trigger press must light its paddle row at once.
+function P.TrackPanel()
+    if not P.paddles then return end
+    local panel, how = P.BackhandPanel()
+    if panel and panel ~= P.panel then
+        journal("panel", { from = P.panel, to = panel, how = how })
+        P.panel = panel
+        if P.mode == "paddles" then P.Look() end
+    end
+end
+
 function P.UpdatePress()
     local now = GetTime()
     for s, at in pairs(pressed) do
@@ -1301,7 +1324,7 @@ function P.Apply()
         P.active = sectionOf(bar) or P.active or 1
     end
     if paddles then
-        P.panel = (bh.driver and tonumber(attr(bh.driver, "activePanel"))) or P.panel or 1
+        P.panel = P.BackhandPanel() or P.panel or 1
     end
     P.Place()
     P.shown = nil
