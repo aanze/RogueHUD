@@ -221,6 +221,9 @@ end
 -- Blizzard_AuraContainer is load-on-demand: its enum exists only once loaded.
 local loaded = {}
 if CONFIG.upt then loaded.UsefulPlatesAndTooltips = true end
+if CONFIG.triggerBar then loaded.TriggerBar = true end
+if CONFIG.backhand then loaded.Backhand = true end
+if CONFIG.gamepad then loaded.Blizzard_GamepadActionBars = true end
 C_AddOns = {
     IsAddOnLoaded = function(name) return loaded[name] == true end,
     LoadAddOn = function(name)
@@ -643,4 +646,163 @@ function GateShows(g)
     if frac > 1 then frac = 1 elseif frac < 0 then frac = 0 end
     local len = b.width or 10000
     return len * (1 - frac) <= (g.width or 24) + 1e-6
+end
+
+---------------------------------------------------------------------------
+-- Gamepad bars (Blizzard_GamepadActionBars) and Backhand, minimal fakes.
+---------------------------------------------------------------------------
+-- hooksecurefunc: post-hook on a table's method (or a global function).
+HOOKS = {}
+function hooksecurefunc(t, name, fn)
+    if type(t) == "string" then t, name, fn = _G, t, name end
+    local orig = t[name]
+    assert(type(orig) == "function", "hooksecurefunc: no function " .. tostring(name))
+    HOOKS[#HOOKS + 1] = name
+    rawset(t, name, function(...)
+        local r = { orig(...) }
+        fn(...)
+        return unpack(r)
+    end)
+end
+function CreateFont(name) local f = { SetFont = function() end } _G[name] = f return f end
+CVARS = { GamepadStanceBarOverride = "0", GamepadShowActionBarScaling = "1" }
+C_CVar = { GetCVar = function(n) return CVARS[n] end }
+function methods:GetCenter() return self.cx, self.cy end
+function methods:GetEffectiveScale() return 1 end
+function methods:GetID() return self.id or 0 end
+function methods:SetScale(k) self.scale = k end
+function methods:GetAtlas() return self.atlas end
+function methods:SetAtlas(a) self.atlas = a end
+function methods:GetTexture() return self.texture end
+function methods:SetDesaturated(v) self.desat = v end
+
+-- Action slots: ACTIONS[slot] = { tex, cooling, usable, lacking, range, count }.
+-- STATE.secretActions: usable / range / texture / count hidden (combat-like).
+ACTIONS = {}
+local function A(slot) return ACTIONS[slot] end
+local function hide(v) if STATE.secretActions then return MakeSecret(v) end return v end
+C_ActionBar = {
+    HasAction = function(slot) return A(slot) ~= nil end,
+    GetActionTexture = function(slot) local a = A(slot) if not a then return nil end
+        if STATE.secretTextures then return MakeSecret(a.tex) end return a.tex end,
+    GetActionCooldown = function(slot) local a = A(slot) or {}
+        return { startTime = S(a.cooling and now - 1 or 0), duration = S(a.cooling and 10 or 0), isEnabled = true,
+                 isActive = hide(a.cooling == true), modRate = 1 } end,
+    GetActionCooldownDuration = function(slot, ignoreGCD)
+        DURATION_ASKED = (DURATION_ASKED or 0) + 1
+        local a = A(slot) or {}
+        return { kind = "duration", slot = slot, cooling = a.cooling == true }
+    end,
+    IsUsableAction = function(slot) local a = A(slot) or {}
+        return hide(a.usable ~= false), hide(a.lacking == true) end,
+    IsActionInRange = function(slot, unit) local a = A(slot) or {}
+        if a.range == nil then return nil end return hide(a.range) end,
+    GetActionDisplayCount = function(slot) local a = A(slot) or {} return hide(a.count and tostring(a.count) or "") end,
+    HasBonusActionBar = function() return STATE.stealthed == true end,
+}
+
+if CONFIG.gamepad then
+    local function bar(parent, name)
+        local b = CreateFrame("Frame", name, parent)
+        b.protected = true
+        b.Left = CreateFrame("Frame", nil, b)
+        b.Right = CreateFrame("Frame", nil, b)
+        b.actionButtons = {}
+        for i = 1, 4 do
+            for side, holder in pairs({ Left = b.Left, Right = b.Right }) do
+                local btn = CreateFrame("CheckButton", nil, holder, "GamepadActionBarButtonTemplate")
+                btn.protected = true
+                btn.icon = btn:CreateTexture()
+                btn.SpecialActionIcon = btn:CreateTexture()
+                btn.SpecialActionIcon.shown = false
+                holder["ActionButton" .. i] = btn
+                b.actionButtons[(side == "Left" and 0 or 4) + i] = btn
+            end
+        end
+        function b:GetActionButtonByIndex(i) return self.actionButtons[i] end
+        return b
+    end
+    -- slot ids: section s, Blizzard index i -> (s - 1) * 8 + i (page 1), stance bar 101-108.
+    local function assign(b, first)
+        for i = 1, 8 do b.actionButtons[i].action = first + i - 1 end
+    end
+    GamepadMainActionBarFrame = CreateFrame("Frame", "GamepadMainActionBarFrame", UIParent)
+    GamepadMainActionBarFrame.protected = true
+    local pu = CreateFrame("Frame", "GamepadMainActionBarFramePageUnit", GamepadMainActionBarFrame)
+    pu.protected = true
+    GamepadMainActionBarFrame.PageUnit = pu
+    local keys = { "TopCenteredAnchor", "LeftCenteredAnchor", "RightCenteredAnchor", "BottomCenteredAnchor" }
+    pu.actionBars = {}
+    for s, k in ipairs(keys) do
+        local a = CreateFrame("Frame", nil, pu)
+        a.protected = true
+        pu[k] = a
+        a.Bar = bar(a)
+        assign(a.Bar, (s - 1) * 8 + 1)
+    end
+    -- Reserved top-bar face slots: action 0, special icon shown.
+    for i = 5, 8 do
+        local btn = pu.TopCenteredAnchor.Bar.actionButtons[i]
+        btn.action = 0
+        btn.SpecialActionIcon.shown = true
+        btn.SpecialActionIcon.atlas = "gamepad-special-" .. i
+    end
+    local stance = bar(pu.TopCenteredAnchor)
+    assign(stance, 101)
+    stance.isOverrideBarActive = false
+    function stance:IsBarActivelyOverridingActionBar(b) return self.isOverrideBarActive and b == pu.TopCenteredAnchor.Bar end
+    pu.actionBars.stanceBar = stance
+    pu.overrideBars = { stance }
+    pu.activeBar = pu.TopCenteredAnchor.Bar
+    pu.page = 1
+    function pu:GetActiveBar() return self.activeBar end
+    function pu:SetActiveActionBar(b) self.activeBar = b end
+    function pu:GetCurrentPage() return self.page end
+    function pu:SetCurrentPage(p) self.page = p end
+    function GamepadMainActionBarFrame:PressActionButton(i, button, down) PRESSED = { i, down } end
+    GamepadActionBarEditFrame = CreateFrame("Frame", "GamepadActionBarEditFrame", UIParent)
+    GamepadActionBarEditFrame.shown = false
+    -- Test helpers: trigger held (1 none, 2 LT, 3 RT, 4 both), stealth swap.
+    function HoldTrigger(s)
+        local a = pu[keys[s]]
+        local b = a.Bar
+        if s == 1 and stance.isOverrideBarActive then b = stance end
+        pu:SetActiveActionBar(b)
+    end
+    function SetStealthBar(on)
+        stance.isOverrideBarActive = on
+        pu.TopCenteredAnchor.Bar.shown = not on
+        stance.shown = on
+        Fire("UPDATE_BONUS_ACTIONBAR")
+    end
+    for s = 1, 4 do for i = 1, 8 do
+        local slot = (s - 1) * 8 + i
+        if not (s == 1 and i >= 5) and slot <= 20 then ACTIONS[slot] = { tex = 5000 + slot } end
+    end end
+    for i = 1, 8 do ACTIONS[100 + i] = { tex = 6000 + i } end
+end
+
+if CONFIG.backhand then
+    BackhandSecureDriver = CreateFrame("Frame", "BackhandSecureDriver", UIParent, "SecureHandlerStateTemplate")
+    BackhandSecureDriver.protected = true
+    BackhandSecureDriver:SetAttribute("activePanel", 1)
+    local xs = { -515, -208, 102, 413 }
+    for p = 1, 4 do
+        local panel = CreateFrame("Frame", "BackhandPanel" .. p, UIParent)
+        panel.cx, panel.cy = 960 + xs[p], 88
+        panel.focusBackground = panel:CreateTexture()
+        panel.modifierIcon = CreateFrame("Frame", nil, panel)
+        for k = 1, 4 do
+            local b = CreateFrame("Button", "BackhandButton" .. p .. "_" .. k, panel, "SecureActionButtonTemplate")
+            b.visual = CreateFrame("Frame", nil, panel)
+            b.visual.icon = b.visual:CreateTexture()
+            b.panelIndex, b.paddleIndex = p, k
+            local slot = 200 + (p - 1) * 4 + k
+            if p == 1 or (p == 2 and k <= 2) then
+                b:SetAttribute("type", "action")
+                b:SetAttribute("action", slot)
+                ACTIONS[slot] = { tex = 7000 + slot }
+            end
+        end
+    end
 end

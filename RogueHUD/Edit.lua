@@ -16,10 +16,11 @@ E.NAMES = {
     block = "Bloc entier", player = "Colonne joueur", target = "Colonne cible", centre = "Centre (case, points)",
     pops = "Rappels « PRÊT »", intr = "Interruption", poisons = "Poisons", lockpick = "Crochetage", rotlab = "Nom de la rotation", meIcons = "Recharges du joueur", foeIcons = "Affaiblissements sur la cible",
     foeCast = "Incantation de la cible", meCast = "Incantation du joueur", killSlot = "Marques de mise à mort",
+    gpbar = "Barre des gâchettes",
 }
 -- Drawing order: bigger first, so the small handles sit on top.
 E.ORDER = { "block", "player", "target", "centre", "pops", "intr", "meIcons", "foeIcons", "foeCast", "meCast", "killSlot",
-            "poisons", "lockpick", "rotlab" }
+            "poisons", "lockpick", "rotlab", "gpbar" }
 
 E.active = false
 local handles = {}
@@ -104,7 +105,7 @@ E.Select = selectKey
 local function dragTick(h)
     if not h.dragFrom then return end
     local cx, cy = cursor()
-    local scale = Num(Call(C.root.GetScale, C.root)) or 1
+    local scale = C.UNSCALED[h.key] and 1 or Num(Call(C.root.GetScale, C.root)) or 1
     E.SetOffset(h.key, h.startX + (cx - h.dragFrom[1]) / scale, h.startY + (cy - h.dragFrom[2]) / scale)
 end
 

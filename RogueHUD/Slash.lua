@@ -276,6 +276,7 @@ commands.help = help
 
 SLASH_ROGUEHUD1 = "/rhud"
 SlashCmdList.ROGUEHUD = function(msg)
+    ns.lastSlash = GetTime()          -- Diag.lua: time since the last /rhud in each blocked-action entry
     if not ns.db then return end
     if not ns.isRogue then
         Print("RogueHUD ne fonctionne que pour un voleur.")

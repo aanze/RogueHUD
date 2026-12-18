@@ -403,7 +403,12 @@ end
 -- a child's own offset is added on top. Out of combat only (the icon rows
 -- hold the native aura containers): called by Layout and by the edit mode.
 C.COMPONENTS = { "block", "player", "target", "centre", "pops", "intr", "meIcons", "foeIcons", "foeCast", "meCast", "killSlot",
-                  "poisons", "lockpick", "rotlab" }
+                  "poisons", "lockpick", "rotlab", "gpbar" }
+-- Components placed by other modules (Pad.lua): fn(frames) positions its
+-- frame and adds it to the table when shown. C.UNSCALED: not under the
+-- block's scale (edit-mode drags are not divided by it).
+C.placers = {}
+C.UNSCALED = { gpbar = true }
 function C.Place()
     if not root then return end
     local db = ns.db
@@ -452,6 +457,10 @@ function C.Place()
     C.componentFrames = { block = root, player = me, target = foe, centre = core, pops = core.pops, intr = core.intr,
         meIcons = me.icons, foeIcons = foe.icons, foeCast = foe.castRow, meCast = me.castRow, killSlot = foe.killSlot,
         poisons = C.poisonBox, lockpick = C.lockpickButton, rotlab = C.rotLabel }
+    for i = 1, #C.placers do
+        local ok, err = pcall(C.placers[i], C.componentFrames)
+        if not ok then ns.ReportError(err) end
+    end
 end
 
 -- "PRÊT" pops: their place, or beside the interrupt bubble while it is shown

@@ -2094,6 +2094,188 @@ def ghostly_runs():
     r.expect("RH.db.reminders.ghostly == 'savoir'", "a later choice is kept")
     r.check()
 
+def pad_runs():
+    """0.10.0: gamepad trigger bar and Backhand paddles drawn in our style (display-only mirror)."""
+    P = "RH.modules.Pad"
+    PU = "GamepadMainActionBarFramePageUnit"
+    ANCH = [f"{PU}.TopCenteredAnchor", f"{PU}.LeftCenteredAnchor", f"{PU}.RightCenteredAnchor", f"{PU}.BottomCenteredAnchor"]
+    all_anchors = lambda a: " and ".join(f"{x}.alpha == {a}" for x in ANCH)
+    visuals = lambda a: " and ".join(f"BackhandButton{p}_{k}.visual.alpha == {a}" for p in range(1, 5) for k in range(1, 5))
+
+    # Off by default: nothing touched, no hook installed.
+    r = Run("manette : désactivée par défaut", gamepad=True, backhand=True)
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.db.gp.sections == false and RH.db.gp.paddles == false and RH.db.gp.style == 'filet' "
+             "and RH.db.gp.inactive == 0.42 and RH.db.gp.quiet == true", "defaults")
+    r.expect(f"{P}.mode == 'off' and RogueHUDPadBar == nil and #HOOKS == 0", "off: nothing built, nothing hooked")
+    r.expect(all_anchors(1) + " and " + visuals(1), "off: Blizzard and Backhand art untouched")
+    r.expect("RogueHUDDB.diag.gp.login.found.complete == true and RogueHUDDB.diag.gp.login.addons.Backhand == true "
+             "and RogueHUDDB.diag.gp.login.cvars.GamepadStanceBarOverride == '0'", "login record: frames, addons, CVars")
+
+    # Sections on, from our settings window.
+    r.do("Slash(''); RH.modules.Options.ctl.gpSections.scripts.OnClick(); Advance(0.1)")
+    r.expect(f"{P}.mode == 'sections' and RogueHUDPadBar.shown", "sections running")
+    r.expect(all_anchors(0), "Blizzard anchors transparent")
+    r.expect(visuals(1), "paddles still Backhand's")
+    r.expect("RogueHUDPadBar.width == 1216 and RogueHUDPadBar.points[1][1] == 'TOP' and RogueHUDPadBar.points[1][2] == UIParent "
+             "and RogueHUDPadBar.points[1][4] == 0 and RogueHUDPadBar.points[1][5] == 188", "bar centred on the screen axis, under the block")
+    for i in range(4):
+        r.expect(f"{P}.groups[{i + 1}].frame.points[1][4] == {i * 312} and {P}.groups[{i + 1}].frame.points[1][5] == 0",
+                 f"section {i + 1} on one baseline, pitch 312")
+    xs = [0, 34, 68, 102, 146, 180, 214, 248]
+    for pos, x in enumerate(xs, 1):
+        r.expect(f"{P}.groups[2].slots[{pos}].points[1][4] == {x} and {P}.groups[2].slots[{pos}].points[1][5] == 0 "
+                 f"and {P}.groups[2].slots[{pos}].width == 32", f"slot {pos} at {x}")
+    r.expect(f"{P}.groups[1].slots[3].blizzIndex == 4 and {P}.groups[1].slots[4].blizzIndex == 3 "
+             f"and {P}.groups[1].slots[7].blizzIndex == 8 and {P}.groups[1].slots[8].blizzIndex == 7",
+             "row order: left, up, down, right")
+    r.expect(f"{P}.groups[2].slots[1].icon.texture == 5009 and {P}.groups[3].slots[4].icon.texture == 5019",
+             "slots read from each section's buttons")
+    r.expect(f"{P}.groups[1].slots[5].state.sys and {P}.groups[1].slots[5].icon.atlas == 'gamepad-special-5'",
+             "reserved face slot: Blizzard's special icon")
+    r.expect(f"{P}.groups[4].slots[8].state.empty and not {P}.groups[4].slots[8].icon.shown", "empty slot")
+    r.expect(f"{P}.groups[2].slots[1].cd.durationObject.slot == 9", "cooldown from the action's duration object")
+    r.expect(f"{P}.groups[1].label.parent == {P}.groups[1].frame and {P}.groups[2].text.text == 'LT' "
+             f"and {P}.groups[4].text.text == 'LT + RT' and {P}.groups[1].text.text == 'SANS GÂCHETTE'", "trigger labels")
+    r.expect(f"#{P}.groups[1].pads == 4 and not {P}.groups[1].pads[1].shown", "no paddle row without the paddle setting")
+    # Quiet: out of combat, no hostile target.
+    r.expect("RogueHUDPadBar.alpha == 0.3", "quiet out of combat")
+    r.do('STATE.target = true; STATE.hostile = true; Fire("PLAYER_TARGET_CHANGED"); Advance(0.1)')
+    r.expect("RogueHUDPadBar.alpha == 1", "hostile target: full bar")
+    r.expect(f"{P}.active == 1 and {P}.groups[1].row.alpha == 1 and {P}.groups[2].row.alpha == 0.42 "
+             f"and {P}.groups[1].acc.shown and not {P}.groups[2].acc.shown", "no trigger: first section in use")
+    r.do(f"HoldTrigger(3); Advance(0.1)")
+    r.expect(f"{P}.active == 3 and {P}.groups[3].row.alpha == 1 and {P}.groups[1].row.alpha == 0.42 and {P}.groups[3].acc.shown",
+             "RT held: third section in use (SetActiveActionBar hook)")
+    r.expect("#RogueHUDDB.diag.gp.active >= 1 and RogueHUDDB.diag.gp.active[#RogueHUDDB.diag.gp.active].to == 3", "active change journaled")
+    r.do("RH.modules.Options.ctl.gpInactive.plus.scripts.OnClick(); Advance(0.1)")
+    r.expect(f"math.abs(RH.db.gp.inactive - 0.43) < 1e-9 and math.abs({P}.groups[1].row.alpha - 0.43) < 1e-9", "inactive opacity setting")
+    # Press feedback through PressActionButton.
+    r.do("GamepadMainActionBarFrame:PressActionButton(4, 'LeftButton', true); Advance(0.05)")
+    r.expect(f"PRESSED[1] == 4 and {P}.groups[3].byIndex[4].pressed and {P}.groups[3].byIndex[4].glow.alpha == 0.35",
+             "press shown on the slot (Blizzard's call still made)")
+    r.do("GamepadMainActionBarFrame:PressActionButton(4, 'LeftButton', false); Advance(0.05)")
+    r.expect(f"not {P}.groups[3].byIndex[4].pressed and {P}.groups[3].byIndex[4].glow.alpha == 0", "release")
+    # Range and energy, readable.
+    r.do("ACTIONS[10].range = false; ACTIONS[11].usable = false; ACTIONS[11].lacking = true; ACTIONS[12].usable = false; Fire(\"ACTIONBAR_UPDATE_USABLE\"); Advance(0.3)")
+    r.expect(f"{P}.groups[2].slots[2].red.alpha == 0.4 and {P}.groups[2].slots[2].state.range", "out of range: red")
+    r.expect(f"{P}.groups[2].slots[4].blue.alpha == 0.35 and {P}.groups[2].slots[4].icon.alpha == 0.6", "not enough energy: bluish")
+    r.expect(f"{P}.groups[2].slots[3].icon.alpha == 0.28 and {P}.groups[2].slots[3].icon.desat", "unusable: faded, desaturated")
+    # Stealth: the stance bar takes the first section's place.
+    r.do("SetStealthBar(true); HoldTrigger(1); Advance(0.3)")
+    r.expect(f"{P}.active == 1 and {P}.groups[1].slots[1].icon.texture == 6001 and {P}.groups[1].slots[2].icon.texture == 6002",
+             "stealth: stance bar actions in the first section")
+    r.expect("#RogueHUDDB.diag.gp.pages >= 1 and RogueHUDDB.diag.gp.pages[#RogueHUDDB.diag.gp.pages].ev == 'UPDATE_BONUS_ACTIONBAR'",
+             "bonus bar change journaled")
+    r.do("SetStealthBar(false); HoldTrigger(1); Advance(0.3)")
+    r.expect(f"{P}.groups[1].slots[1].icon.texture == 5001", "stealth over: own actions back")
+    # Combat: hidden values everywhere.
+    r.do('inCombat = true; STATE.secretActions = true; STATE.secretTextures = true; ACTIONS[9].cooling = true; ACTIONS[9].range = true; ACTIONS[9].count = 3; '
+         'Fire("PLAYER_REGEN_DISABLED"); Fire("ACTIONBAR_UPDATE_COOLDOWN"); Fire("ACTIONBAR_UPDATE_USABLE"); Advance(0.5)')
+    r.expect(f"{P}.groups[2].slots[1].icon.alpha == 'fromBoolean' and {P}.groups[2].slots[1].red.alpha == 'fromBoolean' "
+             f"and {P}.groups[2].slots[1].icon.texture == 5009 and issecretvalue({P}.groups[2].slots[1].count.text)",
+             "hidden usable / range / count go to the widgets; hidden texture: last one kept")
+    r.expect("RogueHUDDB.diag.gp.slots[#RogueHUDDB.diag.gp.slots].tex == 'secret'", "secret reads journaled")
+    r.do('HoldTrigger(2); GamepadMainActionBarFrame:PressActionButton(1, "LeftButton", true); Advance(0.1); '
+         'GamepadMainActionBarFrame:PressActionButton(1, "LeftButton", false)')
+    r.do('inCombat = false; STATE.secretActions = false; STATE.secretTextures = false; Fire("PLAYER_REGEN_ENABLED"); Advance(0.3)')
+    # Styles switch at once.
+    r.do("RH.modules.Options.ctl.gpStyle.buttons[3].scripts.OnClick(); Advance(0.1)")
+    r.expect(f"RH.db.gp.style == 'galet' and {P}.groups[2].row.scale == 1.08 and {P}.groups[1].row.scale == 1 "
+             f"and {P}.groups[2].pill.shown and not {P}.groups[2].acc.shown and {P}.groups[2].slots[1].bg.texture:find('key%-round$') "
+             f"and {P}.groups[2].slots[5].bg.texture:find('key%-disc$') and not {P}.groups[2].div.shown", "Galet")
+    r.do("RH.modules.Options.ctl.gpStyle.buttons[2].scripts.OnClick(); Advance(0.1)")
+    r.expect(f"RH.db.gp.style == 'ecrin' and {P}.groups[2].tray.shown and not {P}.groups[1].pill.shown "
+             f"and {P}.groups[2].row.scale == 1 and {P}.groups[2].acc.height == 1", "Écrin")
+    r.do("RH.modules.Options.ctl.gpStyle.buttons[1].scripts.OnClick(); Advance(0.1)")
+    r.expect(f"not {P}.groups[2].tray.shown and {P}.groups[2].acc.height == 2", "Filet")
+    # Blizzard's own bar editor: originals back while it is open.
+    r.do("GamepadActionBarEditFrame.shown = true; Advance(0.3)")
+    r.expect(all_anchors(1) + " and not RogueHUDPadBar.shown", "gamepad editor open: originals back")
+    r.do("GamepadActionBarEditFrame.shown = false; Advance(0.3)")
+    r.expect(all_anchors(0) + " and RogueHUDPadBar.shown", "editor closed: ours again")
+    # Edit mode: a movable component.
+    r.do('Slash("edition")')
+    r.expect("RH.modules.Edit.handles.gpbar.shown", "edit mode handle")
+    r.do('RH.modules.Edit.SetOffset("gpbar", 0, 20); RH.modules.Edit.Toggle(false)')
+    r.expect("RogueHUDPadBar.points[1][5] == 208", "moved by its offset")
+    # Blocked actions are journaled with the time since the last /rhud.
+    r.do('Slash("diag"); Advance(1); Fire("ADDON_ACTION_BLOCKED", "RogueHUD", "PickupAction()")')
+    r.expect("RogueHUDDB.diag.blocked[1].addon == 'RogueHUD' and RogueHUDDB.diag.blocked[1].fn == 'PickupAction()' "
+             "and RogueHUDDB.diag.blocked[1].combat == false and RogueHUDDB.diag.blocked[1].sinceSlash == 1", "ADDON_ACTION_BLOCKED journaled")
+    # Off: everything back.
+    r.do("RH.modules.Options.ctl.gpSections.scripts.OnClick(); Advance(0.1)")
+    r.expect(f"{P}.mode == 'off' and not RogueHUDPadBar.shown and " + all_anchors(1), "sections off: anchors restored")
+    r.expect("BackhandDB == nil and TriggerBarDB == nil and CVARS.GamepadStanceBarOverride == '0'", "nobody else's settings written")
+    r.check()
+
+    # Paddles under the sections, then alone, then off.
+    r = Run("manette : palettes", gamepad=True, backhand=True)
+    r.do("RogueHUDDB = { gp = { sections = true, paddles = true } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"{P}.mode == 'sections' and {P}.paddles and " + visuals(0) + " and BackhandPanel1.focusBackground.alpha == 0 "
+             "and BackhandPanel2.modifierIcon.alpha == 0", "paddles on: Backhand's art transparent")
+    r.expect(f"{P}.groups[1].pads[1].points[1][4] == 68 and {P}.groups[1].pads[2].points[1][4] == 102 "
+             f"and {P}.groups[1].pads[3].points[1][4] == 146 and {P}.groups[1].pads[4].points[1][4] == 180 "
+             f"and {P}.groups[1].pads[1].points[1][5] == -34 and {P}.groups[1].pads[1].shown", "P1-P4 under D-pad 3-4 and face 1-2")
+    r.expect(f"{P}.groups[1].slots[3].points[1][4] == 68 and {P}.groups[1].slots[5].points[1][4] == 146", "same columns as the slots above")
+    r.expect(f"{P}.groups[1].pads[1].icon.texture == 7201 and {P}.groups[2].pads[3].state.empty and {P}.groups[1].pads[1].glyph.text == 'P1'",
+             "paddle slots read from Backhand's attributes")
+    r.expect("RogueHUDPadBar.height == 24 + 32 + 34", "two tiers")
+    r.do("BackhandPanel1.focusBackground:SetAlpha(0.375)")
+    r.expect("BackhandPanel1.focusBackground.alpha == 0", "Backhand re-fading its highlight: kept hidden")
+    r.do("BackhandButton1_2.pushed = true; Advance(0.05)")
+    r.expect(f"{P}.groups[1].pads[2].pressed and {P}.groups[1].pads[2].glow.alpha == 0.35", "paddle press shown (Backhand's pushed flag)")
+    r.do("BackhandButton1_2.pushed = false; Advance(0.05)")
+    r.expect(f"not {P}.groups[1].pads[2].pressed", "paddle release")
+    r.do("BackhandButton1_3:SetAttribute('action', 205); Advance(0.3)")
+    r.expect(f"{P}.groups[1].pads[3].icon.texture == 7205", "attribute change picked up by the poll")
+    # Sections off, paddles alone: on Backhand's panel places.
+    r.do("Slash(''); RH.modules.Options.ctl.gpSections.scripts.OnClick(); Advance(0.3)")
+    r.expect(f"{P}.mode == 'paddles' and not RogueHUDPadBar.shown and RogueHUDPadPaddles1.shown and " + all_anchors(1), "paddles alone")
+    r.expect("RogueHUDPadPaddles1.points[1][1] == 'CENTER' and RogueHUDPadPaddles1.points[1][4] == 445 "
+             "and RogueHUDPadPaddles1.points[1][5] == 100", "row of four centred on Backhand's first panel")
+    r.expect(f"{P}.padGroups[1].pads[1].icon.texture == 7201 and {P}.padGroups[1].pads[4].points[1][4] == 102", "paddle-only row")
+    r.do("BackhandSecureDriver:SetAttribute('activePanel', 2); Advance(0.3)")
+    r.expect(f"{P}.panel == 2 and #RogueHUDDB.diag.gp.panel >= 1", "Backhand's active panel followed and journaled")
+    r.do("RH.modules.Options.ctl.gpPaddles.scripts.OnClick(); Advance(0.1)")
+    r.expect(f"{P}.mode == 'off' and not RogueHUDPadPaddles1.shown and " + visuals(1)
+             + " and BackhandPanel1.focusBackground.alpha == 0.375 and BackhandPanel2.modifierIcon.alpha == 1",
+             "paddles off: Backhand's art back (its last wanted alpha)")
+    r.check()
+
+    # TriggerBar loaded: the sections refuse, the paddles work alone.
+    r = Run("manette : TriggerBar", gamepad=True, backhand=True, triggerBar=True)
+    r.do("RogueHUDDB = { gp = { sections = true, paddles = true } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"{P}.mode == 'paddles' and {P}.why.sections == 'TriggerBar loaded' and " + all_anchors(1), "refused, anchors untouched")
+    r.expect("RogueHUDDB.diag.gp.refusals[1].why == 'TriggerBar loaded'", "refusal journaled")
+    r.do("Slash('')")
+    r.expect("RH.modules.Options.gpStatus.text:find('TriggerBar est actif : désactive%-le pour utiliser notre barre des gâchettes') ~= nil",
+             "status line says why")
+    r.check()
+
+    # TriggerBar loaded after ours was on: everything given back.
+    r = Run("manette : TriggerBar chargé ensuite", gamepad=True, backhand=True)
+    r.do("RogueHUDDB = { gp = { sections = true } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(all_anchors(0), "running")
+    r.do('C_AddOns.LoadAddOn("TriggerBar"); Fire("ADDON_LOADED", "TriggerBar"); Advance(0.1)')
+    r.expect(f"{P}.mode == 'off' and not RogueHUDPadBar.shown and " + all_anchors(1), "TriggerBar found: alphas restored")
+    r.check()
+
+    # No gamepad frames, no Backhand: refusals, nothing drawn, no error.
+    r = Run("manette : rien trouvé")
+    r.do("RogueHUDDB = { gp = { sections = true, paddles = true, style = 'bizarre', inactive = 7 } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"{P}.mode == 'off' and {P}.why.sections == 'Blizzard gamepad frames missing' and {P}.why.paddles == 'Backhand not found' "
+             "and RH.db.gp.style == 'filet' and RH.db.gp.inactive == 1", "refusals, settings sanitised")
+    r.do("Slash('')")
+    r.expect("RH.modules.Options.gpStatus.text:find('introuvable') ~= nil", "status line")
+    r.check()
+
+
 def licence_runs():
     """0.9.0: GPL-3.0-or-later, credits, adapted-file header."""
     def read(name):
@@ -2104,7 +2286,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.9.11" not in read("RogueHUD.toc"):
+    if "## Version: 0.10.0" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):
@@ -2159,6 +2341,7 @@ if __name__ == "__main__":
     interrupt_runs()
     cannibal_runs()
     ghostly_runs()
+    pad_runs()
     licence_runs()
     s = static_review()
     print("static review, lines to inspect by hand:", len(s))

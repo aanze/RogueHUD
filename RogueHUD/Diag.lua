@@ -66,6 +66,24 @@ local function push(list, cap, entry)
     end
     list[#list + 1] = entry
 end
+-- Shared with the other modules' journals (Pad.lua): capped ring, clock, combat flag.
+D.Push, D.Since, D.InCombat = push, since, inCombat
+function D.Root() return db end
+
+---------------------------------------------------------------------------
+-- Blocked / forbidden actions: which addon, which function, in combat or
+-- not, and how long after our last /rhud (Slash.lua stamps ns.lastSlash).
+---------------------------------------------------------------------------
+local CAP_BLOCKED = 40
+local function blocked(event, addon, fn)
+    if not db then return end
+    db.blocked = db.blocked or {}
+    local last = ns.lastSlash
+    push(db.blocked, CAP_BLOCKED, { t = since(), ev = event, addon = Enc(addon), fn = Enc(fn), combat = inCombat(),
+        sinceSlash = last and math.floor((GetTime() - last) * 10 + 0.5) / 10 or "none" })
+end
+ns.On("ADDON_ACTION_BLOCKED", blocked)
+ns.On("ADDON_ACTION_FORBIDDEN", blocked)
 
 function D.Error(where, err)
     if not db then return end

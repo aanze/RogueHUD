@@ -286,6 +286,34 @@ local function build()
         function(v) ns.db.minimap.hide = not v applied(ns.Apply.minimap) end)
     place(O.minimapCheck, 26) controls[#controls + 1] = O.minimapCheck
 
+    -- Gamepad bars drawn in our style (Pad.lua): a mirror, the originals keep the input.
+    header("Barres manette")
+    local function gpNow() local ok = ns.Apply.gamepad() O.Refresh() return ok end
+    O.ctl.gpSections = W.Check(content, "Barre des gâchettes dans notre style",
+        function() return ns.db.gp.sections == true end,
+        function(v) ns.db.gp.sections = v and true or false applied(gpNow) end)
+    O.ctl.gpSections:SetWidth(WIDTH - PAD * 2)
+    place(O.ctl.gpSections, 26) controls[#controls + 1] = O.ctl.gpSections
+    O.ctl.gpPaddles = W.Check(content, "Palettes dans notre style",
+        function() return ns.db.gp.paddles == true end,
+        function(v) ns.db.gp.paddles = v and true or false applied(gpNow) end)
+    place(O.ctl.gpPaddles, 26) controls[#controls + 1] = O.ctl.gpPaddles
+    labelled("Style", W.Choice(content, { { "filet", "Filet" }, { "ecrin", "Écrin" }, { "galet", "Galet" } }, 90,
+        function() return ns.db.gp.style end,
+        function(v) ns.db.gp.style = v applied(gpNow) end), nil, "gpStyle")
+    labelled("Opacité des sections au repos", W.Stepper(content, 0.1, 1, 0.01, "%.2f",
+        function() return ns.db.gp.inactive end,
+        function(v) ns.db.gp.inactive = v applied(gpNow) end), nil, "gpInactive")
+    O.ctl.gpQuiet = W.Check(content, "Hors combat et sans cible hostile : barres discrètes (30 %)",
+        function() return ns.db.gp.quiet ~= false end,
+        function(v) ns.db.gp.quiet = v and true or false applied(gpNow) end)
+    O.ctl.gpQuiet:SetWidth(WIDTH - PAD * 2)
+    place(O.ctl.gpQuiet, 26) controls[#controls + 1] = O.ctl.gpQuiet
+    O.gpStatus = W.Label(content, "", 11, COL.mute)
+    O.gpStatus:SetWidth(WIDTH - PAD * 2)
+    Call(O.gpStatus.SetWordWrap, O.gpStatus, true)
+    place(O.gpStatus, 34)
+
     header("Utilitaires")
     O.ctl.poisons = W.Check(content, "Poisons des armes (clic : appliquer le dernier poison)",
         function() return ns.db.poisonsWidget ~= false end,
@@ -465,6 +493,7 @@ function O.Refresh()
         O.interruptNote:SetText(#names > 0 and ("Propose, dans l'ordre : " .. table.concat(names, ", sinon ") .. ".")
             or "Aucun sort d'interruption connu.")
     end
+    if O.gpStatus and ns.modules.Pad then O.gpStatus:SetText(ns.modules.Pad.StatusText()) end
     O.did:SetShown(DID.Loaded())
     O.did.text:SetText(DID.Status())
     local K = ns.modules.Kill

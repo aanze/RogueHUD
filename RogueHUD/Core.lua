@@ -1,6 +1,6 @@
 -- RogueHUD core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "0.9.11"
+ns.VERSION = "0.10.0"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 BINDING_HEADER_ROGUEHUD = "RogueHUD"
@@ -151,6 +151,13 @@ ns.DEFAULTS = {
     hideBlizzard = true,
     interruptAlert = true,   -- alert while a hostile target casts: Kick, else Gouge, else Kidney Shot
     interruptPlace = "dessus", -- "dessus": bubble above the slot; "case": in the slot, instead of the suggestion
+    gp = {                   -- gamepad bars drawn in our style (Pad.lua): a display-only mirror
+        sections = false,    --   trigger bar (four sections) instead of Blizzard's art
+        paddles = false,     --   Backhand's paddle panels instead of its art
+        style = "filet",     --   "filet", "ecrin" or "galet"
+        inactive = 0.42,     --   opacity of the sections not in use
+        quiet = true,        --   out of combat with no hostile target: whole bar at 30 %
+    },
     reminders = {            -- per spell: "lancer", "savoir" or "off"
         kick = "savoir",     -- Kick's own "ready again" pop; the interrupt alert is interruptAlert
         kidney = "savoir",
@@ -520,6 +527,11 @@ function ns.Migrate(db)
     if not h then h = ns.DEFAULTS.barHeight end
     db.barHeight = math.max(20, math.min(40, math.floor(h + 0.5)))
     if db.interruptPlace ~= "case" then db.interruptPlace = "dessus" end
+    local gp = db.gp
+    if gp.style ~= "filet" and gp.style ~= "ecrin" and gp.style ~= "galet" then gp.style = "filet" end
+    local a = tonumber(gp.inactive) or ns.DEFAULTS.gp.inactive
+    gp.inactive = math.max(0.1, math.min(1, a))
+    gp.sections, gp.paddles, gp.quiet = gp.sections == true, gp.paddles == true, gp.quiet ~= false
     db.interruptAlert = db.interruptAlert ~= false
 end
 
@@ -585,6 +597,7 @@ function ns.Apply.kill()
     return true
 end
 function ns.Apply.minimap() if ns.modules.Minimap then ns.modules.Minimap.Apply() end return true end
+function ns.Apply.gamepad() if ns.modules.Pad then return ns.modules.Pad.Apply() end return true end
 function ns.Apply.blizzard() if ns.built then ns.modules.Console.HideBlizzard() end return not ns.InCombat() end
 
 ns.On("PLAYER_LOGIN", function()

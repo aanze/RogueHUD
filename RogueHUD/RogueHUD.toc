@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: RogueHUD
 ## Notes: Bloc unique joueur / cible pour voleur (WoW Forever)
-## Version: 0.9.11
+## Version: 0.10.0
 ## X-License: GPL-3.0-or-later
 ## SavedVariables: RogueHUDDB
 ## OptionalDeps: UsefulPlatesAndTooltips
@@ -11,6 +11,7 @@ Diag.lua
 Console.lua
 Bars.lua
 Skin.lua
+Pad.lua
 CastBar.lua
 PlayerCast.lua
 HealOverlay.lua
