@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette HUD voleur</title>
+<meta name="claude:search" content="Maquette interactive d'une interface de jeu pour un voleur sur WoW Forever, avec un combat simulé qui tourne en boucle. Un seul bloc en bas réunit le joueur et sa cible côte à côte : barres de vie larges sans portrait, énergie, points de combo, sort conseillé au centre, et les saignements en icônes à balayage horaire. Des boutons au-dessus de la scène changent le style, la largeur des barres et la vitesse. Fond sombre, lignes fines, accents or et rouge.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Layout idea: one 16:9 game scene scaled to the page width. Inside it, a
+     single console at the bottom centre holds everything to watch: the player
+     on the left, the target on the right, both bars anchored on the suggested
+     spell in the middle. Controls sit above the scene, legend and log below. */
+  color-scheme: dark;
+  --ink: #0d0f13;        /* page and HUD backing */
+  --bone: #ebe6dc;       /* text, ready states */
+  --mute: #8d919b;       /* secondary text, things on cooldown */
+  --gold: #e3bd5b;       /* energy, combo points, the one accent */
+  --blood: #c9473d;      /* enemy health, bleeds */
+  --steel: #7ea6d6;      /* crowd control, enemy casts */
+  --silver: #c9d3e0;     /* rare enemies */
+  --line: rgba(235, 230, 220, .18);
+  --back: rgba(9, 11, 15, .78);
+  --font-hud: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --font-body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--ink); color: var(--bone); font: 16px/1.5 var(--font-body); }
+.page { max-width: 1320px; margin: 0 auto; padding: 24px 20px 56px; display: flex; flex-direction: column; gap: 16px; }
+header h1 { font: 600 30px/1.1 var(--font-hud); letter-spacing: .05em; text-transform: uppercase; margin: 0; text-wrap: balance; }
+header p { margin: 6px 0 0; color: var(--mute); max-width: 70ch; }
+
+/* ---------- controls (above the scene) ---------- */
+.controls { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+.group { display: flex; align-items: center; gap: 8px; }
+.group > span { color: var(--mute); font-size: 14px; }
+.seg { display: flex; border: 1px solid var(--line); }
+button { font: 500 14px/1 var(--font-body); color: var(--bone); background: transparent; border: 0; padding: 9px 13px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+button:hover { background: rgba(235, 230, 220, .07); }
+button[aria-pressed="true"] { background: var(--bone); color: var(--ink); }
+button.solo { border: 1px solid var(--line); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* ---------- stage ---------- */
+.stage { position: relative; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); overflow: hidden; background: #000; }
+.scene { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform-origin: 0 0; overflow: hidden;
+  font-family: var(--font-hud); font-variant-numeric: tabular-nums; --r: 0px; --slant: 6px; --skew: -16deg; --w: 300px; --cw: 140px; }
+.scene[data-style="ombre"] { --r: 9px; --slant: 0px; --skew: 0deg; }
+.sky { position: absolute; inset: 0; background:
+  radial-gradient(34% 10% at 20% 46.6%, #0f1218 97%, transparent 100%),
+  radial-gradient(42% 13% at 80% 47.2%, #0e1116 97%, transparent 100%),
+  radial-gradient(62% 40% at 52% 45%, rgba(214, 150, 96, .22), transparent 70%),
+  linear-gradient(#131924 0%, #222734 38%, #3b3238 46%, #16181d 46.2%, #0a0b0e 100%); }
+.veil { position: absolute; inset: 0; background: radial-gradient(70% 70% at 50% 60%, transparent 40%, rgba(20, 28, 48, .72)); opacity: 0; transition: opacity .5s; pointer-events: none; }
+.scene.stealth .veil { opacity: 1; }
+.mob, .hero { position: absolute; transform-origin: 50% 100%; }
+.mob { width: 54px; height: 96px; margin-left: -27px; transition: opacity .9s; }
+.mob i { position: absolute; inset: 0; border-radius: 46% 46% 18% 18% / 38% 38% 10% 10%; background: linear-gradient(#2c303b, #12141a); box-shadow: inset 2px 0 0 rgba(255, 220, 180, .10); }
+.mob::after, .hero::after { content: ""; position: absolute; left: -30%; right: -30%; bottom: -8px; height: 16px; border-radius: 50%; background: rgba(0, 0, 0, .6); filter: blur(3px); z-index: -1; }
+.mob .ring { position: absolute; left: -46%; right: -46%; bottom: -13px; height: 24px; border: 1.5px solid var(--blood); border-radius: 50%; opacity: 0; }
+.mob.target .ring { opacity: .9; }
+.mob.dead { opacity: 0; }
+.hero { left: 640px; top: 392px; width: 66px; height: 116px; margin-left: -33px; transition: opacity .5s; }
+.hero i { position: absolute; inset: 0; border-radius: 44% 44% 30% 30% / 30% 30% 12% 12%; background: linear-gradient(#1b1e26, #090a0d); box-shadow: inset 0 2px 0 rgba(255, 220, 180, .08); }
+.scene.stealth .hero { opacity: .45; }
+
+/* ---------- shared pieces: bars and timer icons ---------- */
+.bar { position: relative; background: var(--back); border-radius: var(--r); overflow: hidden;
+  clip-path: polygon(var(--slant) 0, 100% 0, calc(100% - var(--slant)) 100%, 0 100%); }
+.bar::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: var(--r); pointer-events: none; }
+.bar > b { position: absolute; left: 0; top: 0; bottom: 0; }
+.bar.rev > b { left: auto; right: 0; }
+.ico { position: relative; flex: none; width: 44px; height: 44px; display: grid; place-items: center; background: var(--back); border-radius: var(--r); overflow: hidden; color: var(--bone); }
+.ico::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: var(--r); pointer-events: none; }
+.ico svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ico > u { position: absolute; inset: 0; }
+/* Clockwise sweep. "el": the elapsed part goes dark. "cd": the remaining part is dark. */
+.ico > u.el { background: conic-gradient(rgba(4, 5, 7, .84) calc(var(--p) * 1turn), transparent 0); }
+.ico > u.cd { background: conic-gradient(transparent calc((1 - var(--p)) * 1turn), rgba(4, 5, 7, .8) 0); }
+.ico > em { position: absolute; right: 3px; bottom: 0; font: 600 15px/1.25 var(--font-hud); font-style: normal; color: var(--bone); text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+.ico.bleed { color: #f08277; background: rgba(60, 14, 12, .82); }
+.ico.bleed::after { border-color: rgba(201, 71, 61, .75); }
+.ico.cc { color: #a9c8ee; background: rgba(16, 30, 52, .82); }
+.ico.cc::after { border-color: rgba(126, 166, 214, .7); }
+.ico.buff { color: var(--gold); }
+.ico.buff::after { border-color: rgba(227, 189, 91, .6); }
+.ico.off { color: rgba(141, 145, 155, .55); }
+.ico.fresh::after { border-color: var(--bone); }
+
+/* ---------- elite and rare ornaments ---------- */
+.emb { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; margin-right: 5px; vertical-align: -1px; align-self: center; }
+.emb.elite, .hpwrap.elite, .who .rank.elite { color: var(--gold); }
+.emb.rare, .hpwrap.rare, .who .rank.rare { color: var(--silver); }
+.who .rank { font-size: 11px; font-weight: 600; letter-spacing: .14em; margin-left: 9px; }
+.hpwrap { position: relative; }
+.side .hpwrap > .bar { height: 100%; }
+.cap { position: absolute; top: -3px; bottom: -3px; width: 2px; background: currentColor; border-radius: 1px; transform: skewX(var(--skew)); display: none; }
+.cap.l { left: -6px; } .cap.r { right: -6px; }
+.hpwrap.elite .cap, .hpwrap.rare .cap { display: block; }
+.hpwrap.elite .cap.l { box-shadow: -4px 0 0 currentColor; }
+.hpwrap.elite .cap.r { box-shadow: 4px 0 0 currentColor; }
+
+/* ---------- the console: one place to look ---------- */
+.console { position: absolute; left: 640px; top: 566px; transform: translateX(-50%); display: grid; grid-template-columns: var(--w) var(--cw) var(--w); transition: grid-template-columns .25s; }
+.side { display: grid; grid-template-rows: 16px 20px 14px 44px; row-gap: 6px; min-width: 0; }
+.head { display: flex; align-items: baseline; gap: 10px; font-size: 14px; line-height: 16px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.who small { color: var(--mute); font-size: 13px; font-weight: 500; margin-left: 6px; }
+.state { color: var(--mute); font-size: 12px; letter-spacing: .12em; }
+.me .head { flex-direction: row-reverse; }
+.me .state { margin-right: auto; }
+.foe .state { margin-left: auto; }
+.me .hp > b { background: linear-gradient(#6fb089, #4f8a68); }
+.foe .hp > b { background: linear-gradient(#d64d42, #b03a31); }
+.hp-dot { position: absolute; top: 0; bottom: 0; display: none; background: repeating-linear-gradient(-55deg, rgba(9, 11, 15, 0) 0 3px, rgba(9, 11, 15, .8) 3px 6px); }
+.hp-exec { position: absolute; top: 0; bottom: 0; width: 1.5px; background: var(--gold); opacity: .9; }
+.energy > b { background: linear-gradient(#e9c869, #c59f43); }
+.energy > s { position: absolute; top: 0; bottom: 0; width: 1.5px; background: var(--ink); opacity: .85; }
+.energy.short > s { background: var(--bone); opacity: 1; }
+.castbar > b { background: rgba(126, 166, 214, .42); }
+.castbar > span { position: absolute; left: 10px; top: 0; font-size: 12px; line-height: 14px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.castbar > i { position: absolute; right: 0; top: 0; bottom: 0; display: none; align-items: center; padding: 0 9px 0 7px; background: var(--gold); color: #17130a; font: 600 12px/1 var(--font-hud); font-style: normal; letter-spacing: .08em; }
+.icons { display: flex; gap: 5px; align-items: center; }
+.me .icons { flex-direction: row-reverse; }
+.me .ico { width: 30px; height: 30px; }
+.me .ico svg { width: 19px; height: 19px; }
+.me .ico > em { font-size: 12px; right: 2px; }
+.me .icons { align-items: flex-start; }
+
+.core { position: relative; }
+.core-name { position: absolute; left: 50%; top: -27px; transform: translateX(-50%); font-weight: 600; font-size: 19px; line-height: 1; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 3px #000; }
+.big { position: absolute; left: 36px; top: 0; width: 68px; height: 68px; display: grid; place-items: center; background: var(--back); border-radius: var(--r); box-shadow: inset 0 0 0 1.5px var(--bone); }
+.big svg { width: 42px; height: 42px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.num { position: absolute; width: 32px; font-weight: 600; font-size: 16px; line-height: 20px; text-shadow: 0 1px 2px #000; }
+.num.l { left: 0; text-align: right; }
+.num.r { right: 0; text-align: left; }
+.num.h { top: 22px; }
+.num.e { top: 45px; font-size: 14px; color: var(--mute); }
+.num.e.gold { color: var(--gold); }
+.pips { position: absolute; left: 10px; right: 10px; top: 76px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.pips i { height: 9px; background: var(--back); box-shadow: inset 0 0 0 1px rgba(235, 230, 220, .3); border-radius: var(--r);
+  clip-path: polygon(calc(var(--slant) * .6) 0, 100% 0, calc(100% - var(--slant) * .6) 100%, 0 100%); }
+.pips i.on { background: var(--gold); box-shadow: none; }
+.pips.full i.on { background: #f6e2a0; }
+.queue { position: absolute; left: 0; right: 0; top: 92px; display: flex; justify-content: center; align-items: center; gap: 5px; }
+.queue small { color: var(--mute); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; margin-right: 2px; }
+.mini { width: 22px; height: 22px; display: grid; place-items: center; background: var(--back); border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--line); color: var(--mute); }
+.mini svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.console.urgent .big { box-shadow: inset 0 0 0 2px var(--steel); color: #a9c8ee; animation: pulse .4s ease-in-out infinite alternate; }
+.console.urgent .core-name { color: #a9c8ee; }
+.console.kill .big { box-shadow: inset 0 0 0 2px var(--gold); color: var(--gold); animation: pulse .5s ease-in-out infinite alternate; }
+.console.kill .core-name { color: var(--gold); }
+.console.killable .foe .hp::after { border-color: var(--gold); }
+.console.killable .foe .state, .console.doomed .foe .state { color: var(--gold); font-weight: 600; }
+.console.wait .big { box-shadow: inset 0 0 0 1.5px var(--line); color: var(--mute); }
+.console.rest .big { box-shadow: inset 0 0 0 1.5px var(--line); color: var(--mute); }
+.console.rest .queue, .console.rappels .queue { visibility: hidden; }
+.console.notarget .foe > :not(.head) { visibility: hidden; }
+/* Advice switched off: the centre shrinks to the numbers and the combo points. */
+.console.aucun { --cw: 92px; }
+.console.aucun .big, .console.aucun .core-name, .console.aucun .queue, .console.aucun .pops { display: none; }
+.console.aucun .num.l { left: 6px; } .console.aucun .num.r { right: 6px; }
+.console.aucun .core::before { content: ""; position: absolute; left: 50%; top: 23px; height: 38px; width: 1px; background: var(--line); }
+.console.aucun .pips { left: 4px; right: 4px; top: 72px; }
+.console.aucun .pips i { height: 12px; }
+/* "Ready" reminders: a short-lived row above the centre. */
+.pops { position: absolute; left: 50%; top: -70px; transform: translateX(-50%); display: flex; gap: 5px; align-items: center; height: 32px; }
+.pops:not(:empty)::before { content: "prêt"; color: var(--bone); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; margin-right: 3px; text-shadow: 0 1px 2px #000; }
+.pops .ico { width: 32px; height: 32px; box-shadow: 0 0 12px rgba(235, 230, 220, .28); animation: popin .25s ease-out; }
+.pops .ico::after { border-color: var(--bone); }
+.pops .ico svg { width: 20px; height: 20px; }
+.pops .ico > em { display: none; }
+@keyframes popin { from { transform: scale(1.6); } to { transform: scale(1); } }
+.console.kickable .castbar > i { display: flex; animation: pulse .45s ease-in-out infinite alternate; }
+.console.kickable .castbar::after { border-color: var(--gold); }
+.console.broken .castbar > b { width: 100% !important; background: rgba(235, 230, 220, .14); }
+.console.broken .castbar > span { color: var(--mute); }
+
+/* ---------- floating plates: kept light, the console carries the detail ---------- */
+.plate { --slant: 3px; position: absolute; width: 150px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 3px; transition: opacity .9s; }
+.plate.dead { opacity: 0; }
+.plate.idle { opacity: .5; }
+.plate-head { display: flex; align-items: baseline; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+.plate-head .pn { overflow: hidden; text-overflow: ellipsis; }
+.plate-head .pp { margin-left: auto; padding-left: 8px; font-weight: 600; font-size: 13px; }
+.plate .hp { height: 6px; }
+.plate.target .hp { height: 8px; }
+.plate .hp > b { background: #a83a32; }
+.plate.target .hp > b { background: #d64d42; }
+.plate.target .hp::after { border-color: rgba(235, 230, 220, .45); }
+.plate .castline { height: 3px; background: transparent; }
+.plate .castline > b { display: block; height: 100%; background: var(--steel); }
+.plate-row { display: flex; gap: 3px; align-items: center; min-height: 18px; }
+.plate .ico { width: 18px; height: 18px; }
+.plate .ico svg { width: 12px; height: 12px; stroke-width: 2; }
+.plate .ico > em { display: none; }
+.doom { margin-left: auto; display: none; color: var(--bone); }
+.doom svg { width: 14px; height: 14px; display: block; }
+.plate.doomed .doom { display: block; }
+
+/* ---------- legend marks ---------- */
+.mark { position: absolute; width: 19px; height: 19px; margin: -10px 0 0 -10px; display: none; place-items: center; border-radius: 50%; background: var(--bone); color: var(--ink); font: 600 12px/1 var(--font-hud); z-index: 5; }
+.scene.marks .mark { display: grid; }
+@keyframes pulse { from { opacity: 1; } to { opacity: .55; } }
+
+/* ---------- legend and log ---------- */
+.below { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 28px; margin-top: 8px; }
+h2 { font: 600 17px/1.2 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; margin: 0 0 10px; }
+.legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.legend li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; font-size: 15px; }
+.legend li > i { width: 21px; height: 21px; margin-top: 1px; display: grid; place-items: center; border-radius: 50%; background: var(--bone); color: var(--ink); font: 600 13px/1 var(--font-hud); font-style: normal; }
+.legend b { font-weight: 500; }
+.legend p { margin: 0; color: var(--mute); }
+.badge { display: inline-block; margin-left: 6px; padding: 0 7px; font: 500 12px/1.6 var(--font-hud); letter-spacing: .08em; text-transform: uppercase; border: 1px solid var(--line); white-space: nowrap; }
+.badge.exact { color: #8fc4a6; border-color: rgba(143, 196, 166, .4); }
+.badge.est { color: var(--gold); border-color: rgba(227, 189, 91, .4); }
+.badge.check { color: var(--steel); border-color: rgba(126, 166, 214, .4); }
+.log { list-style: none; margin: 0; padding: 0; font-size: 15px; display: flex; flex-direction: column; gap: 4px; min-height: 196px; }
+.log li { display: grid; grid-template-columns: 52px 1fr; gap: 8px; }
+.log time { color: var(--mute); font-variant-numeric: tabular-nums; }
+.note { color: var(--mute); font-size: 14px; margin: 14px 0 0; max-width: 60ch; }
+@media (max-width: 820px) { .below { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>Maquette HUD voleur</h1>
+    <p>Un combat simulé, joué en boucle par une rotation automatique. Tout ce qu'il faut surveiller tient dans un seul bloc en bas : toi à gauche, la cible à droite, le sort conseillé au milieu. Le réglage « Conseils » montre aussi le bloc sans rotation, ou sans aucun conseil.</p>
+  </header>
+
+  <div class="controls">
+    <div class="group"><span>Style</span><div class="seg" id="segStyle"><button data-v="lame">Lame</button><button data-v="ombre">Ombre</button></div></div>
+    <div class="group"><span>Largeur des barres</span><div class="seg" id="segWidth"><button data-v="normal">Normales</button><button data-v="large">Larges</button><button data-v="xl">Très larges</button></div></div>
+    <div class="group"><span>Conseils</span><div class="seg" id="segAdvice"><button data-v="rotation">Rotation</button><button data-v="rappels">Rappels seuls</button><button data-v="aucun">Désactivés</button></div></div>
+    <div class="group"><span>Vitesse</span><div class="seg" id="segSpeed"><button data-v="0.5">0,5×</button><button data-v="1">1×</button><button data-v="2">2×</button></div></div>
+    <div class="group"><button class="solo" id="btnPlay" aria-pressed="true">Pause</button><button class="solo" id="btnRestart">Recommencer</button></div>
+    <div class="group"><button class="solo" id="btnDid" aria-pressed="true">Marqueurs « mourra »</button><button class="solo" id="btnMarks" aria-pressed="false">Repères numérotés</button></div>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="scene" id="scene" data-style="lame">
+      <div class="sky"></div>
+      <div id="world"></div>
+      <div class="hero"><i></i></div>
+      <div class="veil"></div>
+
+      <div class="console" id="console">
+        <div class="side me">
+          <div class="head"><span class="who">Voleuse</span><span class="state" id="meState"></span></div>
+          <div class="bar hp rev"><b id="meHp"></b></div>
+          <div class="bar energy rev" id="energy"><b></b><s></s></div>
+          <div class="icons" id="meIcons"></div>
+        </div>
+        <div class="core">
+          <div class="pops" id="pops"></div>
+          <div class="core-name" id="pName"></div>
+          <div class="big" id="pBig"></div>
+          <div class="num l h" id="meHpVal"></div><div class="num l e gold" id="energyVal"></div>
+          <div class="num r h" id="tgHpVal"></div><div class="num r e" id="castVal"></div>
+          <div class="pips" id="pips"><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="queue"><small>puis</small><div class="mini" id="q1"></div><div class="mini" id="q2"></div></div>
+        </div>
+        <div class="side foe">
+          <div class="head"><span class="who" id="tgName"></span><span class="state" id="tgState"></span></div>
+          <div class="hpwrap" id="tgWrap"><div class="bar hp"><b id="tgHp"></b><div class="hp-dot" id="tgDot"></div><div class="hp-exec" id="tgExec"></div></div><i class="cap l"></i><i class="cap r"></i></div>
+          <div class="bar castbar" id="tgCast"><b></b><span></span><i>↑ Coup de pied</i></div>
+          <div class="icons" id="tgIcons"></div>
+        </div>
+      </div>
+
+      <div id="marks"></div>
+    </div>
+  </div>
+
+  <div class="below">
+    <section>
+      <h2>Ce que montre l'interface</h2>
+      <ol class="legend">
+        <li><i>1</i><div><b>Ton cadre, sans portrait</b><span class="badge exact">exact</span><p>Vie et énergie. Les deux barres se vident vers l'extérieur : ce qu'il te reste touche toujours le centre. Le repère sur l'énergie marque le coût du sort conseillé.</p></div></li>
+        <li><i>2</i><div><b>Le cadre de la cible, en miroir</b><span class="badge exact">exact</span><p>Nom, niveau, vie. Le trait doré marque les dégâts d'une Éviscération à 5 points.</p></div></li>
+        <li><i>3</i><div><b>Sort à lancer, points de combo, deux sorts suivants</b><span class="badge est">estimé</span><p>Le point où poser les yeux. En mode « Rotation », la case suit ta liste de priorités. En mode « Rappels seuls », elle reste vide et ne s'allume que pour les sorts marqués « à lancer » (Shank, interruption, coup de grâce). En mode « Désactivés », elle disparaît et le bloc se resserre.</p></div></li>
+        <li><i>4</i><div><b>Tes saignements sur la cible</b><span class="badge exact">exact</span><p>Une icône par effet, ajoutées côte à côte : Hémorragie, Rupture, Garrot. L'icône s'assombrit dans le sens horaire à mesure que l'effet s'écoule. Bleu pour un contrôle.</p></div></li>
+        <li><i>5</i><div><b>Incantation de la cible et rappel du Coup de pied</b><span class="badge check">à vérifier en jeu</span><p>L'étiquette dorée n'apparaît que si l'interruption est prête. Le minutage de la barre reste à confirmer avec la sonde.</p></div></li>
+        <li><i>6</i><div><b>Coup de grâce et « mourra des saignements »</b><span class="badge est">estimé</span><p>Coup de grâce : l'Éviscération suffit à tuer. Zone hachurée : la vie que les saignements vont encore retirer. Les deux reposent sur notre calcul de dégâts.</p></div></li>
+        <li><i>7</i><div><b>Débiter et temps de recharge</b><span class="badge exact">recharges exactes</span><p>Même langage que les saignements : une icône, un balayage horaire. Débiter est compté depuis ton lancer en combat.</p></div></li>
+        <li><i>8</i><div><b>Barres flottantes au-dessus des ennemis</b><span class="badge exact">exact</span><p>Volontairement légères : vie, tes effets en petit, un trait quand l'ennemi incante. DoesItDie peut y poser son marqueur.</p></div></li>
+        <li><i>9</i><div><b>Rappels « prêt »</b><span class="badge exact">exact</span><p>Pour les sorts marqués « à savoir » (Aiguillon perfide, Coup de pied…) : l'icône apparaît trois secondes au-dessus du centre quand le sort redevient disponible, puis s'efface. Aucune action n'est demandée ; la rangée de recharges garde l'état permanent.</p></div></li>
+        <li><i>10</i><div><b>Élite et rare</b><span class="badge exact">exact</span><p>Un chevron et deux traits dorés de chaque côté de la barre pour un élite, un losange et un trait argentés pour un rare. Même ornement sur la barre flottante et sur le cadre de la cible.</p></div></li>
+      </ol>
+    </section>
+    <section>
+      <h2>Déroulé du combat</h2>
+      <ol class="log" id="log"></ol>
+      <p class="note">Les pictogrammes sont provisoires : l'addon utilisera les icônes du jeu. Dégâts, coûts et durées sont des valeurs de démonstration.</p>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+  const scene = $('#scene'), stage = $('#stage'), consoleEl = $('#console');
+
+  // ---------- data ----------
+  const G = {   // provisional pictograms, 24x24, stroked
+    hem:  '<path d="M12 3c3 4.500 5.500 7.500 5.500 11a5.500 5.500 0 0 1-11 0C6.500 10.500 9 7.500 12 3Z"/><path d="M9.500 14.500a2.500 2.500 0 0 0 2.500 2.500"/>',
+    rup:  '<path d="M6.500 4.500 10 19.500M11.500 3.500l4 17M16.500 5l2.500 12"/>',
+    gar:  '<circle cx="12" cy="14" r="5.500"/><path d="M8.500 9.500 5.500 3.500M15.500 9.500l3-6"/>',
+    deb:  '<path d="M5 19 18.500 5.500l.500 3M19 19 5.500 5.500 5 8.500M8 13l-2.500 2.500M16 13l2.500 2.500"/>',
+    evi:  '<path d="M4.500 6.500c7 0 14 5 15 13M4.500 6.500l5.500.500M4.500 6.500l1.500 5"/><path d="M9 15.500c2 0 4 1.500 4.500 4"/>',
+    pied: '<path d="M9 4v9.500L5.500 17v2.500h13V17c0-2-2-3-5.500-3.500V4Z"/>',
+    aig:  '<path d="M12 3v12.500M8.500 6.500h7M12 15.500 9.500 18.500l2.500 2.500 2.500-2.500Z"/>',
+    shk:  '<path d="M4.500 19.500 8 16l9.500-11.500 2 2L8 16M6 14.500l3.500 3.500"/>',
+    sur:  '<path d="M3.500 12c4-5.500 13-5.500 17 0-4 5.500-13 5.500-17 0Z"/><path d="M5 19 19 5"/>',
+    eva:  '<path d="M4.500 15.500c2-7 13-7 15 0M8 18.500c1.500-3.500 6.500-3.500 8 0M12 5v3"/>',
+    spr:  '<path d="M5 6l6 6-6 6M12.500 6l6 6-6 6"/>',
+    dis:  '<circle cx="12" cy="12" r="7.500" stroke-dasharray="3.200 3.200"/>',
+    bas:  '<path d="M12 3.500v4M12 16.500v4M3.500 12h4M16.500 12h4M6 6l2.800 2.800M15.200 15.200 18 18M18 6l-2.800 2.800M8.800 15.200 6 18"/>',
+  };
+  const svg = (id) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (G[id] || '') + '</svg>';
+  const SKULL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.500c-3.200 0-5.500 2.200-5.500 5.200 0 1.900 1 3.300 2.300 4.100V13h1.600v-1.400h.9V13h1.400v-1.400h.9V13h1.600v-2.200c1.300-.8 2.300-2.200 2.300-4.100 0-3-2.300-5.200-5.500-5.200ZM5.700 6.200a1.300 1.300 0 1 1 0 2.600 1.300 1.300 0 0 1 0-2.600Zm4.600 0a1.300 1.300 0 1 1 0 2.600 1.300 1.300 0 0 1 0-2.600Z"/></svg>';
+
+  const SP = {
+    hem:  { name: 'Hémorragie',        cost: 35 },
+    evi:  { name: 'Éviscération',      cost: 35 },
+    deb:  { name: 'Débiter',           cost: 25 },
+    rup:  { name: 'Rupture',           cost: 25 },
+    pied: { name: 'Coup de pied',      cost: 25, cd: 10 },
+    sur:  { name: 'Suriner',           cost: 45, cd: 10 },
+    aig:  { name: 'Aiguillon perfide', cost: 25, cd: 20 },
+    spr:  { name: 'Sprint',            cost: 0,  cd: 300 },
+    shk:  { name: 'Shank',             cost: 20, cd: 12 },
+    eva:  { name: 'Évasion',           cost: 0,  cd: 300 },
+    gar:  { name: 'Garrot',            cost: 50 },
+    bas:  { name: 'Coup bas',          cost: 60 },
+    dis:  { name: 'Disparition',       cost: 0,  cd: 300 },
+  };
+  const EMB = {
+    elite: '<svg class="emb elite" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l5-5 5 5M3 13.5l5-5 5 5"/></svg>',
+    rare: '<svg class="emb rare" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l5 6-5 6-5-6Z"/></svg>',
+  };
+  const INFO = ['aig', 'pied'];   // spells worth knowing are back, without a call to press them
+  const MY_ROW = ['pied', 'aig', 'shk', 'eva', 'spr', 'dis'];
+  const DEBUFF_ORDER = ['hem', 'rup', 'gar', 'stun'];
+  const WIDTHS = { normal: 250, large: 300, xl: 340 };
+  const evis = (cp) => 90 + 115 * cp;
+  const fmt = (s) => (s >= 9.95 ? String(Math.round(s)) : s.toFixed(1).replace('.', ','));
+
+  const cfg = { speed: 1, style: 'lame', width: 'large', advice: 'rotation', marks: false, did: true, playing: true };
+
+  // ---------- simulation ----------
+  let S, rand;
+  function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  function reset() {
+    rand = rng(7);
+    S = {
+      t: 0, combatAt: null, over: null, energy: 100, cp: 0, gcd: 0, stealth: true, snd: 0, sndDur: 1,
+      hp: 3000, hpMax: 3000, cds: {}, swing: 0, target: 'a', sug: null, react: null, reactId: null, last: null, log: [],
+      en: [
+        { id: 'a', name: 'Brigand défias', rank: 'elite', lvl: 24, x: 640, y: 388, k: 1, hpMax: 4600, hp: 4600, inCombat: false, alive: true, deb: {}, cast: null, nextCast: 0,
+          castName: 'Bandage de fortune', castTime: 2.6, castEvery: 12, castDmg: 0, heal: 320, melee: 13 },
+        { id: 'b', name: 'Mage défias', rank: '', lvl: 25, x: 936, y: 372, k: .9, hpMax: 3200, hp: 3200, inCombat: false, alive: true, deb: {}, cast: null, nextCast: 0,
+          castName: 'Éclair de givre', castTime: 2.4, castEvery: 6.5, castDmg: 190, heal: 0, melee: 4 },
+        { id: 'c', name: 'Sanglier des rochers', rank: 'rare', lvl: 22, x: 336, y: 364, k: .85, hpMax: 1900, hp: 1900, inCombat: false, alive: true, deb: {}, cast: null, nextCast: 1e9,
+          castName: '', castTime: 0, castEvery: 0, castDmg: 0, heal: 0, melee: 0 },
+      ],
+    };
+  }
+  const tgt = () => S.en.find((e) => e.id === S.target);
+  const cdLeft = (id) => Math.max(0, (S.cds[id] || 0) - S.t);
+  function log(text) { S.log.push({ t: S.combatAt == null ? 0 : S.t - S.combatAt, text }); if (S.log.length > 8) S.log.shift(); }
+  // Damage the bleeds on this enemy still have to deal.
+  function dotLeft(e) {
+    let sum = 0;
+    for (const k of Object.keys(e.deb)) { const d = e.deb[k]; if (d.tick && d.next <= d.end + 1e-6) sum += (Math.floor((d.end - d.next) / 2 + 1e-6) + 1) * d.tick; }
+    return sum;
+  }
+  function hurt(e, dmg) {
+    if (!e.alive) return;
+    e.hp -= dmg;
+    if (e.hp <= 0) { e.hp = 0; e.alive = false; e.cast = null; e.deb = {}; log(e.name + ' meurt'); }
+  }
+
+  function view() {
+    const T = tgt();
+    return { has: !!(T && T.alive), stealth: S.stealth, cp: S.cp, snd: Math.max(0, S.snd - S.t), hp: T ? T.hp : 0, hpMax: T ? T.hpMax : 1,
+      rup: !!(T && T.deb.rup), casting: !!(T && T.cast && T.cast.end - S.t > 0.35),
+      pied: cdLeft('pied') <= 0, aig: cdLeft('aig') <= 0, shk: cdLeft('shk') <= 0 };
+  }
+  // The priority list. In the addon this is what the settings menu will edit.
+  function suggest(v) {
+    if (!v.has) return null;
+    if (v.stealth) return { id: 'gar', why: 'Ouverture' };
+    if (v.casting) {
+      if (v.pied) return { id: 'pied', mode: 'urgent' };
+      if (v.aig && v.cp >= 1) return { id: 'aig', mode: 'urgent' };
+    }
+    if (v.cp >= 1 && evis(v.cp) >= v.hp) return { id: 'evi', mode: 'kill' };
+    if (v.cp >= 2 && v.snd < 1.2) return { id: 'deb' };
+    if (v.shk) return { id: 'shk' };
+    if (v.cp >= 5) return (!v.rup && v.hp / v.hpMax > .3) ? { id: 'rup' } : { id: 'evi' };
+    return { id: 'hem' };
+  }
+  function after(v, id) {
+    const n = { ...v, casting: false };
+    if (id === 'gar') { n.stealth = false; n.cp = Math.min(5, v.cp + 1); }
+    else if (id === 'hem') { n.cp = Math.min(5, v.cp + 1); n.hp = v.hp - 130; }
+    else if (id === 'shk') { n.cp = Math.min(5, v.cp + 1); n.shk = false; n.hp = v.hp - 110; }
+    else if (id === 'evi') { n.hp = v.hp - evis(v.cp); n.cp = 0; }
+    else if (id === 'deb') { n.snd = 6 + 3 * v.cp; n.cp = 0; }
+    else if (id === 'rup') { n.rup = true; n.cp = 0; }
+    else if (id === 'pied') { n.pied = false; }
+    else if (id === 'aig') { n.aig = false; n.cp = 0; }
+    if (n.hp <= 0) n.has = false;
+    return n;
+  }
+
+  function cast(id, T) {
+    const sp = SP[id], t = S.t, cp = S.cp;
+    S.energy -= sp.cost; S.gcd = t + 1; S.last = { id, t };
+    if (sp.cd) S.cds[id] = t + sp.cd;
+    if (id === 'gar') {
+      S.stealth = false; S.combatAt = t; T.inCombat = true; T.nextCast = t + 7.5; S.swing = t + .6; S.cp = Math.min(5, cp + 1);
+      T.deb.gar = { glyph: 'gar', kind: 'bleed', end: t + 18, dur: 18, tick: 34, next: t + 2 };
+      log('Garrot : saignement de 18 s, 1 point');
+    } else if (id === 'hem') {
+      const crit = rand() < .25; hurt(T, crit ? 260 : 130); S.cp = Math.min(5, cp + 1);
+      if (T.alive) T.deb.hem = { glyph: 'hem', kind: 'bleed', end: t + 15, dur: 15 };
+      log('Hémorragie' + (crit ? ' (critique)' : ''));
+    } else if (id === 'shk') {
+      hurt(T, 110); S.cp = Math.min(5, cp + 1); log('Shank');
+    } else if (id === 'evi') {
+      const kill = evis(cp) >= T.hp; hurt(T, evis(cp)); S.cp = 0;
+      log('Éviscération à ' + cp + ' pt' + (cp > 1 ? 's' : '') + (kill ? ' : coup de grâce' : ''));
+    } else if (id === 'deb') {
+      S.sndDur = 6 + 3 * cp; S.snd = t + S.sndDur; S.cp = 0; log('Débiter, ' + S.sndDur + ' s');
+    } else if (id === 'rup') {
+      const dur = 6 + 2 * cp; T.deb.rup = { glyph: 'rup', kind: 'bleed', end: t + dur, dur, tick: 40 + 16 * cp, next: t + 2 }; S.cp = 0;
+      log('Rupture sur ' + T.name + ', ' + dur + ' s');
+    } else if (id === 'pied') {
+      T.cast = null; T.brokenAt = t; T.nextCast = t + T.castEvery; hurt(T, 30); log('Coup de pied : ' + T.castName + ' interrompu');
+    } else if (id === 'aig') {
+      T.cast = null; T.brokenAt = t; T.nextCast = t + T.castEvery; T.deb.stun = { glyph: 'aig', kind: 'cc', end: t + 1 + cp, dur: 1 + cp }; S.cp = 0;
+      log('Aiguillon perfide : ' + T.castName + ' interrompu');
+    }
+  }
+
+  function step(dt) {
+    S.t += dt; const t = S.t;
+    S.energy = Math.min(100, S.energy + 20 * dt);
+    if (S.over != null) { S.sug = null; S.hp = Math.min(S.hpMax, S.hp + 60 * dt); if (t - S.over > 4.5) reset(); return; }
+
+    for (const e of S.en) {
+      if (!e.alive) continue;
+      if (e.id === 'b' && !e.inCombat && S.combatAt != null && t - S.combatAt >= 6) { e.inCombat = true; e.nextCast = t + 1.5; log('Le Mage défias entre en combat'); }
+      if (!e.inCombat) continue;
+      for (const k of Object.keys(e.deb)) {
+        const d = e.deb[k];
+        if (d.tick && t >= d.next && d.next <= d.end + 1e-6) { d.next += 2; hurt(e, d.tick); if (!e.alive) break; }
+        if (t >= d.end) delete e.deb[k];
+      }
+      if (!e.alive) continue;
+      if (e.deb.stun) { e.cast = null; continue; }
+      if (e.cast) {
+        if (t >= e.cast.end) {
+          if (e.castDmg) S.hp = Math.max(1, S.hp - e.castDmg);
+          if (e.heal) { e.hp = Math.min(e.hpMax, e.hp + e.heal); log(e.name + ' se soigne'); }
+          e.cast = null; e.nextCast = t + e.castEvery;
+        }
+      } else {
+        if (t >= e.nextCast) e.cast = { name: e.castName, start: t, end: t + e.castTime };
+        S.hp = Math.max(1, S.hp - e.melee * dt);
+      }
+    }
+
+    let T = tgt();
+    const fighting = S.en.filter((e) => e.alive && e.inCombat);
+    if (S.combatAt != null && fighting.length === 0) { S.over = t; S.cp = 0; S.sug = null; log('Fin du combat'); return; }
+    if (T && !T.alive && fighting.length) { T = fighting[0]; S.target = T.id; log('Nouvelle cible : ' + T.name); }
+    if (T && T.alive) {
+      const other = fighting.find((e) => e !== T);
+      if (other && dotLeft(T) > 0 && dotLeft(T) >= T.hp) { log(T.name + ' mourra de ses saignements : cible suivante'); T = other; S.target = T.id; }
+    }
+
+    if (!S.stealth && T && T.alive && T.inCombat && t >= S.swing) { S.swing = t + (S.snd > t ? 1.5 : 2.1); hurt(T, 62); }
+
+    const s = (T && T.alive) ? suggest(view()) : null;
+    S.sug = s;
+    if (s && t >= S.gcd && !(S.stealth && t < 1.8)) {
+      if (S.energy >= SP[s.id].cost && cdLeft(s.id) <= 0) {
+        if (S.react == null || S.reactId !== s.id) { S.react = t + .3; S.reactId = s.id; }
+        else if (t >= S.react) { S.react = null; cast(s.id, T); }
+      } else { S.react = null; }
+    }
+  }
+
+  // ---------- static DOM ----------
+  const world = $('#world'), plates = {}, mobs = {};
+  function build() {
+    world.innerHTML = '';
+    for (const e of S.en) {
+      const m = el('div', 'mob', '<i></i><div class="ring"></div>');
+      m.style.left = e.x + 'px'; m.style.top = (e.y - 96) + 'px'; m.style.transform = 'scale(' + e.k + ')';
+      world.appendChild(m); mobs[e.id] = m;
+      const p = el('div', 'plate',
+        '<div class="plate-head">' + (EMB[e.rank] || '') + '<span class="pn"></span><span class="pp"></span></div>' +
+        '<div class="hpwrap ' + e.rank + '"><div class="bar hp"><b></b><div class="hp-dot"></div></div><i class="cap l"></i><i class="cap r"></i></div>' +
+        '<div class="castline"><b></b></div>' +
+        '<div class="plate-row"><div class="doom">' + SKULL + '</div></div>');
+      p.style.left = e.x + 'px'; p.style.top = (e.y - 96 * e.k - 62) + 'px';
+      p.querySelector('.pn').textContent = e.name;
+      world.appendChild(p);
+      plates[e.id] = { root: p, pct: p.querySelector('.pp'), fill: p.querySelector('.hp > b'), dot: p.querySelector('.hp-dot'),
+        cast: p.querySelector('.castline > b'), row: p.querySelector('.plate-row'), doom: p.querySelector('.doom'), icons: {} };
+    }
+  }
+
+  // Keeps a row of timer icons in step with a list of { key, glyph, cls, sweep, p, n }.
+  function syncIcons(box, store, items, before) {
+    const seen = {};
+    for (const it of items) {
+      seen[it.key] = true;
+      let c = store[it.key];
+      if (!c) {
+        const r = el('div', 'ico', svg(it.glyph) + '<u></u><em></em>');
+        c = store[it.key] = { root: r, sw: r.children[1], n: r.children[2] };
+      }
+      if (c.root.parentNode !== box || c.root.nextSibling !== (before || null)) box.insertBefore(c.root, before || null);
+      c.root.className = 'ico ' + it.cls;
+      c.sw.className = it.sweep; c.sw.style.setProperty('--p', it.p.toFixed(4));
+      c.n.textContent = it.n; c.root.style.opacity = it.o == null ? '' : String(it.o);
+    }
+    for (const k of Object.keys(store)) if (!seen[k]) { store[k].root.remove(); delete store[k]; }
+  }
+  function debuffItems(e, t) {
+    const out = [];
+    for (const k of DEBUFF_ORDER) {
+      const d = e.deb[k]; if (!d) continue;
+      const left = Math.max(0, d.end - t);
+      out.push({ key: k, glyph: d.glyph, cls: d.kind, sweep: 'el', p: 1 - left / d.dur, n: fmt(left) });
+    }
+    return out;
+  }
+
+  const marks = [];
+  for (let i = 1; i <= 10; i++) { const m = el('div', 'mark', String(i)); $('#marks').appendChild(m); marks.push(m); }
+  const place = (i, x, y) => { marks[i - 1].style.left = x + 'px'; marks[i - 1].style.top = y + 'px'; };
+
+  // ---------- render ----------
+  const pips = [...$('#pips').children], energy = $('#energy'), meIcons = {}, tgIcons = {}, popIcons = {}, tgCast = $('#tgCast');
+  let bigShown = null, tgShown = null;
+  function render() {
+    const t = S.t, W = WIDTHS[cfg.width], raw = S.sug, T = tgt(), live = !!(T && T.alive && S.over == null);
+    // What the centre shows depends on the advice mode; the fight itself always follows the rotation.
+    const sug = cfg.advice === 'rotation' ? raw : (cfg.advice === 'rappels' && raw && (raw.mode || raw.id === 'shk')) ? raw : null;
+    scene.classList.toggle('stealth', S.stealth);
+
+    // floating plates
+    for (const e of S.en) {
+      const P = plates[e.id], isT = e.id === S.target && e.alive && S.over == null;
+      P.root.classList.toggle('target', isT); P.root.classList.toggle('dead', !e.alive); P.root.classList.toggle('idle', e.alive && !e.inCombat && !isT);
+      mobs[e.id].classList.toggle('target', isT); mobs[e.id].classList.toggle('dead', !e.alive);
+      const f = e.hp / e.hpMax;
+      P.fill.style.width = (f * 100) + '%'; P.pct.textContent = Math.ceil(f * 100) + ' %';
+      const dl = Math.min(e.hp, dotLeft(e)), showDot = cfg.did && e.alive && dl > 0;
+      P.dot.style.display = showDot ? 'block' : 'none';
+      if (showDot) { P.dot.style.left = ((e.hp - dl) / e.hpMax * 100) + '%'; P.dot.style.width = (dl / e.hpMax * 100) + '%'; }
+      P.root.classList.toggle('doomed', showDot && dotLeft(e) >= e.hp);
+      P.cast.style.width = e.cast ? ((t - e.cast.start) / (e.cast.end - e.cast.start) * 100) + '%' : '0';
+      syncIcons(P.row, P.icons, debuffItems(e, t), P.doom);
+    }
+
+    // my side
+    $('#meState').textContent = S.over != null ? 'Hors combat' : S.stealth ? 'Camouflage' : 'En combat';
+    $('#meHp').style.width = (S.hp / S.hpMax * 100) + '%'; $('#meHpVal').textContent = Math.round(S.hp / S.hpMax * 100);
+    energy.firstElementChild.style.width = S.energy + '%'; $('#energyVal').textContent = Math.floor(S.energy);
+    const cost = sug ? SP[sug.id].cost : 0, tick = energy.lastElementChild;
+    tick.style.display = cost ? 'block' : 'none'; tick.style.right = cost + '%'; energy.classList.toggle('short', !!cost && S.energy < cost);
+    const sndLeft = Math.max(0, S.snd - t);
+    const mine = [{ key: 'deb', glyph: 'deb', cls: sndLeft > 0 ? 'buff' : 'off', sweep: 'el', p: sndLeft > 0 ? 1 - sndLeft / S.sndDur : 0, n: sndLeft > 0 ? fmt(sndLeft) : '' }];
+    for (const id of MY_ROW) {
+      const left = cdLeft(id);
+      mine.push({ key: id, glyph: id, cls: left > 0 ? 'off' : (S.cds[id] != null && t - S.cds[id] < 3 ? 'fresh' : ''), sweep: 'cd', p: left / (SP[id].cd || 1), n: left > 0 ? (left < 3 ? fmt(left) : String(Math.ceil(left))) : '' });
+    }
+    syncIcons($('#meIcons'), meIcons, mine);
+
+    // target side
+    const kill = live && !S.stealth && S.cp >= 1 && evis(S.cp) >= T.hp;
+    let doomed = false, kickable = false, broken = false;
+    if (live) {
+      if (tgShown !== T.id) {
+        tgShown = T.id; const w = $('#tgName'); w.innerHTML = EMB[T.rank] || ''; w.append(T.name, el('small', '', String(T.lvl)));
+        if (T.rank) w.append(el('small', 'rank ' + T.rank, T.rank === 'elite' ? 'Élite' : 'Rare'));
+        $('#tgWrap').className = 'hpwrap ' + T.rank;
+      }
+      const f = T.hp / T.hpMax;
+      $('#tgHp').style.width = (f * 100) + '%'; $('#tgHpVal').textContent = Math.ceil(f * 100);
+      $('#tgExec').style.left = (Math.min(1, evis(5) / T.hpMax) * 100) + '%';
+      const dl = Math.min(T.hp, dotLeft(T)), showDot = cfg.did && dl > 0;
+      $('#tgDot').style.display = showDot ? 'block' : 'none';
+      if (showDot) { $('#tgDot').style.left = ((T.hp - dl) / T.hpMax * 100) + '%'; $('#tgDot').style.width = (dl / T.hpMax * 100) + '%'; }
+      doomed = showDot && dotLeft(T) >= T.hp;
+      broken = !T.cast && T.brokenAt != null && t >= T.brokenAt && t - T.brokenAt < .8;
+      kickable = !!T.cast && cdLeft('pied') <= 0;
+      tgCast.firstElementChild.style.width = T.cast ? ((t - T.cast.start) / (T.cast.end - T.cast.start) * 100) + '%' : '0';
+      tgCast.children[1].textContent = T.cast ? T.cast.name : broken ? 'Interrompu' : '';
+      $('#castVal').textContent = T.cast ? fmt(Math.max(0, T.cast.end - t)) : '';
+      $('#tgState').textContent = kill ? 'Coup de grâce' : doomed ? 'Mourra des saignements' : '';
+      syncIcons($('#tgIcons'), tgIcons, debuffItems(T, t));
+    } else {
+      tgShown = null; $('#tgWrap').className = 'hpwrap'; $('#tgName').textContent = 'Aucune cible'; $('#tgHp').style.width = '0'; $('#tgHpVal').textContent = ''; $('#castVal').textContent = ''; $('#tgState').textContent = '';
+      $('#tgDot').style.display = 'none'; syncIcons($('#tgIcons'), tgIcons, []);
+    }
+
+    // centre
+    pips.forEach((p, i) => p.classList.toggle('on', i < S.cp));
+    $('#pips').classList.toggle('full', S.cp >= 5 || kill);
+    const short = !!sug && S.energy < SP[sug.id].cost;
+    consoleEl.className = 'console ' + cfg.advice + (!sug ? ' rest' : '') + (sug && sug.mode ? ' ' + sug.mode : '') + (short ? ' wait' : '')
+      + (live ? '' : ' notarget') + (kill ? ' killable' : '') + (doomed ? ' doomed' : '') + (kickable ? ' kickable' : '') + (broken ? ' broken' : '');
+    const want = sug ? sug.id : '';
+    if (bigShown !== want) { bigShown = want; $('#pBig').innerHTML = sug ? svg(sug.id) : ''; }
+    if (!sug) { $('#pName').textContent = cfg.advice === 'rotation' ? 'Hors combat' : ''; }
+    else {
+      const sp = SP[sug.id];
+      $('#pName').textContent = sp.name;
+      const v = after(view(), sug.id), n1 = suggest(v), n2 = n1 ? suggest(after(v, n1.id)) : null;
+      const q1 = $('#q1'), q2 = $('#q2'), k1 = n1 ? n1.id : '', k2 = n2 ? n2.id : '';
+      if (q1.dataset.k !== k1) { q1.dataset.k = k1; q1.innerHTML = n1 ? svg(k1) : ''; }
+      if (q2.dataset.k !== k2) { q2.dataset.k = k2; q2.innerHTML = n2 ? svg(k2) : ''; }
+      q1.style.visibility = n1 ? 'visible' : 'hidden'; q2.style.visibility = n2 ? 'visible' : 'hidden';
+    }
+
+    // "ready" reminders: shown for three seconds when a watched spell comes back
+    const pops = [];
+    if (cfg.advice !== 'aucun' && S.over == null) for (const id of INFO) {
+      const at = S.cds[id]; if (at == null || t < at || t - at >= 3 || (sug && sug.id === id)) continue;
+      pops.push({ key: id, glyph: id, cls: '', sweep: '', p: 0, n: '', o: t - at < 2.2 ? 1 : Math.max(0, 1 - (t - at - 2.2) / .8) });
+    }
+    syncIcons($('#pops'), popIcons, pops);
+
+    // legend marks, placed from the console's geometry
+    const CW = cfg.advice === 'aucun' ? 46 : 70, L = 640 - CW - W, R = 640 + CW + W, top = 566, A = S.en[0];
+    place(1, L - 16, top + 32); place(2, R + 16, top + 32); place(3, 640 - 62, top + 103);
+    place(9, 640 + 86, top - 54); place(10, 640 + CW + 196, top - 14);
+    place(4, R + 16, top + 94); place(5, R + 16, top + 59); place(6, R - 60, top - 14);
+    place(7, L - 16, top + 87); place(8, A.x + 96, A.y - 96 - 46);
+
+    const ol = $('#log'), sig = S.log.length + ':' + (S.log[S.log.length - 1] || {}).text + ':' + (S.log[0] || {}).t;
+    if (ol.dataset.sig !== sig) {
+      ol.dataset.sig = sig; ol.innerHTML = '';
+      for (const l of S.log) { const li = el('li', '', '<time>' + fmt(l.t) + ' s</time><span></span>'); li.lastChild.textContent = l.text; ol.appendChild(li); }
+    }
+  }
+
+  // ---------- controls ----------
+  function seg(id, key, parse) {
+    const box = $(id);
+    const sync = () => [...box.children].forEach((b) => b.setAttribute('aria-pressed', String(parse(b.dataset.v) === cfg[key])));
+    box.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; cfg[key] = parse(b.dataset.v); apply(); });
+    return sync;
+  }
+  const syncs = [seg('#segSpeed', 'speed', Number), seg('#segStyle', 'style', String), seg('#segWidth', 'width', String), seg('#segAdvice', 'advice', String)];
+  function apply() {
+    syncs.forEach((f) => f());
+    scene.dataset.style = cfg.style; scene.classList.toggle('marks', cfg.marks); scene.style.setProperty('--w', WIDTHS[cfg.width] + 'px');
+    $('#btnPlay').textContent = cfg.playing ? 'Pause' : 'Lecture'; $('#btnPlay').setAttribute('aria-pressed', String(cfg.playing));
+    $('#btnDid').setAttribute('aria-pressed', String(cfg.did)); $('#btnMarks').setAttribute('aria-pressed', String(cfg.marks));
+    render();
+  }
+  $('#btnPlay').addEventListener('click', () => { cfg.playing = !cfg.playing; apply(); });
+  $('#btnRestart').addEventListener('click', () => { reset(); build(); render(); });
+  $('#btnDid').addEventListener('click', () => { cfg.did = !cfg.did; apply(); });
+  $('#btnMarks').addEventListener('click', () => { cfg.marks = !cfg.marks; apply(); });
+
+  function fit() { scene.style.transform = 'scale(' + (stage.clientWidth / 1280) + ')'; }
+  new ResizeObserver(fit).observe(stage); fit();
+
+  // ---------- boot ----------
+  function start(saved) {
+    for (const k of Object.keys(cfg)) if (saved && typeof saved[k] === typeof cfg[k]) cfg[k] = saved[k];
+    if (!WIDTHS[cfg.width]) cfg.width = 'large';
+    if (cfg.style !== 'ombre') cfg.style = 'lame';
+    if (!['rotation', 'rappels', 'aucun'].includes(cfg.advice)) cfg.advice = 'rotation';
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) cfg.playing = false;
+    reset(); build();
+    // Open mid-fight, on a moment that shows all three bleeds and a cast in progress.
+    const telling = () => { const T = tgt(); return S.over == null && T && T.deb.rup && T.deb.hem && T.deb.gar && T.deb.rup.end - S.t > 6 && S.en.some((e) => e.cast && e.cast.end - S.t > 1); };
+    while (S.t < 8 || (!telling() && S.t < 40)) step(1 / 60);
+    apply();
+    let prev = performance.now(), acc = 0;
+    function frame(now) {
+      const dt = Math.min(.1, (now - prev) / 1000); prev = now;
+      if (cfg.playing) { acc += dt * cfg.speed; const before = S.en; while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; if (S.en !== before) { build(); break; } } render(); }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+  const hot = window.claude && window.claude.hot;
+  if (hot && hot.snapshot) hot.snapshot(() => ({ ...cfg }));
+  if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+})();
+</script>
+</body>
+</html>

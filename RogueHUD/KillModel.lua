@@ -1,0 +1,683 @@
+-- « Mise à mort », the numbers: what the player's bleeds still have to deal
+-- to the target, and the Eviscerate estimate, worked out the way
+-- DoesItDiePlus works them out, so that it can be switched off without
+-- losing anything.
+--
+-- ADAPTED CODE. The method and parts of the logic below are adapted from
+-- UsefulPlatesAndTooltips / DoesItDiePlus 0.9.155 by Ironship
+-- (GPL-3.0-or-later), whose DoTInfo module is itself partly based on
+-- Does It Die by Joe Greive (MIT). Files it comes from (under
+-- Interface/AddOns/UsefulPlatesAndTooltips/):
+--   Modules/DoTInfo/Core.lua         KNOWN_TICK_INTERVALS, newDot (tick interval
+--                                    and count), remainingDamage, housekeep
+--                                    (tick schedule, drop and expiry rules),
+--                                    distanceToExpectedTick + onHiddenAmountHit
+--                                    (tick timing when amounts are hidden),
+--                                    AVOIDED_ACTIONS, avoidJustBefore,
+--                                    onTargetAvoided, onTargetHit,
+--                                    removeAvoidedDot, _resolveComboCheck
+--   Modules/DoTInfo/Locale_frFR.lua  parseFinisher, parseDot (French wording)
+--   Modules/DoTInfo/Modifiers.lua    DAMAGE_AMPLIFIERS (Hemorrhage, Improved
+--                                    Kidney Shot), Amps.OnCast / Factor /
+--                                    HitFactor / OnAvoided / OnHit
+--   Modules/DoTInfo/DeathMark.lua    Parse, OnCast, WindowDamage, Entry
+--   Modules/DoTInfo/Execute.lua      parseHit (low end of the row), estimate,
+--                                    onCastSent / onCastSucceeded tally, learn,
+--                                    learnAfterCombat (damage meter ratio)
+--   Core/Meter.lua                   Meter.Totals (C_DamageMeter after a fight)
+--   Modules/CastPrediction/Talents.lua  collectTree / NodeRank (talent rank;
+--                                    used here for Improved Kidney Shot only)
+-- Only what a rogue on our bars needs was kept, rewritten against RogueHUD's
+-- own helpers; nothing of that addon's namespace is used or required.
+-- Adapted parts Copyright (c) 2026 Ironship. RogueHUD is GPL-3.0-or-later:
+-- see LICENSE and CREDITS.md.
+local ADDON, ns = ...
+local K = ns.modules.Kill
+local M = {}
+K.Model = M
+
+local Call, IsSecret, Num, Str = ns.Call, ns.IsSecret, ns.Num, ns.Str
+
+M.SOURCE_VERSION = "0.9.155"
+M.WINDOW = 0.45                          -- TICK_MATCH_WINDOW (Core.lua)
+M.INTERVAL = { rupture = 2, garrote = 3 } -- KNOWN_TICK_INTERVALS / DEFAULT_TICK_INTERVAL
+M.MISSED_BEFORE_DROP = 2                 -- MISSED_TICKS_BEFORE_DROP
+-- { window after the cast, look-back before it } (AVOIDED_ACTIONS)
+M.AVOID = {
+    MISS = { 0.15, 0.15 }, DODGE = { 0.15, 0.15 }, PARRY = { 0.15, 0.15 }, EVADE = { 0.15, 0.15 },
+    IMMUNE = { 0.4, 0.25 }, DEFLECT = { 0.4, 0.25 }, RESIST = { 0.4, 0.25 }, REFLECT = { 0.4, 0.25 },
+}
+M.COMBO_CHECK = 0.5                      -- points settle, then a dropped bleed is judged again
+M.COMBO_CAP = 5
+M.HEMO = { bonus = 0.40, duration = 15, affects = { garrote = true, rupture = true } }
+M.IKS = { ids = { 14174 }, perRank = 0.05, maxRank = 2,          -- Improved Kidney Shot
+          affects = { garrote = true, rupture = true, evis = true } }
+M.DM = { duration = 6, grace = 0.1, doubled = { garrote = true, rupture = true } }
+M.LEARN = { min = 0.5, max = 3, cap = 10, retry = 0.5, tries = 20, critMult = 2 }
+
+M.dots = {}      -- guid -> key -> dot
+M.amps = {}      -- guid -> slot -> amp
+M.marks = {}     -- guid -> Death Mark
+local lastOutcome, lastCast, lastAmp, comboCheck
+
+local function targetGuid() return Str(Call(UnitGUID, "target")) end
+M.TargetGuid = targetGuid
+local function CP()
+    local Rot = ns.modules.Rotation
+    return Rot and Rot.CP and Rot.CP() or nil
+end
+
+local function diag(ev, extra) if K.Diag then K.Diag(ev, extra) end end
+
+---------------------------------------------------------------------------
+-- Descriptions (Core.lua parseDot / parseFinisher, Locale_frFR.lua)
+---------------------------------------------------------------------------
+local function description(id)
+    local fn = (C_Spell and C_Spell.GetSpellDescription) or GetSpellDescription
+    local d = Str(Call(fn, id))
+    if not d then return nil end
+    d = d:gsub("\194\160", " "):gsub("\226\128\175", " ")
+    local before
+    repeat
+        before = d
+        d = d:gsub("(%d)[,%. ](%d%d%d)%f[%D]", "%1%2")
+    until d == before
+    return d
+end
+M.Description = description
+
+-- Garrote: the last "<n> damage over <s> sec" / "<n> points de dégâts ... en <s> s".
+function M.ParseDot(d)
+    if not d then return nil end
+    local total, dur
+    for a, s in d:gmatch("(%d+)%s*[%a ]-%s*damage over (%d+%.?%d*) sec") do total, dur = tonumber(a), tonumber(s) end
+    if not total then
+        for a, s in d:gmatch("(%d+)%s*points de dégâts[^%d.]*en%s+(%d+%.?%d*)%s*s") do total, dur = tonumber(a), tonumber(s) end
+    end
+    if total and dur and dur > 0 then return total, dur end
+    return nil
+end
+
+-- Total and duration of a bleed cast now. Unknown points: the lowest entry
+-- (no false skull; the method's choice).
+function M.ParseBleed(key, cp)
+    if key == "rupture" then
+        local total, dur = K.RuptureTotal(math.max(1, math.min(cp or 1, 5)))
+        return total, dur
+    end
+    if key == "garrote" then
+        local id = ns.SPELLS.garrote and ns.SPELLS.garrote.known
+        local total, dur = M.ParseDot(id and description(id))
+        if total then return total, dur end
+        return K.GarroteTotal()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Bleeds (Core.lua newDot / remainingDamage / housekeep)
+---------------------------------------------------------------------------
+function M.NewDot(key, spellID, total, duration, cp, now)
+    local interval = M.INTERVAL[key] or 3
+    return { key = key, spellID = spellID, cp = cp, total = total, duration = duration, interval = interval,
+             totalTicks = math.max(1, math.floor(duration / interval + 0.5)),
+             appliedAt = now, expiresAt = now + duration, nextTickAt = now + interval,
+             ticksSeen = 0, missed = 0, missedUnseen = 0, hiddenSlot = 0 }
+end
+
+function M.Tick(dot) return dot.total / dot.totalTicks end
+
+-- Amplifiers on that mob covering `key` at time `at` (Amps.Factor).
+function M.Factor(guid, key, at)
+    local amps = guid and M.amps[guid]
+    if not amps then return 1 end
+    local f = 1
+    for _, a in pairs(amps) do
+        if at <= a.expiresAt and a.affects[key] then f = f * a.factor end
+    end
+    return f
+end
+
+function M.Remaining(dot, guid)
+    if dot.nextTickAt > dot.expiresAt + dot.interval / 2 then return 0 end
+    local ticksLeft = math.floor((dot.expiresAt - dot.nextTickAt) / dot.interval + 0.5) + 1
+    local tick = M.Tick(dot)
+    if not (guid and M.amps[guid]) then return ticksLeft * tick end
+    local total = 0
+    for i = 0, ticksLeft - 1 do
+        total = total + tick * M.Factor(guid, dot.key, dot.nextTickAt + i * dot.interval)
+    end
+    return total
+end
+
+local function resolveComboCheck(now)
+    local c = comboCheck
+    if not c or now < c.at then return end
+    comboCheck = nil
+    local cast = c.cast
+    if targetGuid() ~= cast.guid then diag("combo check", { spell = cast.key, result = "target changed, stays dropped" }) return end
+    local points = CP()
+    local landed
+    if cast.comboRead then landed = points and points < cast.comboRead
+    else landed = points and points > cast.builderRead end
+    if not landed then diag("combo check", { spell = cast.key, result = "missed", points = points }) return end
+    local dots = M.dots[cast.guid]
+    local current = dots and dots[cast.key]
+    local replacedExpired = current == nil and c.replaced and now > c.replaced.expiresAt + M.WINDOW
+    if (current ~= c.replaced and not replacedExpired) or now >= c.dot.expiresAt then return end
+    M.dots[cast.guid] = dots or {}
+    M.dots[cast.guid][cast.key] = c.dot
+    diag("combo check", { spell = cast.key, result = "landed, restored", points = points })
+end
+
+function M.Housekeep(now)
+    now = now or GetTime()
+    resolveComboCheck(now)
+    local tg = targetGuid()
+    for guid, dots in pairs(M.dots) do
+        for key, dot in pairs(dots) do
+            while dot.nextTickAt < now - M.WINDOW and dot.nextTickAt <= dot.expiresAt do
+                dot.nextTickAt = dot.nextTickAt + dot.interval
+                if dot.missed == 0 then dot.missedUnseen = 0 end
+                dot.missed = dot.missed + 1
+                -- Ticks due while the mob was not our target could not be seen.
+                if guid ~= tg then dot.missedUnseen = dot.missedUnseen + 1 end
+            end
+            if dot.ticksSeen == 0 and dot.missed >= math.max(M.MISSED_BEFORE_DROP, dot.totalTicks) then
+                dots[key] = nil
+                diag("bleed dropped", { spell = key, reason = "never ticked" })
+            elseif now > dot.expiresAt + M.WINDOW then
+                dots[key] = nil
+            end
+        end
+        if next(dots) == nil then M.dots[guid] = nil end
+    end
+    for guid, amps in pairs(M.amps) do
+        for slot, a in pairs(amps) do if now > a.expiresAt then amps[slot] = nil end end
+        if next(amps) == nil then M.amps[guid] = nil end
+    end
+    for guid, mark in pairs(M.marks) do
+        if now > mark.expiresAt + M.DM.grace then M.marks[guid] = nil end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Outcomes on the target (UNIT_COMBAT): avoids drop a fresh cast, hits land
+-- it, and hits on the tick schedule count as ticks (amounts are hidden).
+---------------------------------------------------------------------------
+local function avoidJustBefore(guid)
+    if not lastOutcome or lastOutcome.guid ~= guid or not lastOutcome.avoided then return nil end
+    local w = M.AVOID[lastOutcome.action]
+    if w and GetTime() - lastOutcome.at <= w[2] then return lastOutcome.action end
+end
+
+local function removeAvoided(cast, action)
+    local dots = M.dots[cast.guid]
+    if not dots or dots[cast.key] ~= cast.dot then return end
+    if cast.previous then dots[cast.key] = cast.previous
+    else dots[cast.key] = nil end
+    diag("bleed avoided", { spell = cast.key, action = action, kept = cast.previous and "previous" or "none" })
+    -- A finisher that misses keeps its points; a builder that lands gains one.
+    if cast.comboRead or (cast.builderRead and cast.builderRead < M.COMBO_CAP) then
+        comboCheck = { cast = cast, dot = cast.dot, replaced = dots[cast.key], at = GetTime() + M.COMBO_CHECK }
+    end
+end
+
+local function onAvoided(guid, action)
+    local now = GetTime()
+    local window = (M.AVOID[action] or M.AVOID.RESIST)[1]
+    lastOutcome = { guid = guid, avoided = true, action = action, at = now }
+    if lastCast and lastCast.guid == guid then
+        if now - lastCast.at > window then lastCast = nil
+        elseif not lastCast.landedAt or action == "IMMUNE" then removeAvoided(lastCast, action) lastCast = nil end
+    end
+    if lastAmp and lastAmp.guid == guid then
+        if now - lastAmp.at > window then lastAmp = nil
+        elseif not lastAmp.landedAt then
+            local amps = M.amps[guid]
+            if amps and amps[lastAmp.slot] == lastAmp.amp then
+                amps[lastAmp.slot] = lastAmp.previous
+                diag("amp avoided", { amp = lastAmp.slot, action = action })
+            end
+            lastAmp = nil
+        end
+    end
+end
+
+local function onHit(guid)
+    local now = GetTime()
+    lastOutcome = { guid = guid, avoided = false, at = now }
+    if lastCast and lastCast.guid == guid and not lastCast.landedAt then lastCast.landedAt = now end
+    if lastAmp and lastAmp.guid == guid and not lastAmp.landedAt then lastAmp.landedAt = now end
+end
+
+-- distanceToExpectedTick (no projectile, no anchored first tick for hidden
+-- physical ticks): distance to appliedAt + k x interval, and k.
+local function distance(dot, now)
+    local k = math.max(1, math.floor((now - dot.appliedAt) / dot.interval + 0.5))
+    return math.abs(now - (dot.appliedAt + k * dot.interval)), k
+end
+
+local function onTickTiming(guid, now)
+    local dots = M.dots[guid]
+    if not dots then return end
+    local best, bestD, bestK
+    for _, dot in pairs(dots) do
+        local d, k = distance(dot, now)
+        if k > dot.hiddenSlot and d <= M.WINDOW and (not bestD or d < bestD) then best, bestD, bestK = dot, d, k end
+    end
+    if not best then return end
+    best.ticksSeen = best.ticksSeen + 1
+    best.missed, best.hiddenSlot = 0, bestK
+    best.nextTickAt = math.max(best.nextTickAt, best.appliedAt + (bestK + 1) * best.interval)
+    M.seenTicks = (M.seenTicks or 0) + 1
+end
+
+-- action, school as UNIT_COMBAT gives them for the target.
+function M.OnCombat(action, school)
+    if IsSecret(action) then return end
+    local guid = targetGuid()
+    if not guid then return end
+    action = Str(action)
+    if M.AVOID[action] then return onAvoided(guid, action) end
+    if action ~= "WOUND" and action ~= "ABSORB" then return end
+    onHit(guid)
+    -- Bleeds are Physical: only a readable Physical hit can be one of their ticks.
+    if not IsSecret(school) and Num(school) == 1 then onTickTiming(guid, GetTime()) end
+end
+
+---------------------------------------------------------------------------
+-- Talent rank (CastPrediction/Talents.lua collectTree / NodeRank, reduced to
+-- one talent): the trait tree, else the legacy talent API, else the spell
+-- known (rank 1). Read out of combat and kept.
+---------------------------------------------------------------------------
+local function plain(v) if IsSecret(v) or type(v) ~= "number" then return nil end return v end
+local function readTable(v) if IsSecret(v) or type(v) ~= "table" then return nil end return v end
+
+function M.TalentRank(ids)
+    local want, names = {}, {}
+    for _, id in ipairs(ids) do
+        want[id] = true
+        local n = Str(Call(C_Spell and C_Spell.GetSpellName, id))
+        if n then names[n] = true end
+    end
+    local best
+    local function note(sid, name, rank)
+        rank = plain(rank)
+        if rank and ((sid and want[sid]) or (name and names[name])) then best = math.max(best or 0, rank) end
+    end
+    if C_Traits and C_ClassTalents and C_ClassTalents.GetActiveConfigID then
+        local cfg = plain(Call(C_ClassTalents.GetActiveConfigID))
+        local info = cfg and readTable(Call(C_Traits.GetConfigInfo, cfg))
+        local trees = info and readTable(info.treeIDs)
+        for _, tree in ipairs(trees or {}) do
+            local nodes = readTable(Call(C_Traits.GetTreeNodes, plain(tree)))
+            for _, node in ipairs(nodes or {}) do
+                local ni = readTable(Call(C_Traits.GetNodeInfo, cfg, plain(node)))
+                local entries = ni and readTable(ni.entryIDs)
+                if entries then
+                    for _, entry in ipairs(entries) do
+                        local ei = readTable(Call(C_Traits.GetEntryInfo, cfg, plain(entry)))
+                        local def = ei and readTable(Call(C_Traits.GetDefinitionInfo, plain(ei.definitionID)))
+                        local sid = def and (plain(def.spellID) or plain(def.overrideSpellID))
+                        local name = sid and Str(Call(C_Spell and C_Spell.GetSpellName, sid))
+                        local rank = 0
+                        local active = readTable(ni.activeEntry)
+                        if active and active.entryID == entry then rank = plain(active.rank) or 0 end
+                        if #entries == 1 then
+                            for _, f in ipairs({ "activeRank", "currentRank", "ranksPurchased" }) do
+                                local v = plain(ni[f])
+                                if v and v > rank then rank = v end
+                            end
+                        end
+                        note(sid, name, rank)
+                    end
+                end
+            end
+        end
+    end
+    if best == nil and GetNumTalentTabs and GetTalentInfo then
+        for tab = 1, plain(Call(GetNumTalentTabs)) or 0 do
+            for i = 1, plain(Call(GetNumTalents, tab)) or 0 do
+                local ok, name, _, _, _, rank = pcall(GetTalentInfo, tab, i)
+                if ok and not IsSecret(name) and type(name) == "string" then note(nil, name, rank) end
+            end
+        end
+    end
+    if best and best > 0 then return best, "tree" end
+    for _, id in ipairs(ids) do
+        if ns.Bool(Call(IsPlayerSpell, id)) then return 1, "known" end
+    end
+    if best == 0 then return 0, "tree0" end
+    return nil
+end
+
+local iksRank, iksAt
+function M.IKSBonus(force)
+    local now = GetTime()
+    if force or iksAt == nil or (not ns.InCombat() and now - iksAt > 10) then
+        local ok, r = pcall(M.TalentRank, M.IKS.ids)
+        if ok then iksRank = r end
+        iksAt = now
+    end
+    if not iksRank or iksRank <= 0 then return 0 end
+    return math.min(iksRank, M.IKS.maxRank) * M.IKS.perRank
+end
+
+---------------------------------------------------------------------------
+-- Casts
+---------------------------------------------------------------------------
+local cpAtSend
+ns.On("UNIT_SPELLCAST_SENT", function() cpAtSend = CP() end, "player")
+
+-- Death Mark (DeathMark.lua Parse): five rising (k, pct, cap) triples.
+function M.ParseDeathMark(d)
+    if not d then return nil end
+    local text = d:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", " "):gsub("|n", " ")
+    local nums = {}
+    for n in text:gmatch("%d+") do nums[#nums + 1] = tonumber(n) end
+    for s = 1, #nums - 14 do
+        local ok, caps, pcts = true, {}, {}
+        for k = 1, 5 do
+            local i = s + 3 * (k - 1)
+            if nums[i] ~= k or nums[i + 1] <= 0 or nums[i + 1] > 100 or nums[i + 2] <= nums[i + 1]
+                or (k > 1 and nums[i + 2] <= caps[k - 1]) then ok = false break end
+            pcts[k], caps[k] = nums[i + 1], nums[i + 2]
+        end
+        if ok then return caps, pcts end
+    end
+    return nil
+end
+
+local function castAmp(guid, slot, factor, duration, affects)
+    if avoidJustBefore(guid) then diag("amp skipped", { amp = slot, why = "avoided just before" }) return end
+    local now = GetTime()
+    M.amps[guid] = M.amps[guid] or {}
+    local previous = M.amps[guid][slot]
+    local amp = { factor = factor, affects = affects, appliedAt = now, expiresAt = now + duration }
+    M.amps[guid][slot] = amp
+    lastAmp = { guid = guid, slot = slot, amp = amp, previous = previous, at = now }
+    diag("amp", { amp = slot, factor = factor, dur = duration })
+end
+
+function M.OnCast(key, spellID, cp)
+    local guid = targetGuid()
+    if not guid then return end
+    local now = GetTime()
+    M.Housekeep(now)
+    if key == "hemo" then
+        castAmp(guid, "hemo", 1 + M.HEMO.bonus, M.HEMO.duration, M.HEMO.affects)
+        return
+    end
+    if key == "kidney" then
+        local bonus = M.IKSBonus()
+        if bonus > 0 then
+            local pts = (cp and cp > 0) and cp or 1
+            castAmp(guid, "kidney", 1 + bonus, 1 + math.min(5, pts), M.IKS.affects)
+        end
+        return
+    end
+    if key == "deathmark" then
+        local caps, pcts = M.ParseDeathMark(description(spellID))
+        if not caps then diag("death mark", { note = "description not read" }) return end
+        if avoidJustBefore(guid) then return end
+        local n = math.max(1, math.min((cp and cp > 0) and cp or 1, #caps))
+        M.marks[guid] = { castAt = now, expiresAt = now + M.DM.duration, points = n, pct = pcts[n], cap = caps[n], past = {} }
+        diag("death mark", { cp = n, pct = pcts[n], cap = caps[n] })
+        return
+    end
+    if key ~= "rupture" and key ~= "garrote" then return end
+    local total, dur = M.ParseBleed(key, key == "rupture" and cp or nil)
+    diag("bleed cast", { key = key, cp = cp or "?", total = total or "unreadable", dur = dur })
+    if not total then return end
+    M.dots[guid] = M.dots[guid] or {}
+    local previous = M.dots[guid][key]
+    local dot = M.NewDot(key, spellID, total, dur, key == "rupture" and (cp or 1) or 0, now)
+    dot.unsure = key == "rupture" and cp == nil or nil
+    M.dots[guid][key] = dot
+    if previous then previous.replaced = nil end
+    lastCast = { guid = guid, key = key, dot = dot, previous = previous, at = now,
+                 comboRead = key == "rupture" and cp or nil,
+                 builderRead = key == "garrote" and cpAtSend or nil }
+    local avoided = avoidJustBefore(guid)
+    if avoided then removeAvoided(lastCast, avoided) lastCast = nil end
+end
+
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+    local id = Num(spellID)
+    local key = id and ns.SPELL_KEY[id]
+    if not key then return end
+    local Rot = ns.modules.Rotation
+    local cp = Rot and Rot.CPSpent and Rot.CPSpent() or nil
+    if key == "rupture" or key == "garrote" or key == "hemo" or key == "kidney" or key == "deathmark" then
+        M.OnCast(key, id, cp)
+        if K.Update then K.Update() end
+        if ns.modules.Parity then ns.modules.Parity.OnBleedCast(key, cp) end
+    elseif key == "evis" then
+        M.TallyEvis(id, cp)
+    end
+end, "player")
+
+ns.On("UNIT_COMBAT", function(_, unit, action, indicator, amount, school)
+    M.OnCombat(action, school)
+end, "target")
+
+---------------------------------------------------------------------------
+-- Death Mark burst (DeathMark.lua WindowDamage / Entry, "dots" mode)
+---------------------------------------------------------------------------
+function M.WindowDamage(dot, mark, guid, now)
+    local tick = M.Tick(dot)
+    local past, future = 0, 0
+    local span = math.ceil(M.DM.duration / dot.interval) + 2
+    local last = dot.expiresAt + dot.interval / 2
+    for k = -span, span do
+        local at = dot.nextTickAt + k * dot.interval
+        if at > dot.appliedAt and at <= last and at >= mark.castAt and at <= mark.expiresAt then
+            local amount = tick * M.Factor(guid, dot.key, at)
+            if at <= now then
+                if dot.ticksSeen > 0 then past = past + amount end
+            else
+                future = future + amount
+            end
+        end
+    end
+    local double = M.DM.doubled[dot.key] and 2 or 1
+    return past * double, future * double
+end
+
+function M.DeathMark(guid, now)
+    local mark = guid and M.marks[guid]
+    if not mark then return nil end
+    if now > mark.expiresAt + M.DM.grace then M.marks[guid] = nil return nil end
+    local future = 0
+    for _, dot in pairs(M.dots[guid] or {}) do
+        local p, f = M.WindowDamage(dot, mark, guid, now)
+        if p > 0 or mark.past[dot] then mark.past[dot] = p end
+        future = future + f
+    end
+    local stored = future
+    for _, p in pairs(mark.past) do stored = stored + p end
+    local burst = math.min(mark.cap, stored * mark.pct / 100)
+    if burst < 1 then return nil end
+    return burst
+end
+
+-- Remaining damage on a mob: total, and per key (rupture, garrote, deathmark).
+function M.Total(guid, now)
+    now = now or GetTime()
+    M.Housekeep(now)
+    local by, total = {}, 0
+    if not guid then return 0, by end
+    for key, dot in pairs(M.dots[guid] or {}) do
+        local d = M.Remaining(dot, guid)
+        by[key] = d
+        total = total + d
+    end
+    local burst = M.DeathMark(guid, now)
+    if burst then by.deathmark = burst total = total + burst end
+    return total, by
+end
+
+function M.Has(guid, key, now)
+    local dot = guid and M.dots[guid] and M.dots[guid][key]
+    return dot ~= nil and (now or GetTime()) < dot.expiresAt
+end
+
+---------------------------------------------------------------------------
+-- Eviscerate (Execute.lua): the low end of the row for the points, times the
+-- ratio learned from the damage meter, times the amplifiers on the mob
+-- (Improved Kidney Shot). Learning: each cast adds the row's average (times
+-- the amplifiers) to a tally; after the fight the meter's total for the
+-- spell, crits taken out, divided by that tally, is blended into the ratio.
+---------------------------------------------------------------------------
+local function store()
+    local db = RogueHUDDB
+    if type(db.killModel) ~= "table" then db.killModel = {} end
+    if type(db.killModel.execRatios) ~= "table" then db.killModel.execRatios = {} end
+    return db.killModel
+end
+M.Store = store
+
+local evisRead = {}
+function M.EvisRow(cp, id)
+    id = id or (ns.SPELLS.evis and ns.SPELLS.evis.known)
+    if not (id and cp and cp >= 1) then return nil end
+    local t, src = K.PerPoint(K.Numbers(id), 3), "description"
+    if not t then
+        t = K.EVIS_TABLE[id]
+        src = t and "table (description ambiguous)" or "none"
+    end
+    if evisRead[id] ~= src then
+        evisRead[id] = src
+        diag("evis read", { id = id, source = src })
+    end
+    local p = t and t[math.min(cp, 5)]
+    if not (p and p[1] and p[2]) then return nil end
+    return p[1], p[2]
+end
+
+function M.Ratio(id)
+    local s = store().execRatios[id]
+    return s and s.ratio or 1, s ~= nil
+end
+
+function M.HitFactor(guid, key, now)
+    return M.Factor(guid, key, now or GetTime())
+end
+
+-- hit, source ("mesuré" when a meter ratio is known, else "description").
+function M.Execute(cp)
+    if not cp or cp < 1 then return nil end
+    local id = ns.SPELLS.evis and ns.SPELLS.evis.known
+    local low = M.EvisRow(cp, id)
+    if not low then return nil end
+    local ratio, learned = M.Ratio(id)
+    local now = GetTime()
+    M.Housekeep(now)
+    local hit = low * ratio * M.HitFactor(targetGuid(), "evis", now)
+    return hit, learned and "mesuré" or "description"
+end
+
+local tally = {}
+M.tally = tally
+function M.TallyEvis(id, cp)
+    local pts = (cp and cp >= 1) and cp or 1
+    local low, high = M.EvisRow(pts, id)
+    if not low then return end
+    local t = tally[id] or { casts = 0, expected = 0 }
+    tally[id] = t
+    t.casts = t.casts + 1
+    if not (cp and cp >= 1) then t.unclear = "points de combo illisibles à un lancer" end
+    t.expected = t.expected + (low + high) / 2 * M.HitFactor(targetGuid(), "evis", GetTime())
+end
+
+-- Core/Meter.lua: the player's per-spell damage once the fight is over.
+function M.MeterTotals(final)
+    local DM = C_DamageMeter
+    if type(DM) ~= "table" or type(DM.GetCombatSessionSourceFromType) ~= "function" then return nil, "pas de compteur" end
+    if type(DM.IsDamageMeterAvailable) == "function" then
+        local ok, available = pcall(DM.IsDamageMeterAvailable)
+        if ok and available == false then return nil, "désactivé" end
+    end
+    local kinds = (Enum and Enum.DamageMeterType) or {}
+    local sessions = (Enum and Enum.DamageMeterSessionType) or {}
+    local guid = Str(Call(UnitGUID, "player"))
+    if not guid then return nil, "illisible" end
+    local ok, source = pcall(DM.GetCombatSessionSourceFromType, sessions.Current or 1, kinds.DamageDone or 0, guid)
+    if not ok then return nil, "illisible" end
+    if IsSecret(source) or type(source) ~= "table" or IsSecret(source.combatSpells) or type(source.combatSpells) ~= "table" then
+        return nil, "wait"
+    end
+    local list = source.combatSpells
+    local n = #list
+    if IsSecret(n) then return nil, "wait" end
+    local out = {}
+    for i = 1, n do
+        local row = list[i]
+        if not IsSecret(row) and type(row) == "table" then
+            local id, amount = row.spellID, row.totalAmount
+            if IsSecret(id) or IsSecret(amount) then return nil, "wait" end
+            if type(id) == "number" and type(amount) == "number" and amount > 0 then out[id] = (out[id] or 0) + amount end
+        end
+    end
+    if not final and next(out) == nil then return nil, "wait" end
+    return out
+end
+
+function M.Learn(totals, counted)
+    local ratios = store().execRatios
+    local learned = 0
+    for id, t in pairs(counted) do
+        local total = totals[id]
+        if t.unclear then
+            diag("evis learn", { id = id, skipped = t.unclear })
+        elseif not total or total <= 0 then
+            diag("evis learn", { id = id, skipped = "pas de total au compteur", casts = t.casts })
+        else
+            local chance = Num(Call(GetCritChance)) or 0
+            local factor = 1 + math.max(0, math.min(100, chance)) / 100 * (M.LEARN.critMult - 1)
+            local ratio = total / factor / t.expected
+            if ratio < M.LEARN.min or ratio > M.LEARN.max then
+                diag("evis learn", { id = id, skipped = string.format("%.2fx la description", ratio) })
+            else
+                local old = ratios[id]
+                local weight = old and math.min(old.weight or 0, M.LEARN.cap) or 0
+                local blended = ((old and old.ratio or 0) * weight + ratio * t.casts) / (weight + t.casts)
+                ratios[id] = { ratio = math.floor(blended * 1000 + 0.5) / 1000, weight = weight + t.casts }
+                learned = learned + 1
+                diag("evis learn", { id = id, meter = total, casts = t.casts, crit = chance, ratio = ratios[id].ratio })
+            end
+        end
+    end
+    return learned
+end
+
+local function learnAfterCombat(counted, triesLeft)
+    if ns.InCombat() then diag("evis learn", { skipped = "nouveau combat avant la lecture du compteur" }) return end
+    local totals, why = M.MeterTotals(triesLeft <= 0)
+    if not totals then
+        if why == "wait" and triesLeft > 0 and C_Timer and C_Timer.After then
+            C_Timer.After(M.LEARN.retry, function() learnAfterCombat(counted, triesLeft - 1) end)
+            return
+        end
+        diag("evis learn", { skipped = "compteur : " .. tostring(why) })
+        return
+    end
+    M.Learn(totals, counted)
+    if K.Update then K.Update() end
+end
+
+ns.On("PLAYER_REGEN_ENABLED", function()
+    local counted = {}
+    for id, t in pairs(tally) do counted[id] = t tally[id] = nil end
+    if next(counted) == nil then return end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(M.LEARN.retry, function() learnAfterCombat(counted, M.LEARN.tries) end)
+    end
+end)
+ns.On("PLAYER_TARGET_CHANGED", function() lastCast, lastAmp, lastOutcome = nil, nil, nil end)
+ns.Listen("BUILT", function() pcall(M.IKSBonus, true) end)
+
+function M.Reset()
+    RogueHUDDB.killModel = nil
+    store()
+end

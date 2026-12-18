@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: RogueProbe
+## Notes: Sonde de diagnostic : enregistre ce que le client laisse lire aux addons (valeurs secretes), en combat et hors combat. Lecture seule.
+## Version: 0.1.0
+## SavedVariables: RogueProbeDB
+
+RogueProbe.lua

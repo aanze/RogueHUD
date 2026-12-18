@@ -1,0 +1,5 @@
+# Backhand has its own repository
+upstream/
+__pycache__/
+*.pyc
+*.bak

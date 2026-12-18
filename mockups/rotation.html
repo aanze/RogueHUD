@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RogueHUD : mode rotation</title>
+<meta name="claude:search" content="Maquette du mode rotation de RogueHUD pour un voleur sur WoW Forever : combat simulé qui joue deux séquences (Faire fondre, Stun lock) avec la prochaine action seule au centre, fenêtres chronométrées, branche après finisseur, bulle d'interruption, et l'éditeur de rotations dans la fenêtre de réglages.">
+<style>
+:root {
+  /* Same language as barres-variantes.html, Satin dressing, Rocaille ornament.
+     Fonts are local only: Barlow if installed, otherwise Bahnschrift (Windows). */
+  color-scheme: dark;
+  --ink: #0d0f13;
+  --bone: #ebe6dc;
+  --mute: #8d919b;
+  --gold: #e3bd5b;
+  --amber: #f0a23a;
+  --blood: #c9473d;
+  --steel: #7ea6d6;
+  --spectral: #a99ee0;
+  --life: #6fb089;
+  --line: rgba(235, 230, 220, .18);
+  --hair: rgba(227, 189, 91, .32);
+  --back: rgba(9, 11, 15, .8);
+  --font-hud: "Barlow Condensed", "Bahnschrift SemiCondensed", "Bahnschrift", "Arial Narrow", sans-serif;
+  --font-body: "Barlow", "Segoe UI", system-ui, sans-serif;
+  --outline: 0 0 1px #000, 0 0 2px #000, 0 1px 1px #000, 0 0 3px rgba(0, 0, 0, .6);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--ink); color: var(--bone); font: 16px/1.5 var(--font-body); }
+.page { max-width: 1140px; margin: 0 auto; padding: 24px 20px 64px; display: flex; flex-direction: column; gap: 20px; }
+h1 { font: 600 32px/1.1 var(--font-hud); letter-spacing: .05em; text-transform: uppercase; margin: 0; }
+header p { margin: 6px 0 0; color: var(--mute); max-width: 76ch; }
+h2 { font: 600 24px/1.1 var(--font-hud); letter-spacing: .08em; text-transform: uppercase; margin: 10px 0 0; }
+h2 small { font: 500 14px/1 var(--font-hud); letter-spacing: .1em; color: var(--mute); margin-left: 10px; }
+.lead { margin: 0; color: var(--mute); max-width: 80ch; }
+
+/* ---------- knows / does not know ---------- */
+.knows { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--hair); background: linear-gradient(#12151b, #0c0e12); }
+.knows > div { padding: 14px 18px; }
+.knows > div + div { border-left: 1px solid var(--line); }
+.knows h3 { margin: 0 0 6px; font: 600 15px/1.2 var(--font-hud); letter-spacing: .12em; text-transform: uppercase; }
+.knows .yes h3 { color: #8fc4a6; }
+.knows .no h3 { color: #e08a7e; }
+.knows ul { margin: 0; padding-left: 18px; color: var(--bone); font-size: 15px; }
+.knows li { margin: 2px 0; }
+.knows li span { color: var(--mute); }
+.knows .why { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); color: var(--mute); font-size: 14px; padding: 10px 18px; }
+.knows .why b { color: var(--bone); font-weight: 500; }
+
+/* ---------- controls ---------- */
+.controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
+.group { display: flex; align-items: center; gap: 8px; }
+.group > span { color: var(--mute); font-size: 14px; }
+.seg { display: flex; border: 1px solid var(--line); }
+button { font: 500 14px/1 var(--font-body); color: var(--bone); background: transparent; border: 0; padding: 9px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+button:hover { background: rgba(235, 230, 220, .07); }
+button[aria-pressed="true"] { background: var(--bone); color: var(--ink); }
+button.solo { border: 1px solid var(--line); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+kbd { font: 600 11px/1 var(--font-hud); letter-spacing: .06em; padding: 2px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; color: var(--bone); background: #15181e; }
+
+/* ---------- scene ---------- */
+.sim { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 16px; align-items: start; }
+.scene { position: relative; height: 330px; border: 1px solid var(--line); overflow: hidden; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 40px;
+  background:
+    radial-gradient(40% 50% at 20% 50%, #0f1218 96%, transparent 100%),
+    radial-gradient(46% 60% at 84% 55%, #0e1116 96%, transparent 100%),
+    radial-gradient(60% 70% at 52% 28%, rgba(214, 150, 96, .2), transparent 70%),
+    linear-gradient(#141a25 0%, #262a36 24%, #3b3238 33%, #16181d 33.6%, #0a0b0e 100%); }
+.scene::after { content: ""; position: absolute; inset: 0; background: radial-gradient(80% 90% at 50% 40%, transparent 50%, rgba(5, 6, 9, .6)); pointer-events: none; }
+.scene.stealth::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: radial-gradient(70% 80% at 50% 60%, transparent 40%, rgba(24, 30, 56, .7)); }
+.phase { position: absolute; left: 12px; top: 10px; z-index: 3; font: 600 12px/1 var(--font-hud); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+.phase b { color: var(--bone); font-weight: 600; }
+
+/* ---------- HUD block (in-game geometry) ---------- */
+.hud { position: relative; z-index: 4; --w: 300px; --cw: 84px; --hp-h: 40px; --pad: 10px; --r: 2px; --ir: 3px;
+  display: grid; grid-template-columns: var(--w) var(--cw) var(--w); column-gap: 12px; font-family: var(--font-hud); font-variant-numeric: tabular-nums; }
+.side { position: relative; display: grid; grid-template-rows: 20px var(--hp-h) 15px 26px; row-gap: 8px; min-width: 0; }
+.head { display: flex; align-items: flex-start; gap: 8px; font-size: 15px; line-height: 19px; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.lvl { color: var(--mute); font-size: 13px; font-weight: 500; }
+.rank { font-size: 11px; font-weight: 600; letter-spacing: .16em; color: var(--gold); }
+.state { color: var(--mute); font-size: 12px; letter-spacing: .12em; }
+.me .head { flex-direction: row-reverse; }
+.me .state { margin-right: auto; }
+.foe .state { margin-left: auto; }
+.state.camo { color: #a9b6e6; }
+
+.bar { position: relative; height: 100%; overflow: hidden; border-radius: var(--r); background: linear-gradient(#07080b, #13161d); }
+.bar::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: var(--r); pointer-events: none; z-index: 7; }
+.bar > i { position: absolute; top: 0; bottom: 0; left: 0; display: block; }
+.bar.rev > i { left: auto; right: 0; }
+.fill { z-index: 2; overflow: hidden; background: linear-gradient(180deg, var(--hi) 0%, var(--c) 46%, var(--lo) 100%); transition: width .35s cubic-bezier(.2, .7, .3, 1); }
+.fill::before { content: ""; position: absolute; left: 0; right: 0; top: 1px; height: 1px; background: rgba(255, 255, 255, .34); }
+.ghost { z-index: 1; background: var(--ghost); transition: width .5s .45s ease-in; }
+.lab { position: absolute; top: 0; bottom: 0; z-index: 6; display: flex; align-items: center; white-space: nowrap; text-shadow: var(--outline); }
+.hp .pct { font: 600 22px/1 var(--font-hud); color: #fff; }
+.hp .pct sup { font-size: 12px; font-weight: 500; vertical-align: 0; margin-left: 1px; color: rgba(255, 255, 255, .8); }
+.hp .pts { font: 500 15px/1 var(--font-hud); color: rgba(235, 230, 220, .74); }
+.me .pct { right: var(--pad); } .me .pts { left: var(--pad); }
+.foe .pct { left: 20px; } .foe .pts { right: var(--pad); }
+.en .pct { right: var(--pad); font: 600 12px/1 var(--font-hud); color: #fff4d6; }
+.me .hp  { --c: #6fb089; --hi: #9fd2b0; --lo: #44795b; --ghost: rgba(226, 240, 228, .6); }
+.foe .hp { --c: #d0473d; --hi: #ee7a6a; --lo: #8e2d27; --ghost: rgba(245, 214, 204, .6); }
+.en      { --c: #d7b252; --hi: #f3dc8e; --lo: #a7832f; }
+.cast    { --c: rgba(126, 166, 214, .6); --hi: rgba(169, 200, 238, .75); --lo: rgba(72, 104, 143, .7); }
+.cast .fill { transition: none; }
+.cast .cname { left: var(--pad); font: 500 11px/1 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; }
+.cast .ctime { right: var(--pad); font: 600 11px/1 var(--font-hud); }
+.cast.broken .fill { width: 100% !important; background: rgba(235, 230, 220, .16); }
+.cast.broken .cname { color: var(--gold); }
+
+/* Rocaille ornament, scaled for a 40 px bar */
+.hpwrap { position: relative; height: 100%; }
+.orn { position: absolute; left: -20px; top: -17px; width: 80px; height: 74.3px; z-index: 8; pointer-events: none; overflow: visible; }
+.orn .m   { fill: url(#gGold); stroke: #2a1a06; stroke-width: .9; paint-order: stroke; stroke-linejoin: round; }
+.orn .lo  { fill: none; stroke: #2a1a06; stroke-width: 3.1; stroke-linecap: round; stroke-linejoin: round; }
+.orn .ln  { fill: none; stroke: url(#gGold); stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
+.orn .gem { fill: #7a1d16; stroke: #2a1a06; stroke-width: .9; }
+.orn .hl  { fill: rgba(255, 255, 255, .8); }
+
+/* spell tiles: one drawn stand-in per spell, tinted by family */
+.tile { position: relative; display: grid; place-items: center; border-radius: var(--ir); color: var(--bone); overflow: hidden;
+  background: linear-gradient(180deg, var(--t1, #22262f), #0a0c10 85%); }
+.tile::before { content: ""; position: absolute; left: 1px; right: 1px; top: 1px; height: 1px; background: rgba(255, 255, 255, .16); z-index: 2; }
+.tile::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--tb, var(--line)); border-radius: var(--ir); pointer-events: none; z-index: 3; }
+.tile svg { width: 64%; height: 64%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; position: relative; z-index: 1; }
+.tile.k-bleed { --t1: #4a1714; --tb: rgba(201, 71, 61, .6); color: #f3a194; }
+.tile.k-fin   { --t1: #4a3a16; --tb: rgba(227, 189, 91, .55); color: #f3dc8e; }
+.tile.k-cc    { --t1: #1b2c45; --tb: rgba(126, 166, 214, .55); color: #b9d2f0; }
+.tile.k-spec  { --t1: #2c2648; --tb: rgba(169, 158, 224, .55); color: #cfc7f4; }
+.tile.k-gen   { --t1: #2a2e37; --tb: rgba(235, 230, 220, .28); color: var(--bone); }
+
+/* timer icons (bleeds, cooldowns) */
+.icons { display: flex; gap: 4px; align-items: center; }
+.me .icons { flex-direction: row-reverse; }
+.ico { position: relative; flex: none; width: 26px; height: 26px; }
+.me .ico { width: 24px; height: 24px; }
+.ico .tile { width: 100%; height: 100%; }
+.ico > u { position: absolute; inset: 0; z-index: 4; border-radius: var(--ir); }
+.ico > u.el { background: conic-gradient(rgba(4, 5, 7, .74) calc(var(--p) * 1turn), transparent 0); }
+.ico > u.cd { background: conic-gradient(transparent calc((1 - var(--p)) * 1turn), rgba(4, 5, 7, .78) 0); }
+.ico > em { position: absolute; right: 2px; bottom: 0; z-index: 5; font: 600 11px/1.2 var(--font-hud); font-style: normal; text-shadow: var(--outline); }
+.ico.off .tile { color: rgba(141, 145, 155, .7); }
+.ico.timer .tile::after { border-style: dashed; }
+
+/* centre column: name, slot on the health row, pips on the energy row, rotation label */
+.core { position: relative; }
+.sname { position: absolute; left: -90px; right: -90px; top: -22px; text-align: center; font: 600 13px/16px var(--font-hud); letter-spacing: .09em; text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 2px #000; transition: color .2s; }
+.sname.wait { color: var(--mute); }
+.slotwrap { position: absolute; left: 50%; top: 28px; width: 40px; height: 40px; margin-left: -20px; }
+.slot { width: 40px; height: 40px; }
+.slot .tile { width: 100%; height: 100%; box-shadow: inset 0 0 0 1px rgba(235, 230, 220, .5); }
+.slot .tile svg { width: 26px; height: 26px; }
+.slot.enter .tile { animation: enter .22s cubic-bezier(.2, .7, .3, 1); }
+@keyframes enter { from { opacity: 0; transform: translateX(7px); } to { opacity: 1; transform: none; } }
+.slot.wait-energy .tile { opacity: .42; }
+.slot.wait-energy .tile svg { color: var(--mute); }
+.slot > u { position: absolute; inset: 0; z-index: 5; border-radius: var(--ir); background: conic-gradient(transparent calc((1 - var(--p)) * 1turn), rgba(4, 5, 7, .72) 0); display: none; }
+.slot.wait-cd > u { display: block; }
+.slot > em { position: absolute; inset: 0; z-index: 6; display: none; place-items: center; font: 600 15px/1 var(--font-hud); font-style: normal; text-shadow: var(--outline); }
+.slot.wait-cd > em { display: grid; }
+.ring { position: absolute; inset: -3px; border-radius: 5px; border: 2px solid var(--gold); opacity: 0; pointer-events: none; z-index: 7; }
+.ring.fire { animation: fire .38s ease-out; }
+@keyframes fire { 0% { opacity: .95; transform: scale(1); } 100% { opacity: 0; transform: scale(1.06); } }
+.deadline { position: absolute; left: 0; right: 0; top: 43px; height: 3px; background: rgba(9, 11, 15, .8); border-radius: 2px; overflow: hidden; display: none; }
+.deadline > i { position: absolute; left: 0; top: 0; bottom: 0; display: block; border-radius: 2px; }
+.deadline.on { display: block; }
+.deadline.gs > i { background: linear-gradient(90deg, #6f63b8, #cfc7f4); }
+.deadline.stun > i { background: linear-gradient(90deg, #48688f, #b9d2f0); }
+.deadline.late > i { background: linear-gradient(90deg, #8e2d27, #ee7a6a); }
+.dlab { position: absolute; right: 2px; bottom: 1px; z-index: 8; font: 600 12px/1 var(--font-hud); white-space: nowrap; color: var(--bone); text-shadow: var(--outline); display: none; }
+.dlab.on { display: block; }
+.empty-slot { position: absolute; left: 50%; top: 26px; width: 40px; height: 40px; margin-left: -20px; display: none; }
+.pips { position: absolute; left: 50%; top: 79px; margin-left: -38px; width: 76px; display: grid; grid-template-columns: repeat(5, 12px); justify-content: space-between; transition: opacity .3s; }
+.pips.hidden { opacity: 0; }
+.pips i { height: 9px; border-radius: 4.5px; background: rgba(9, 11, 15, .85); box-shadow: inset 0 0 0 1px rgba(235, 230, 220, .22); transition: background .15s; }
+.pips i.on { background: linear-gradient(#f3dc8e, #d7b252 55%, #a7832f); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); }
+.pips.c4 i.on { background: linear-gradient(#ffd08a, #f0a23a 55%, #b46a17); }
+.pips.c5 i.on { background: linear-gradient(#ff9c8c, #d6453a 55%, #8e2219); }
+.pips.ding i.on { animation: ding .6s ease-out; }
+@keyframes ding { 0% { box-shadow: 0 0 0 0 rgba(255, 140, 110, .0), inset 0 1px 0 rgba(255, 255, 255, .35); } 30% { box-shadow: 0 0 8px 2px rgba(255, 120, 90, .55), inset 0 1px 0 rgba(255, 255, 255, .5); } 100% { box-shadow: 0 0 0 0 rgba(255, 120, 90, 0), inset 0 1px 0 rgba(255, 255, 255, .35); } }
+
+/* active rotation label: under the pips, clickable out of combat */
+.rotlab { position: absolute; left: -80px; right: -80px; top: 130px; display: flex; justify-content: center; }
+.rotlab button { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; font: 600 11px/1 var(--font-hud); letter-spacing: .14em; text-transform: uppercase; color: var(--gold); border: 1px solid transparent; border-radius: 2px; }
+.rotlab button::before { content: ""; width: 5px; height: 5px; transform: rotate(45deg); background: currentColor; }
+.rotlab button:hover { border-color: var(--hair); background: rgba(227, 189, 91, .06); }
+.rotlab.locked button { color: rgba(227, 189, 91, .55); cursor: default; }
+.rotlab.locked button:hover { border-color: transparent; background: none; }
+.rotlab kbd { font-size: 9px; padding: 1px 3px; color: var(--mute); }
+.rotlab.locked kbd { display: none; }
+.toast { position: absolute; left: 50%; top: -128px; transform: translateX(-50%); white-space: nowrap; font: 600 11px/1 var(--font-hud); letter-spacing: .12em; text-transform: uppercase; color: var(--bone); padding: 5px 9px; background: rgba(9, 11, 15, .9); border: 1px solid var(--hair); opacity: 0; transition: opacity .3s; pointer-events: none; }
+.toast.show { opacity: 1; }
+
+/* interrupt bubble above the centre, PRÊT pops beside it */
+.bubble { position: absolute; left: 50%; top: -92px; transform: translateX(-50%); display: none; flex-direction: column; align-items: center; gap: 4px; }
+.bubble.on { display: flex; }
+.bubble .tile { width: 40px; height: 40px; }
+.bubble .tile svg { width: 26px; height: 26px; }
+.blab { font: 600 12px/1 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.bubble.urg .tile { animation: urg .5s ease-in-out infinite; }
+.bubble.urg .blab { animation: urg-col .5s ease-in-out infinite; }
+.bubble.off .tile { opacity: .45; }
+.bubble.off .blab { color: var(--mute); }
+@keyframes urg { 0%, 100% { box-shadow: inset 0 0 0 2px #e3bd5b, 0 0 9px 1px rgba(227, 189, 91, .5), inset 0 0 9px rgba(227, 189, 91, .3); }
+  50% { box-shadow: inset 0 0 0 2px #dc5442, 0 0 14px 2px rgba(214, 70, 56, .75), inset 0 0 12px rgba(214, 70, 56, .42); } }
+@keyframes urg-col { 0%, 100% { color: #f6e2a0; } 50% { color: #ffb2a2; } }
+.pops { position: absolute; left: calc(50% + 40px); top: -86px; display: flex; gap: 5px; align-items: center; height: 30px; }
+.pops:not(:empty)::before { content: "prêt"; font: 600 11px/1 var(--font-hud); letter-spacing: .12em; text-transform: uppercase; color: var(--bone); text-shadow: 0 1px 2px #000; margin-right: 2px; }
+.pops .tile { width: 28px; height: 28px; animation: popin .25s ease-out; box-shadow: inset 0 0 0 1px rgba(235, 230, 220, .55); }
+.pops .tile svg { width: 18px; height: 18px; }
+@keyframes popin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* poisons and lockpick, as in the game, to the side */
+.utils { position: absolute; top: 28px; right: calc(100% + 12px); display: grid; grid-template-columns: 30px; gap: 6px; }
+.utils .tile { width: 30px; height: 30px; }
+
+/* ---------- sequence strip and log (mockup aid) ---------- */
+.aside { display: flex; flex-direction: column; gap: 10px; }
+.aside h3, .strip-h { margin: 0; font: 600 13px/1.2 var(--font-hud); letter-spacing: .12em; text-transform: uppercase; color: var(--mute); }
+.strip-h small { text-transform: none; letter-spacing: 0; font: 400 13px/1 var(--font-body); margin-left: 6px; }
+.strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px 0 3px; border: 1px solid var(--line); background: #11141a; font: 600 12px/1 var(--font-hud); letter-spacing: .06em; text-transform: uppercase; color: var(--mute); transition: border-color .2s, color .2s, background .2s; }
+.chip .tile { width: 22px; height: 22px; }
+.chip .tile svg { width: 15px; height: 15px; }
+.chip.cur { border-color: var(--gold); color: var(--bone); background: rgba(227, 189, 91, .08); }
+.chip.done { color: var(--bone); }
+.chip.done::after { content: "✓"; color: var(--gold); margin-left: 2px; }
+.chip.skip { opacity: .55; text-decoration: line-through; }
+.chip.skip::after { content: "passé"; text-decoration: none; display: inline-block; margin-left: 4px; font-size: 10px; color: var(--mute); }
+.chip.br { padding-left: 9px; }
+.chip.br b { color: var(--gold); font-weight: 600; }
+.chip.then { padding-left: 9px; border-style: dashed; }
+.arrow { color: var(--mute); font-size: 12px; }
+.log { list-style: none; margin: 0; padding: 0; font-size: 14px; display: flex; flex-direction: column; gap: 3px; min-height: 260px; }
+.log li { display: grid; grid-template-columns: 44px 1fr; gap: 6px; }
+.log time { color: var(--mute); font-variant-numeric: tabular-nums; }
+.log .k { color: var(--gold); }
+.notes { margin: 0; padding-left: 18px; color: var(--mute); font-size: 14px; display: flex; flex-direction: column; gap: 4px; max-width: 86ch; }
+.notes b { color: var(--bone); font-weight: 500; }
+
+/* ---------- settings window ---------- */
+.win { border: 1px solid var(--hair); background: linear-gradient(#14171d, #0c0e12); box-shadow: 0 18px 40px rgba(0, 0, 0, .5); font-family: var(--font-body); }
+.win-title { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--hair); }
+.win-title b { font: 600 18px/1 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+.win-title span { font: 500 14px/1 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; color: var(--mute); }
+.win-title .x { margin-left: auto; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); color: var(--mute); }
+.tabs { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.tabs a { padding: 10px 14px 9px; font: 600 13px/1 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; color: var(--mute); border-bottom: 2px solid transparent; text-decoration: none; cursor: default; }
+.tabs a.on { color: var(--bone); border-bottom-color: var(--gold); }
+.win-body { display: grid; grid-template-columns: 230px minmax(0, 1fr); min-height: 520px; }
+.rots { border-right: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.win h4 { margin: 0; font: 600 12px/1.2 var(--font-hud); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+.rlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.rlist li { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 6px; min-height: 40px; padding: 0 8px; border: 1px solid transparent; cursor: pointer; }
+.rlist li:hover { background: rgba(235, 230, 220, .04); }
+.rlist li.sel { border-color: var(--hair); background: rgba(227, 189, 91, .06); }
+.rlist .nm { font: 600 15px/1.3 var(--font-hud); letter-spacing: .06em; text-transform: uppercase; }
+.rlist .act { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; padding: 0; }
+.rlist .act.on { border-color: var(--gold); }
+.rlist .act.on::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); }
+.rlist small { font: 500 11px/1 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+.rbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.rbtns button { border: 1px solid var(--line); font-size: 13px; padding: 8px 6px; }
+.rbtns button.danger { color: #e08a7e; }
+.tpl { display: flex; flex-direction: column; gap: 4px; }
+.tpl button { text-align: left; border: 1px dashed var(--line); font-size: 13px; padding: 8px 10px; color: var(--mute); }
+.tpl button b { color: var(--bone); font-weight: 500; }
+.hint { color: var(--mute); font-size: 13px; line-height: 1.4; margin: 0; }
+
+.steps { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.shead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.shead input { font: 600 18px/1 var(--font-hud); letter-spacing: .08em; text-transform: uppercase; color: var(--bone); background: #0b0d11; border: 1px solid var(--line); padding: 7px 10px; width: 220px; }
+.shead .on-badge { font: 600 11px/1 var(--font-hud); letter-spacing: .12em; text-transform: uppercase; color: var(--gold); border: 1px solid var(--hair); padding: 5px 8px; }
+.shead .set-active { border: 1px solid var(--line); font-size: 13px; }
+.shead .kb { margin-left: auto; color: var(--mute); font-size: 13px; }
+.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.row { display: grid; grid-template-columns: 22px 22px 32px minmax(130px, 1fr) 300px 150px 28px; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; background: #101318; border: 1px solid rgba(235, 230, 220, .1); }
+.row:hover { border-color: rgba(235, 230, 220, .2); }
+.row.open { border-color: var(--hair); background: #13161c; }
+.row.drag { opacity: .4; }
+.row.over { box-shadow: 0 -2px 0 var(--gold); }
+.grip { width: 14px; height: 18px; cursor: grab; background: radial-gradient(circle, rgba(235, 230, 220, .45) 1.2px, transparent 1.6px) 0 0 / 7px 6px; }
+.num { font: 600 13px/1 var(--font-hud); color: var(--mute); text-align: right; }
+.row .tile { width: 32px; height: 32px; }
+.row .nm { font: 600 15px/1.3 var(--font-hud); letter-spacing: .05em; text-transform: uppercase; overflow: hidden; padding-top: 2px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.row .nm small { display: block; font: 400 12px/1.2 var(--font-body); letter-spacing: 0; text-transform: none; color: var(--mute); margin-top: 2px; }
+select { font: 500 13px/1 var(--font-body); color: var(--bone); background: #0b0d11; border: 1px solid var(--line); padding: 7px 8px; width: 100%; }
+.mini { display: flex; border: 1px solid var(--line); }
+.mini button { flex: 1; font-size: 12px; padding: 7px 4px; }
+.mini button + button { border-left: 1px solid var(--line); }
+.row .del { width: 28px; height: 28px; padding: 0; color: var(--mute); border: 1px solid transparent; }
+.row .del:hover { color: #e08a7e; border-color: var(--line); }
+.edit { margin: -4px 0 4px 52px; padding: 12px 14px; border: 1px solid var(--hair); border-top: 0; background: #0f1216; display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; }
+.edit h5 { margin: 0 0 6px; font: 600 12px/1.2 var(--font-hud); letter-spacing: .12em; text-transform: uppercase; color: var(--mute); }
+.opts { display: flex; flex-direction: column; gap: 2px; }
+.opts label { display: flex; gap: 8px; align-items: center; font-size: 14px; padding: 4px 6px; cursor: pointer; }
+.opts label:hover { background: rgba(235, 230, 220, .04); }
+.opts input { accent-color: #d7b252; }
+.timer-note { font-size: 13px; color: var(--mute); line-height: 1.45; margin: 8px 0 0; padding: 8px 10px; border-left: 2px solid var(--spectral); background: rgba(169, 158, 224, .06); }
+.timer-note b { color: var(--bone); font-weight: 500; }
+.branch { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 48px; padding: 8px 10px; border: 1px solid var(--hair); background: rgba(227, 189, 91, .04); }
+.branch > b { font: 600 14px/1 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+.branch select { width: auto; flex: 1 1 0; min-width: 0; }
+.branch .tile { width: 28px; height: 28px; }
+.add { display: flex; flex-direction: column; gap: 8px; }
+.add > button { align-self: flex-start; border: 1px dashed var(--hair); color: var(--gold); font-size: 14px; padding: 9px 14px; }
+.picker { border: 1px solid var(--hair); background: #0f1216; padding: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
+.picker[hidden] { display: none; }
+.picker button { display: flex; align-items: center; gap: 8px; text-align: left; padding: 4px 6px; font: 600 13px/1.1 var(--font-hud); letter-spacing: .05em; text-transform: uppercase; }
+.picker .tile { width: 26px; height: 26px; flex: none; }
+.then-box { border: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.then-box label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.then-box select { width: auto; }
+.loop { display: flex; flex-wrap: wrap; gap: 6px; margin-left: 26px; }
+.loop span { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--font-hud); letter-spacing: .05em; text-transform: uppercase; padding: 3px 8px 3px 3px; border: 1px solid var(--line); background: #101318; }
+.loop .tile { width: 22px; height: 22px; }
+.win-foot { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--hair); }
+.win-foot p { margin: 0; color: var(--mute); font-size: 13px; }
+.win-foot button { border: 1px solid var(--line); font-size: 13px; }
+.win-foot button:first-of-type { margin-left: auto; }
+
+@media (max-width: 1000px) {
+  .sim { grid-template-columns: 1fr; }
+  .hud { --w: 250px; }
+  .row { grid-template-columns: 18px 18px 32px minmax(100px, 1fr) 1fr 120px 28px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gGold" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="50">
+      <stop offset="0" stop-color="#fff0b5"/><stop offset=".3" stop-color="#e9c25c"/><stop offset=".55" stop-color="#a9772a"/><stop offset=".8" stop-color="#e6bf62"/><stop offset="1" stop-color="#7d5518"/>
+    </linearGradient>
+  </defs>
+</svg>
+
+<div class="page">
+  <header>
+    <h1>Mode rotation</h1>
+    <p>Une rotation est une liste d'étapes que tu modifies toi-même, à partir de deux modèles. En combat, la case du centre ne montre que la prochaine action. Ci-dessous : le combat simulé avec tes deux séquences, puis l'éditeur dans la fenêtre de réglages.</p>
+  </header>
+
+  <section class="knows" aria-label="Ce que l'addon sait et ne sait pas">
+    <div class="yes"><h3>Ce que l'addon sait en combat</h3>
+      <ul><li>Tes points de combo</li><li>Si chaque sort est prêt : recharge finie, assez d'énergie</li><li>Les sorts que tu viens de lancer avec succès</li><li>Si tu es en camouflage</li></ul></div>
+    <div class="no"><h3>Ce qu'il ne peut pas lire</h3>
+      <ul><li>Ton énergie exacte <span>(seulement « assez » ou « pas assez » pour un sort)</span></li><li>Les effets posés sur la cible <span>(saignements, étourdissements)</span></li><li>Tes propres effets <span>(Débiter, fenêtre de Frappe fantomatique)</span></li></ul></div>
+    <p class="why"><b>Conséquence :</b> les durées (Rupture, Garrot, étourdissement de Coup bas, fenêtre de 7 s après Frappe fantomatique) sont des chronomètres que l'addon démarre quand <b>tu</b> lances le sort. Une étape avance quand le sort conseillé a vraiment été lancé. Si un effet est dissipé ou résisté, le chronomètre ne le sait pas.</p>
+  </section>
+
+  <h2>A. Combat simulé</h2>
+  <div class="controls">
+    <div class="group"><span>Rotation jouée</span><div class="seg" id="segRot"></div></div>
+    <div class="group"><button class="solo" id="btnPlay">Pause</button><button class="solo" id="btnStep">Pas suivant</button><button class="solo" id="btnRestart">Recommencer</button></div>
+    <div class="group"><span>Vitesse</span><div class="seg" id="segSpeed"><button data-v="0.5">0,5×</button><button data-v="1">1×</button></div></div>
+  </div>
+
+  <div class="sim">
+    <div>
+      <div class="scene" id="scene">
+        <div class="phase" id="phase"></div>
+        <div class="hud" id="hud">
+          <div class="side me">
+            <div class="head"><span class="who">Voleuse</span><span class="state" id="meState"></span></div>
+            <div class="bar hp rev"><i class="ghost" id="meGhost"></i><i class="fill" id="meFill"></i><span class="lab pct" id="mePct"></span><span class="lab pts" id="mePts"></span></div>
+            <div class="bar en rev"><i class="fill" id="enFill"></i><span class="lab pct" id="enPct"></span></div>
+            <div class="icons" id="cds"></div>
+            <div class="utils" id="utils"></div>
+          </div>
+          <div class="core">
+            <div class="bubble" id="bubble"><div class="tile" id="bTile"></div><span class="blab" id="bLab"></span></div>
+            <div class="pops" id="pops"></div>
+            <div class="sname" id="sName"></div>
+            <div class="slotwrap"><div class="slot" id="slot"><div class="tile" id="sTile"></div><u></u><em></em></div><i class="ring" id="ring"></i>
+              <div class="deadline" id="dl"><i></i></div><div class="dlab" id="dlab"></div></div>
+            <div class="pips hidden" id="pips"><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="rotlab" id="rotlab"><button id="rotBtn" title="Hors combat : clic pour changer de rotation. Raccourci réglable dans Options > Raccourcis > RogueHUD."><span id="rotName"></span><kbd>Maj+R</kbd></button></div>
+            <div class="toast" id="toast"></div>
+          </div>
+          <div class="side foe">
+            <div class="head"><span class="who" id="tgName"></span><span class="lvl">24</span><span class="rank">Élite</span><span class="state" id="tgState"></span></div>
+            <div class="hpwrap"><div class="bar hp"><i class="ghost" id="tgGhost"></i><i class="fill" id="tgFill"></i><span class="lab pct" id="tgPct"></span><span class="lab pts" id="tgPts"></span></div>
+              <svg class="orn" viewBox="0 0 56 52" aria-hidden="true">
+                <path class="m" d="M47 10.2C39 10.4 26 10.8 17.6 13.2L17.6 38.8C23 40.4 29 41 36 41.4C28 42.8 20 43.4 13 43.2C12 37 11.8 31 12.6 26C11.8 21 12 15 13 8.8C24 8.6 37 8.8 47 10.2Z"/>
+                <path class="m" d="M10 9.2C10.6 5.6 11.2 2 11.9 -1.4C12.6 2 13.2 5.6 13.8 9.2Z"/>
+                <circle class="m" cx="11.9" cy="4.8" r="1.45"/>
+                <path class="m" d="M12.4 12.4C8.2 10.4 5.6 8.2 4.2 4.8C7.6 5.8 10.6 7.6 13 9.6Z"/>
+                <path class="lo" d="M12.4 15.4C6.4 13.6 2.4 16.2 2.6 20.4C2.8 23.4 6.2 24.2 7.3 21.9C7.9 20.5 6.8 19.3 5.6 19.9"/>
+                <path class="ln" d="M12.4 15.4C6.4 13.6 2.4 16.2 2.6 20.4C2.8 23.4 6.2 24.2 7.3 21.9C7.9 20.5 6.8 19.3 5.6 19.9"/>
+                <path class="lo" d="M13.2 43.2C10.4 45.4 10 48.6 12 49.8C13.6 50.8 15.2 49.6 14.6 48.2"/>
+                <path class="ln" d="M13.2 43.2C10.4 45.4 10 48.6 12 49.8C13.6 50.8 15.2 49.6 14.6 48.2"/>
+                <path class="gem" d="M15.1 20.8C17 23.4 17 28.6 15.1 31.2C13.2 28.6 13.2 23.4 15.1 20.8Z"/>
+                <path class="hl" d="M14.5 23.6C14.7 22.8 15 22.4 15.4 22.1C15.3 23.1 15.1 24.1 14.9 25.1Z"/>
+                <path class="m" d="M17.8 10.5C18.6 7.4 21.8 5.2 26.6 5C24.8 6.2 24.2 7.2 24.4 8.2C26.2 6.8 29.2 6.2 32.8 6.6C30.6 7.4 29.6 8.2 29.4 9.2C31.8 8.6 34.8 8.4 37.8 9C32.4 9.6 25.4 9.9 17.8 10.5Z"/>
+                <path class="lo" d="M12.4 34.6C6.8 36.4 3.2 34.6 3 31.2C2.9 28.6 5.6 27.6 6.8 29.4C7.6 30.6 6.8 31.8 5.6 31.4"/>
+                <path class="ln" d="M12.4 34.6C6.8 36.4 3.2 34.6 3 31.2C2.9 28.6 5.6 27.6 6.8 29.4C7.6 30.6 6.8 31.8 5.6 31.4"/>
+                <path class="m" d="M12.4 38.8C8.6 40.6 6.2 42.6 5 45.6C8.2 44.8 10.8 43.2 13 41.4Z"/>
+              </svg></div>
+            <div class="bar cast" id="cast"><i class="fill"></i><span class="lab cname"></span><span class="lab ctime"></span></div>
+            <div class="icons" id="debs"></div>
+          </div>
+        </div>
+      </div>
+      <p class="strip-h" style="margin-top:12px">Fil de la séquence <small>(aide de la maquette, pas affiché en jeu)</small></p>
+      <div class="strip" id="strip"></div>
+    </div>
+    <div class="aside">
+      <h3>Déroulé</h3>
+      <ol class="log" id="log"></ol>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>Une seule case</b> : la prochaine action et son nom. Quand tu la lances, un liseré doré s'éteint et l'action suivante glisse en place.</li>
+    <li><b>Pas assez d'énergie</b> : l'icône reste, éteinte, jusqu'à ce que le sort soit utilisable. <b>En recharge</b> : selon l'étape, elle attend avec le balayage et les secondes, ou elle est passée.</li>
+    <li><b>Échéance sous la case</b> : la fine ligne qui se vide, et les secondes dans le coin, montrent le chronomètre dont dépend l'étape : fenêtre de Frappe fantomatique (violet) pour Garrot, étourdissement de Coup bas (bleu) pour Aiguillon perfide. Elle rougit dans la dernière seconde.</li>
+    <li><b>Interruption</b> : la bulle au-dessus de la case pulse, sans remplacer la prochaine action. <b>Fin de séquence</b> : la case disparaît, seuls les rappels « prêt » restent.</li>
+    <li><b>Rotation active</b> : son nom sous les points de combo. Hors combat, un clic ou <kbd>Maj+R</kbd> passe à la suivante ; en combat, le nom est verrouillé.</li>
+  </ul>
+
+  <h2>B. L'éditeur<small>Réglages › Rotation</small></h2>
+  <p class="lead">Tout se fait à la souris ou à la manette : glisser une étape par sa poignée, choisir une condition dans un menu, « attendre » ou « passer ». Les changements se voient tout de suite dans le combat simulé au-dessus.</p>
+  <div class="win" id="win">
+    <div class="win-title"><b>RogueHUD</b><span>Réglages</span><button class="x" aria-label="Fermer">×</button></div>
+    <nav class="tabs"><a>Général</a><a>Barres</a><a>Conseils</a><a class="on">Rotation</a><a>Utilitaires</a><a>Disposition</a></nav>
+    <div class="win-body">
+      <aside class="rots">
+        <h4>Mes rotations</h4>
+        <ul class="rlist" id="rlist"></ul>
+        <div class="rbtns"><button id="bNew">Nouvelle</button><button id="bDup">Dupliquer</button><button id="bRen">Renommer</button><button class="danger" id="bDel">Supprimer</button></div>
+        <h4 style="margin-top:8px">Partir d'un modèle</h4>
+        <div class="tpl"><button data-tpl="fondre"><b>Faire fondre</b><br>mêlée qui ne peut ni étourdir ni fuir</button><button data-tpl="stun"><b>Stun lock</b><br>enchaîner les étourdissements puis s'éloigner</button></div>
+        <p class="hint">Le point doré désigne la rotation jouée en combat. Changer : clic ici, sur son nom sous le HUD, ou <kbd>Maj+R</kbd> hors combat.</p>
+      </aside>
+      <section class="steps" id="steps"></section>
+    </div>
+    <div class="win-foot"><p>Les changements s'appliquent hors combat.</p><button>Réinitialiser le modèle</button><button>Fermer</button></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+  const fmt = (s) => s >= 9.95 ? String(Math.round(s)) : s.toFixed(1).replace('.', ',');
+  const nf = (n) => Math.round(n).toLocaleString('fr-FR');
+
+  // ---------- spells: drawn stand-ins for the game icons ----------
+  const G = {
+    cb:   '<path d="M12 3.5v3.2M12 17.3v3.2M3.5 12h3.2M17.3 12h3.2M6 6l2.3 2.3M15.7 15.7 18 18M18 6l-2.3 2.3M8.3 15.7 6 18"/><circle cx="12" cy="12" r="2.4"/>',
+    hem:  '<path d="M12 3c3 4.5 5.5 7.5 5.5 11a5.5 5.5 0 0 1-11 0C6.5 10.5 9 7.5 12 3Z"/><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5"/>',
+    gs:   '<path d="M6.5 20V11a5.5 5.5 0 0 1 11 0v9l-2.2-1.7-1.6 1.7-1.7-1.7-1.7 1.7-1.6-1.7Z"/><path d="M9.8 11.2h.01M14.2 11.2h.01"/>',
+    rup:  '<path d="M6.5 4.5 10 19.5M11.5 3.5l4 17M16.5 5l2.5 12"/>',
+    shk:  '<path d="M4.5 19.5 8 16l9.5-11.5 2 2L8 16M6 14.5l3.5 3.5"/>',
+    gar:  '<circle cx="12" cy="14" r="5.5"/><path d="M8.5 9.5 5.5 3.5M15.5 9.5l3-6"/>',
+    mdm:  '<circle cx="12" cy="12" r="7.5"/><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/><circle cx="12" cy="12" r="1.6"/>',
+    aig:  '<path d="M12 3v12.5M8.5 6.5h7M12 15.5 9.5 18.5l2.5 2.5 2.5-2.5Z"/>',
+    pied: '<path d="M7.5 3.5h5.5v8.7l5 2.3c1.3.6 2 1.6 2 2.9v1.6H7.5Z"/><path d="M7.5 16.6h12.5M7.5 6.5H13"/>',
+    sur:  '<path d="M3.5 12c4-5.5 13-5.5 17 0-4 5.5-13 5.5-17 0Z"/><path d="M5 19 19 5"/>',
+    evi:  '<path d="M4.5 6.5c7 0 14 5 15 13M4.5 6.5l5.5.5M4.5 6.5l1.5 5"/><path d="M9 15.5c2 0 4 1.5 4.5 4"/>',
+    deb:  '<path d="M5 19 18.5 5.5l.5 3M19 19 5.5 5.5 5 8.5M8 13l-2.5 2.5M16 13l2.5 2.5"/>',
+    spr:  '<path d="M5 6l6 6-6 6M12.5 6l6 6-6 6"/>',
+    dis:  '<circle cx="12" cy="12" r="7.5" stroke-dasharray="3.2 3.2"/>',
+    eva:  '<path d="M4.5 15.5c2-7 13-7 15 0M8 18.5c1.5-3.5 6.5-3.5 8 0M12 5v3"/>',
+    vial: '<path d="M9.5 3.5h5M10.5 3.5v4.2L6.8 14.6a4.6 4.6 0 0 0 4 6.9h2.4a4.6 4.6 0 0 0 4-6.9l-3.7-6.9V3.5"/>',
+    box:  '<path d="M4.5 10.5h15v9.5h-15Z"/><path d="M4.5 10.5c0-3 1.8-4.6 4-4.6h7c2.2 0 4 1.6 4 4.6"/><path d="M10.2 12.6h3.6v3.6h-3.6Z"/>',
+  };
+  const SP = {
+    cb:   { n: 'Coup bas', k: 'cc', cost: 40, cp: 2, stealth: true, dmg: 90 },
+    hem:  { n: 'Hémorragie', k: 'bleed', cost: 30, cp: 1, dmg: 130, dur: 15 },
+    gs:   { n: 'Frappe fantomatique', k: 'spec', cost: 30, cp: 1, cd: 20, dmg: 150 },
+    rup:  { n: 'Rupture', k: 'bleed', cost: 25, fin: true, dur: 16 },
+    shk:  { n: 'Surin', k: 'gen', cost: 20, cp: 1, cd: 12, dmg: 110 },
+    gar:  { n: 'Garrot', k: 'bleed', cost: 35, cp: 2, dur: 18, window: true },
+    mdm:  { n: 'Marque de la mort', k: 'fin', cost: 30, fin: true, dur: 12, dmg: 120 },
+    aig:  { n: 'Aiguillon perfide', k: 'cc', cost: 25, fin: true, cd: 20 },
+    evi:  { n: 'Éviscération', k: 'fin', cost: 35, fin: true, dmg: 420 },
+    deb:  { n: 'Débiter', k: 'fin', cost: 25, fin: true },
+    pied: { n: 'Coup de pied', k: 'cc', cost: 25, cd: 10 },
+    sur:  { n: 'Suriner', k: 'cc', cost: 45, cd: 10 },
+    spr:  { n: 'Sprint', k: 'gen', cost: 0, cd: 300 },
+    dis:  { n: 'Disparition', k: 'gen', cost: 0, cd: 300 },
+    eva:  { n: 'Évasion', k: 'gen', cost: 0, cd: 300 },
+  };
+  const tile = (id, extra = '') => '<div class="tile k-' + (SP[id] ? SP[id].k : 'gen') + ' ' + extra + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + (G[id] || '') + '</svg></div>';
+  const COND = {
+    always: 'toujours',
+    stealth: 'en camouflage',
+    cp5: 'à 5 points de combo',
+    lt5: 'moins de 5 points',
+    gswin: 'pendant la fenêtre de Frappe fantomatique',
+    stun: 'avant la fin de l\'étourdissement',
+    norup: 'si Rupture n\'est plus active (chronomètre)',
+  };
+  const TIMERNOTE = {
+    gswin: '<b>Chronomètre :</b> 7 s à partir de ton dernier lancer réussi de Frappe fantomatique. L\'addon ne lit pas l\'effet lui-même.',
+    stun: '<b>Chronomètre :</b> 4 s après ton Coup bas (ou 1 s + 1 s par point après ton Aiguillon perfide). Un étourdissement résisté ou brisé ne se voit pas.',
+    norup: '<b>Chronomètre :</b> durée de Rupture depuis ton dernier lancer. Si la cible change, il repart de zéro.',
+    stealth: '<b>Lu en direct :</b> l\'addon sait si tu es en camouflage.',
+    cp5: '<b>Lu en direct :</b> points de combo.', lt5: '<b>Lu en direct :</b> points de combo.',
+    always: 'L\'étape s\'affiche dès que la précédente est faite.',
+  };
+
+  // ---------- the two templates ----------
+  const TPL = {
+    fondre: () => ({ name: 'Faire fondre', steps: [
+      { s: 'cb', c: 'stealth', w: 'wait' },
+      { s: 'hem', c: 'always', w: 'wait' },
+      { s: 'gs', c: 'always', w: 'skip' },
+      { s: 'rup', c: 'norup', w: 'wait' },
+      { s: 'shk', c: 'always', w: 'skip' },
+      { s: 'gar', c: 'gswin', w: 'skip' },
+      { br: true, c: 'cp5', a: 'mdm', b: 'hem' },
+    ], then: { mode: 'repeat', from: 1 } }),
+    stun: () => ({ name: 'Stun lock', steps: [
+      { s: 'cb', c: 'stealth', w: 'wait' },
+      { s: 'hem', c: 'always', w: 'wait' },
+      { s: 'gs', c: 'always', w: 'skip' },
+      { s: 'aig', c: 'stun', w: 'skip' },
+      { s: 'gar', c: 'gswin', w: 'skip' },
+      { s: 'shk', c: 'always', w: 'skip' },
+      { s: 'rup', c: 'always', w: 'wait' },
+    ], then: { mode: 'free', from: 1 } }),
+  };
+  const ROTS = [TPL.fondre(), TPL.stun()];
+  const ed = { sel: 0, active: 0, open: 5, picker: true };   // editor state; row 6 (Garrot) shown expanded
+
+  // ---------- simulation ----------
+  const TARGETS = [{ name: 'Brigand défias', hp: 2500, caster: false }, { name: 'Mage défias', hp: 1900, caster: true }];
+  let S, seed;
+  const rand = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  function reset() {
+    seed = 5;
+    const tg = TARGETS[ed.active % 2];
+    S = { t: 0, phase: 'prepull', rot: ROTS[ed.active], idx: 0, pass: 0, energy: 100, cp: 0, stealth: true, gcd: 0, react: null, reactKey: '',
+      tm: {}, cds: {}, deb: {}, hp: tg.hp, hpMax: tg.hp, tgName: tg.name, caster: tg.caster, me: 2900, meMax: 3000,
+      cast: null, nCast: 1e9, broken: null, chips: [], log: [], cur: null, lastCast: null, procs: 0, deadAt: null, freeAt: null, nFree: 0, pops: {}, nTick: 2, nFoe: 3 };
+    S.chips = S.rot.steps.map(() => '');
+    log('Cible sélectionnée, en camouflage');
+  }
+  function log(text, key) { S.log.push({ t: S.t, text, key }); if (S.log.length > 14) S.log.shift(); }
+  const ready = (id) => S.t >= (S.cds[id] ?? -1e9) + (SP[id].cd || 0);
+  const condOk = (c) => c === 'always' ? true : c === 'stealth' ? S.stealth : c === 'cp5' ? S.cp >= 5 : c === 'lt5' ? S.cp < 5
+    : c === 'gswin' ? S.t < (S.tm.gs || 0) : c === 'stun' ? S.t < (S.tm.stun || 0) : c === 'norup' ? !(S.t < (S.tm.rup || 0)) : true;
+  const usable = (id) => !(SP[id].stealth && !S.stealth) && !(SP[id].window && !S.stealth && !(S.t < (S.tm.gs || 0))) && !(id === 'aig' && S.cp < 1);
+
+  // Walk the list from the current step and return what the slot should show.
+  function evaluate() {
+    const R = S.rot;
+    for (let guard = 0; guard < 30; guard++) {
+      if (S.idx >= R.steps.length) {
+        if (R.then.mode === 'repeat') { S.idx = Math.min(R.then.from, R.steps.length - 1); S.pass++; for (let i = S.idx; i < S.chips.length; i++) S.chips[i] = ''; log('Reprise à l\'étape ' + (S.idx + 1)); continue; }
+        if (R.then.mode === 'loop') {   // small priority loop
+          const pick = !(S.t < (S.tm.rup || 0)) && S.cp >= 3 ? 'rup' : S.cp >= 5 ? 'mdm' : ready('shk') ? 'shk' : 'hem';
+          return { id: pick, state: S.energy < SP[pick].cost ? 'energy' : 'ready', st: { c: 'always', loop: true } };
+        }
+        if (S.phase === 'fight') { S.phase = 'free'; S.freeAt = S.t; log('Fin de séquence : jeu libre', 'k'); }
+        return null;
+      }
+      const st = R.steps[S.idx];
+      const id = st.br ? (condOk(st.c) ? st.a : st.b) : st.s;
+      if (!st.br && !condOk(st.c)) { skip('condition'); continue; }
+      if (!ready(id) || !usable(id)) {
+        if ((st.w || 'wait') === 'skip') { skip(ready(id) ? 'indisponible' : 'en recharge'); continue; }
+        return { id, state: ready(id) ? 'energy' : 'cd', st };
+      }
+      if (S.energy < SP[id].cost) return { id, state: 'energy', st };
+      return { id, state: 'ready', st };
+    }
+    return null;
+  }
+  function skip(why) { const st = S.rot.steps[S.idx]; S.chips[S.idx] = 'skip'; log((st.br ? 'Branche' : SP[st.s].n) + ' passé (' + why + ')'); S.idx++; }
+
+  function hurt(n) { S.hp = Math.max(0, S.hp - n); }
+  function castSpell(id) {
+    const sp = SP[id], t = S.t;
+    S.energy -= sp.cost; S.gcd = t + 1; S.lastCast = { id, t }; if (sp.cd) S.cds[id] = t;
+    const wasStealth = S.stealth; S.stealth = false;
+    let note = '';
+    if (sp.dmg) hurt(sp.dmg);
+    if (id === 'cb') { S.tm.stun = t + 4; S.tm.stunDur = 4; S.deb.stun = { g: 'cb', k: 'cc', end: t + 4, dur: 4 }; note = 'étourdi 4 s'; }
+    if (id === 'gs') { S.tm.gs = t + 7; note = 'fenêtre Garrot 7 s'; }
+    if (id === 'aig') { const d = 1 + S.cp; S.tm.stun = t + d; S.tm.stunDur = d; S.deb.stun = { g: 'aig', k: 'cc', end: t + d, dur: d }; note = 'étourdi ' + d + ' s'; }
+    if (sp.dur) { S.deb[id] = { g: id, k: SP[id].k, end: t + sp.dur, dur: sp.dur }; if (id === 'rup') S.tm.rup = t + sp.dur; }
+    if (sp.fin) {
+      const used = S.cp; S.cp = 0; note = (note ? note + ', ' : '') + used + ' pt' + (used > 1 ? 's' : '');
+      // server proc after a finisher: first time yes, then alternate (demo only)
+      if (S.rot === ROTS[ed.active] && id !== 'aig' && S.procs++ % 2 === 0) { S.cp = 2; note += ' · proc : +2 points'; }
+    } else if (sp.cp) S.cp = Math.min(5, S.cp + sp.cp);
+    if (S.cp >= 5) S.ding = t;
+    if (wasStealth) { S.phase = 'fight'; S.fightAt = t; S.nCast = S.caster ? 1e9 : 1e9; }
+    log(sp.n + (note ? ' — ' + note : ''), 'cast');
+  }
+
+  function step(dt) {
+    S.t += dt; const t = S.t;
+    S.energy = Math.min(100, S.energy + 13 * dt);
+    for (const k of Object.keys(S.deb)) if (t >= S.deb[k].end) delete S.deb[k];
+    if (S.broken != null && t - S.broken > .9) S.broken = null;
+    for (const k of Object.keys(S.pops)) if (t - S.pops[k] > 3) delete S.pops[k];
+    if (S.phase === 'dead') { if (t - S.deadAt > 3) reset(); return null; }
+    if (S.phase !== 'prepull') {
+      if (t >= S.nTick) { S.nTick = t + 2; let n = 0; for (const k of ['hem', 'rup', 'gar', 'mdm']) if (S.deb[k]) n += k === 'rup' ? 70 : 45; hurt(n); }
+      if (t >= S.nFoe && !S.deb.stun) { S.me = Math.max(600, S.me - (80 + rand() * 60)); S.nFoe = t + 2.2; }
+      // cooldowns coming back: "prêt" reminders
+      for (const id of ['shk', 'gs']) { const back = (S.cds[id] ?? -1e9) + SP[id].cd; if (t >= back && t - dt < back) S.pops[id] = t; }
+      // the mage casts once it is no longer stunned
+      if (S.caster) {
+        if (S.nCast === 1e9 && !S.deb.stun && S.fightAt != null && t - S.fightAt > 2) S.nCast = t + 1.2;
+        if (S.cast) {
+          if (t >= S.cast.end) { S.me = Math.max(500, S.me - 380); S.cast = null; S.nCast = t + 5; log('Éclair de givre te touche'); }
+        } else if (t >= S.nCast && !S.deb.stun) S.cast = { start: t, end: t + 2.6 };
+      }
+    }
+    if (S.hp <= 0 || (S.fightAt != null && t - S.fightAt > 32)) { S.hp = 0; S.phase = 'dead'; S.deadAt = t; S.cast = null; S.intr = null; S.cp = 0; S.deb = {}; log(S.tgName + ' meurt', 'k'); return 'cast'; }
+
+    // interrupt: bubble only, the player answers after a reaction time
+    S.intr = null;
+    if (S.cast) {
+      const av = ['pied', 'sur'].find((id) => ready(id));
+      S.intr = av ? { id: av, on: true } : { id: 'pied', on: false };
+      if (av && t - S.cast.start > 1.1 && t >= S.gcd && S.energy >= SP[av].cost) {
+        S.energy -= SP[av].cost; S.cds[av] = t; S.gcd = t + 1; S.cast = null; S.intr = null; S.broken = t; S.nCast = t + 6;
+        log(SP[av].n + ' : incantation interrompue', 'k'); S.cur = S.phase === 'free' ? null : evaluate(); return 'cast';
+      }
+    }
+    S.cur = S.phase === 'free' ? null : evaluate();
+    // free play: bleeds run, the player hits on their own
+    if (S.phase === 'free') {
+      if (t >= S.gcd + .6 && S.energy >= 35 && !S.cast) { const id = S.cp >= 4 ? 'evi' : 'hem'; castSpell(id); log('(jeu libre)'); return 'cast'; }
+      return null;
+    }
+    const c = S.cur;
+    if (c && c.state === 'ready' && t >= S.gcd && !(S.phase === 'prepull' && t < 2.4)) {
+      const key = S.idx + ':' + S.pass;
+      if (S.reactKey !== key) { S.reactKey = key; S.react = t + .2; }
+      else if (t >= S.react) {
+        castSpell(c.id);
+        if (c.st.br) log('Branche : ' + COND[c.st.c] + ' → ' + SP[c.id].n);
+        if (!c.st.loop) { S.chips[S.idx] = 'done'; S.idx++; } else S.pass++;
+        S.fired = (S.fired || 0) + 1; S.cur = evaluate();
+        return 'cast';
+      }
+    }
+    return null;
+  }
+
+  // ---------- rendering ----------
+  const scene = $('#scene'), slot = $('#slot'), sTile = $('#sTile'), ring = $('#ring'), pipsEl = $('#pips'), pips = [...pipsEl.children];
+  const store = { cds: {}, debs: {} };
+  function syncIcons(box, st, items) {
+    const seen = {};
+    for (const it of items) {
+      seen[it.key] = 1; let c = st[it.key];
+      if (!c) { const r = el('div', 'ico', tile(it.g) + '<u></u><em></em>'); c = st[it.key] = { r, u: r.children[1], em: r.children[2] }; box.appendChild(r); }
+      c.r.className = 'ico ' + (it.cls || ''); c.u.className = it.sw; c.u.style.setProperty('--p', it.p.toFixed(3)); c.em.textContent = it.n;
+    }
+    for (const k of Object.keys(st)) if (!seen[k]) { st[k].r.remove(); delete st[k]; }
+  }
+  $('#utils').innerHTML = tile('vial', 'k-bleed').replace('k-bleed', 'k-gen') + tile('vial') + tile('box');
+  [...$('#utils').children].forEach((n, i) => { n.title = ['Poison, main droite', 'Poison, main gauche', 'Crochetage'][i]; n.style.color = i < 2 ? '#8fd18a' : ''; });
+
+  let shownKey = '', lastCp = 0, lastFired = 0;
+  function render() {
+    const t = S.t, inCombat = S.phase === 'fight' || S.phase === 'free';
+    scene.classList.toggle('stealth', S.stealth);
+    $('#phase').innerHTML = { prepull: '<b>Avant le combat</b> · camouflé, cible choisie', fight: '<b>En combat</b> · séquence', free: '<b>En combat</b> · fin de séquence, jeu libre', dead: '<b>Hors combat</b>' }[S.phase];
+    $('#meState').textContent = S.stealth ? 'Camouflage' : inCombat ? 'En combat' : 'Hors combat';
+    $('#meState').className = 'state' + (S.stealth ? ' camo' : '');
+    const mf = S.me / S.meMax, tf = S.hp / S.hpMax;
+    $('#meFill').style.width = mf * 100 + '%'; $('#meGhost').style.width = mf * 100 + '%';
+    $('#mePct').innerHTML = Math.round(mf * 100) + '<sup>%</sup>'; $('#mePts').textContent = nf(S.me);
+    $('#enFill').style.width = S.energy + '%'; $('#enPct').textContent = Math.floor(S.energy);
+    $('#tgName').textContent = S.tgName;
+    $('#tgFill').style.width = tf * 100 + '%'; $('#tgGhost').style.width = tf * 100 + '%';
+    $('#tgPct').innerHTML = Math.ceil(tf * 100) + '<sup>%</sup>'; $('#tgPts').textContent = nf(S.hp);
+    $('#tgState').textContent = S.phase === 'dead' ? 'Mort' : S.deb.stun ? 'Étourdi' : '';
+    // cast bar
+    const cb = $('#cast'), c = S.cast;
+    cb.classList.toggle('broken', !c && S.broken != null);
+    cb.querySelector('.fill').style.width = c ? ((t - c.start) / (c.end - c.start) * 100) + '%' : '0';
+    cb.querySelector('.cname').textContent = c ? 'Éclair de givre' : S.broken != null ? 'Interrompu' : '';
+    cb.querySelector('.ctime').textContent = c ? fmt(Math.max(0, c.end - t)) : '';
+    // icons
+    syncIcons($('#cds'), store.cds, ['shk', 'gs', 'aig', 'pied', 'sur', 'dis'].map((id) => {
+      const left = Math.max(0, (S.cds[id] ?? -1e9) + SP[id].cd - t);
+      return { key: id, g: id, cls: left > 0 ? 'off' : '', sw: 'cd', p: left / SP[id].cd, n: left > 0 ? fmt(left) : '' };
+    }));
+    syncIcons($('#debs'), store.debs, ['stun', 'hem', 'rup', 'gar', 'mdm'].filter((k) => S.deb[k]).map((k) => {
+      const d = S.deb[k], left = Math.max(0, d.end - t);
+      return { key: k, g: d.g, cls: 'timer', sw: 'el', p: 1 - left / d.dur, n: fmt(left) };
+    }));
+    // pips: hidden out of combat at 0, amber at 4, red at 5, a soft ding on reaching 5
+    const showPips = inCombat || S.cp > 0;
+    pipsEl.classList.toggle('hidden', !showPips);
+    pips.forEach((p, i) => p.classList.toggle('on', i < S.cp));
+    pipsEl.classList.toggle('c4', S.cp === 4); pipsEl.classList.toggle('c5', S.cp >= 5);
+    if (S.cp >= 5 && lastCp < 5) { pipsEl.classList.remove('ding'); void pipsEl.offsetWidth; pipsEl.classList.add('ding'); }
+    lastCp = S.cp;
+    // the slot: next action only
+    const cur = S.phase === 'dead' ? null : S.cur;
+    const key = cur ? cur.id + ':' + S.idx + ':' + S.pass : '';
+    slot.style.visibility = cur ? 'visible' : 'hidden';
+    $('#sName').textContent = cur ? SP[cur.id].n : '';
+    $('#sName').className = 'sname' + (cur && cur.state !== 'ready' ? ' wait' : '');
+    if (key !== shownKey) {
+      if (cur) { sTile.outerHTML = tile(cur.id).replace('<div class="tile', '<div id="sTile" class="tile'); }
+      if (shownKey && cur) { slot.classList.remove('enter'); void slot.offsetWidth; slot.classList.add('enter'); }
+      shownKey = key;
+    }
+    slot.classList.toggle('wait-energy', !!cur && cur.state === 'energy');
+    slot.classList.toggle('wait-cd', !!cur && cur.state === 'cd');
+    if (cur && cur.state === 'cd') { const left = (S.cds[cur.id] ?? 0) + SP[cur.id].cd - t; slot.children[1].style.setProperty('--p', (left / SP[cur.id].cd).toFixed(3)); slot.children[2].textContent = fmt(Math.max(0, left)); }
+    if ((S.fired || 0) !== lastFired) { lastFired = S.fired || 0; ring.classList.remove('fire'); void ring.offsetWidth; ring.classList.add('fire'); }
+    // deadline line under the slot, from the timer the step depends on
+    const dl = $('#dl'), dlab = $('#dlab');
+    let dk = null, frac = 0, left = 0;
+    if (cur && cur.st && cur.st.c === 'gswin' && t < (S.tm.gs || 0)) { dk = 'gs'; left = S.tm.gs - t; frac = left / 7; }
+    if (cur && cur.st && cur.st.c === 'stun' && t < (S.tm.stun || 0)) { dk = 'stun'; left = S.tm.stun - t; frac = left / S.tm.stunDur; }
+    dl.className = 'deadline' + (dk ? ' on ' + (left < 1 ? 'late' : dk) : '');
+    dlab.className = 'dlab' + (dk ? ' on' : '');
+    if (dk) { dl.firstElementChild.style.width = (frac * 100) + '%'; dlab.textContent = fmt(left); dlab.title = (dk === 'gs' ? 'Fenêtre de Frappe fantomatique' : 'Étourdissement') + ' : ' + fmt(left) + ' s'; }
+    // interrupt bubble
+    const bub = $('#bubble'), I = S.intr;
+    bub.className = 'bubble' + (I ? ' on ' + (I.on ? 'urg' : 'off') : '');
+    if (I) { $('#bTile').outerHTML = tile(I.id).replace('<div class="tile', '<div id="bTile" class="tile'); $('#bLab').textContent = I.on ? SP[I.id].n : 'Indisponible'; }
+    // "prêt" pops
+    const pops = $('#pops'), want = Object.keys(S.pops).join(',');
+    if (pops.dataset.k !== want) { pops.dataset.k = want; pops.innerHTML = Object.keys(S.pops).map((id) => tile(id)).join(''); }
+    // rotation label
+    $('#rotName').textContent = S.rot.name;
+    $('#rotlab').classList.toggle('locked', inCombat);
+    $('#rotBtn').title = inCombat ? 'Verrouillé en combat' : 'Hors combat : clic ou Maj+R pour changer de rotation';
+    // mockup aids
+    drawStrip(); drawLog();
+  }
+  function drawStrip() {
+    const R = S.rot, box = $('#strip'); const sig = S.idx + '|' + S.chips.join(',') + '|' + S.pass + '|' + S.phase + '|' + ed.active + '|' + R.steps.length;
+    if (box.dataset.sig === sig) return; box.dataset.sig = sig;
+    box.innerHTML = R.steps.map((st, i) => {
+      const cls = 'chip' + (S.chips[i] ? ' ' + S.chips[i] : '') + (i === S.idx && S.phase !== 'free' && S.phase !== 'dead' ? ' cur' : '') + (st.br ? ' br' : '');
+      const body = st.br ? '<b>Si</b> ' + COND[st.c] + ' → ' + SP[st.a].n + ' <b>sinon</b> ' + SP[st.b].n : tile(st.s) + SP[st.s].n;
+      return '<span class="' + cls + '">' + body + '</span><span class="arrow">›</span>';
+    }).join('') + '<span class="chip then' + (S.phase === 'free' ? ' cur' : '') + '">Ensuite : ' + (R.then.mode === 'repeat' ? 'reprendre à l\'étape ' + (R.then.from + 1) : R.then.mode === 'free' ? 'jeu libre' : 'boucle de priorités') + '</span>';
+  }
+  function drawLog() {
+    const ol = $('#log'), sig = S.log.length + ':' + (S.log[S.log.length - 1] || {}).t;
+    if (ol.dataset.sig === sig) return; ol.dataset.sig = sig; ol.innerHTML = '';
+    for (const l of S.log) { const li = el('li', '', '<time>' + fmt(l.t) + ' s</time><span></span>'); li.lastChild.textContent = l.text; if (l.key === 'k') li.lastChild.className = 'k'; ol.appendChild(li); }
+  }
+
+  // ---------- controls ----------
+  const cfg = { playing: true, speed: 1 };
+  function drawRotSeg() {
+    $('#segRot').innerHTML = ROTS.map((r, i) => '<button data-i="' + i + '" aria-pressed="' + (i === ed.active) + '">' + r.name + '</button>').join('');
+  }
+  $('#segRot').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setActive(Number(b.dataset.i)); });
+  function setActive(i, toast) {
+    ed.active = i; reset(); drawRotSeg(); drawEditor(); render();
+    if (toast) { const tt = $('#toast'); tt.textContent = 'Rotation : ' + ROTS[i].name; tt.classList.add('show'); clearTimeout(tt._h); tt._h = setTimeout(() => tt.classList.remove('show'), 1500); }
+  }
+  function cycle() { if (S.phase === 'fight' || S.phase === 'free') return; setActive((ed.active + 1) % ROTS.length, true); }
+  $('#rotBtn').addEventListener('click', cycle);
+  document.addEventListener('keydown', (e) => { if (e.shiftKey && (e.key === 'R' || e.key === 'r') && !/INPUT|SELECT/.test(e.target.tagName)) { e.preventDefault(); cycle(); } });
+  $('#btnPlay').addEventListener('click', () => { cfg.playing = !cfg.playing; syncCtl(); });
+  $('#btnRestart').addEventListener('click', () => { reset(); render(); });
+  $('#btnStep').addEventListener('click', () => {   // run until the next cast, then stop
+    cfg.playing = false; syncCtl();
+    for (let i = 0; i < 60 * 20; i++) if (step(1 / 60) === 'cast') break;
+    render();
+  });
+  $('#segSpeed').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { cfg.speed = Number(b.dataset.v); syncCtl(); } });
+  function syncCtl() {
+    $('#btnPlay').textContent = cfg.playing ? 'Pause' : 'Lecture';
+    [...$('#segSpeed').children].forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === cfg.speed)));
+  }
+
+  // ---------- editor ----------
+  function drawEditor() {
+    const rl = $('#rlist');
+    rl.innerHTML = ROTS.map((r, i) => '<li class="' + (i === ed.sel ? 'sel' : '') + '" data-i="' + i + '"><button class="act' + (i === ed.active ? ' on' : '') + '" data-act="' + i + '" title="Jouer cette rotation en combat" aria-label="Activer"></button><span class="nm">' + r.name + '</span>' + (i === ed.active ? '<small>active</small>' : '<span></span>') + '</li>').join('');
+    const R = ROTS[ed.sel], box = $('#steps');
+    const condOpts = (cur, keys) => (keys || Object.keys(COND)).map((k) => '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + COND[k] + '</option>').join('');
+    const spellOpts = (cur) => Object.keys(SP).filter((k) => !['pied', 'sur', 'spr', 'dis', 'eva'].includes(k)).map((k) => '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + SP[k].n + '</option>').join('');
+    let h = '<div class="shead"><input id="rname" value="' + R.name.replace(/"/g, '&quot;') + '" aria-label="Nom de la rotation">' +
+      (ed.sel === ed.active ? '<span class="on-badge">Jouée en combat</span>' : '<button class="set-active" id="setAct">Jouer celle-ci</button>') +
+      '<span class="kb">Changer hors combat : <kbd>Maj+R</kbd></span></div><ol class="rows" id="rows">';
+    R.steps.forEach((st, i) => {
+      if (st.br) {
+        h += '<li class="branch" data-i="' + i + '"><span class="grip" draggable="true" title="Glisser pour déplacer"></span><b>Si</b><select data-f="c">' + condOpts(st.c, ['cp5', 'lt5', 'gswin', 'norup']) + '</select>' +
+          tile(st.a) + '<select data-f="a">' + spellOpts(st.a) + '</select><b>sinon</b>' + tile(st.b) + '<select data-f="b">' + spellOpts(st.b) + '</select>' +
+          '<button class="del" data-del="' + i + '" title="Supprimer" style="margin-left:auto;width:28px;height:28px;padding:0;color:var(--mute)">×</button></li>';
+        return;
+      }
+      const sp = SP[st.s];
+      h += '<li class="row' + (ed.open === i ? ' open' : '') + '" data-i="' + i + '"><span class="grip" draggable="true" title="Glisser pour déplacer"></span><span class="num">' + (i + 1) + '</span>' + tile(st.s) +
+        '<span class="nm" data-open="' + i + '">' + sp.n + '<small>' + (sp.cd ? 'recharge ' + sp.cd + ' s' : sp.fin ? 'finisseur' : sp.stealth ? 'depuis le camouflage' : '+' + (sp.cp || 0) + ' point' + ((sp.cp || 0) > 1 ? 's' : '')) + '</small></span>' +
+        '<select data-f="c" aria-label="Condition">' + condOpts(st.c) + '</select>' +
+        '<div class="mini" role="group" aria-label="Si pas prête"><button data-w="wait" aria-pressed="' + (st.w === 'wait') + '">Attendre</button><button data-w="skip" aria-pressed="' + (st.w === 'skip') + '">Passer</button></div>' +
+        '<button class="del" data-del="' + i + '" title="Supprimer l\'étape">×</button></li>';
+      if (ed.open === i) {
+        h += '<li class="edit"><div><h5>Afficher cette étape…</h5><div class="opts">' + Object.keys(COND).map((k) => '<label><input type="radio" name="c' + i + '" value="' + k + '"' + (k === st.c ? ' checked' : '') + ' data-ci="' + i + '"> ' + COND[k] + '</label>').join('') + '</div>' +
+          '<p class="timer-note">' + (TIMERNOTE[st.c] || '') + '</p></div>' +
+          '<div><h5>Si le sort n\'est pas prêt</h5><div class="opts"><label><input type="radio" name="w' + i + '" value="wait" data-wi="' + i + '"' + (st.w === 'wait' ? ' checked' : '') + '> Attendre : l\'icône reste, éteinte, jusqu\'à ce qu\'il soit prêt</label>' +
+          '<label><input type="radio" name="w' + i + '" value="skip" data-wi="' + i + '"' + (st.w === 'skip' ? ' checked' : '') + '> Passer à l\'étape suivante</label></div>' +
+          '<p class="hint" style="margin-top:10px">Manque d\'énergie : l\'étape attend toujours, l\'énergie revient seule.</p></div></li>';
+      }
+    });
+    h += '</ol><div class="add"><button id="addBtn">+ Ajouter une étape</button><div class="picker" id="picker"' + (ed.picker ? '' : ' hidden') + '>' +
+      Object.keys(SP).filter((k) => !['pied', 'sur'].includes(k)).map((k) => '<button data-add="' + k + '">' + tile(k) + SP[k].n + '</button>').join('') +
+      '<button data-add="branch" style="grid-column:span 2"><span class="tile k-fin" style="display:grid"><svg viewBox="0 0 24 24"><path d="M6 4v6c0 3 2 4 6 4s6 1 6 4v2M6 10c0 3-0 6 0 10"/></svg></span>Branche « si… sinon… »</button></div></div>' +
+      '<div class="then-box"><h4>Ensuite</h4>' +
+      '<label><input type="radio" name="then" value="repeat"' + (R.then.mode === 'repeat' ? ' checked' : '') + '> Reprendre à l\'étape <select id="thenFrom">' + R.steps.map((s, i) => '<option value="' + i + '"' + (i === R.then.from ? ' selected' : '') + '>' + (i + 1) + ' · ' + (s.br ? 'branche' : SP[s.s].n) + '</option>').join('') + '</select></label>' +
+      '<label><input type="radio" name="then" value="free"' + (R.then.mode === 'free' ? ' checked' : '') + '> Jeu libre : la case se vide, seuls les rappels « prêt » restent (kiting)</label>' +
+      '<label><input type="radio" name="then" value="loop"' + (R.then.mode === 'loop' ? ' checked' : '') + '> Petite boucle de priorités</label>' +
+      '<div class="loop"><span>' + tile('rup') + 'Rupture si chrono fini</span><span>' + tile('mdm') + 'Marque à 5 points</span><span>' + tile('shk') + 'Surin dès que prêt</span><span>' + tile('hem') + 'sinon Hémorragie</span></div></div>';
+    box.innerHTML = h;
+  }
+  function changed(restart) { drawEditor(); drawRotSeg(); if (restart && ed.sel === ed.active) { reset(); render(); } }
+  $('#rlist').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-act]'); if (a) { setActive(Number(a.dataset.act), true); return; }
+    const li = e.target.closest('li'); if (li) { ed.sel = Number(li.dataset.i); ed.open = -1; drawEditor(); }
+  });
+  $('#bNew').addEventListener('click', () => { ROTS.push({ name: 'Nouvelle rotation', steps: [{ s: 'cb', c: 'stealth', w: 'wait' }], then: { mode: 'free', from: 0 } }); ed.sel = ROTS.length - 1; changed(); });
+  $('#bDup').addEventListener('click', () => { const c = JSON.parse(JSON.stringify(ROTS[ed.sel])); c.name += ' (copie)'; ROTS.push(c); ed.sel = ROTS.length - 1; changed(); });
+  $('#bRen').addEventListener('click', () => { const i = $('#rname'); i.focus(); i.select(); });
+  $('#bDel').addEventListener('click', () => { if (ROTS.length < 2) return; ROTS.splice(ed.sel, 1); if (ed.active >= ROTS.length) ed.active = 0; ed.sel = 0; changed(true); reset(); render(); });
+  document.querySelector('.tpl').addEventListener('click', (e) => { const b = e.target.closest('[data-tpl]'); if (b) { ROTS.push(TPL[b.dataset.tpl]()); ed.sel = ROTS.length - 1; changed(); } });
+  const steps = $('#steps');
+  steps.addEventListener('input', (e) => { if (e.target.id === 'rname') { ROTS[ed.sel].name = e.target.value || '—'; drawRotSeg(); const li = $('#rlist li.sel .nm'); if (li) li.textContent = ROTS[ed.sel].name; } });
+  steps.addEventListener('change', (e) => {
+    const R = ROTS[ed.sel], t = e.target, li = t.closest('[data-i]');
+    if (t.dataset.f && li) { R.steps[Number(li.dataset.i)][t.dataset.f] = t.value; changed(true); }
+    else if (t.dataset.ci) { R.steps[Number(t.dataset.ci)].c = t.value; changed(true); }
+    else if (t.dataset.wi) { R.steps[Number(t.dataset.wi)].w = t.value; changed(true); }
+    else if (t.name === 'then') { R.then.mode = t.value; changed(true); }
+    else if (t.id === 'thenFrom') { R.then.from = Number(t.value); changed(true); }
+  });
+  steps.addEventListener('click', (e) => {
+    const R = ROTS[ed.sel];
+    const w = e.target.closest('[data-w]'); if (w) { R.steps[Number(w.closest('[data-i]').dataset.i)].w = w.dataset.w; changed(true); return; }
+    const d = e.target.closest('[data-del]'); if (d) { R.steps.splice(Number(d.dataset.del), 1); ed.open = -1; changed(true); return; }
+    const o = e.target.closest('[data-open]'); if (o) { const i = Number(o.dataset.open); ed.open = ed.open === i ? -1 : i; drawEditor(); return; }
+    if (e.target.id === 'addBtn') { ed.picker = !ed.picker; drawEditor(); return; }
+    const a = e.target.closest('[data-add]'); if (a) {
+      R.steps.push(a.dataset.add === 'branch' ? { br: true, c: 'cp5', a: 'mdm', b: 'hem' } : { s: a.dataset.add, c: 'always', w: 'wait' });
+      ed.picker = false; changed(true);
+    }
+    if (e.target.id === 'setAct') setActive(ed.sel, true);
+  });
+  let dragFrom = null;
+  steps.addEventListener('dragstart', (e) => { const li = e.target.closest('[data-i]'); if (!li) return; dragFrom = Number(li.dataset.i); li.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragFrom)); });
+  steps.addEventListener('dragover', (e) => { const li = e.target.closest('[data-i]'); if (dragFrom == null || !li) return; e.preventDefault(); steps.querySelectorAll('.over').forEach((n) => n.classList.remove('over')); li.classList.add('over'); });
+  steps.addEventListener('drop', (e) => {
+    const li = e.target.closest('[data-i]'); if (dragFrom == null || !li) return; e.preventDefault();
+    const to = Number(li.dataset.i), R = ROTS[ed.sel], [m] = R.steps.splice(dragFrom, 1); R.steps.splice(to, 0, m); dragFrom = null; ed.open = -1; changed(true);
+  });
+  steps.addEventListener('dragend', () => { dragFrom = null; steps.querySelectorAll('.drag,.over').forEach((n) => n.classList.remove('drag', 'over')); });
+
+  // ---------- boot ----------
+  const h = location.hash.slice(1).split(',');
+  if (h.includes('stun')) ed.active = 1;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) cfg.playing = false;
+  reset();
+  const t0 = Number((h.find((x) => /^t[\d.]+$/.test(x)) || 't0').slice(1));
+  while (S.t < t0) step(1 / 60);
+  if (h.includes('pause')) cfg.playing = false;
+  drawRotSeg(); drawEditor(); syncCtl(); render();
+  let prev = performance.now(), acc = 0;
+  function frame(now) {
+    const dt = Math.min(.1, (now - prev) / 1000); prev = now;
+    if (cfg.playing) { acc += dt * cfg.speed; while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; } render(); }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

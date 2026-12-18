@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HUD voleur : trois finitions</title>
+<meta name="claude:search" content="Maquette animée pour choisir la finition du HUD voleur sur WoW Forever : trois propositions complètes (Satin, Lame, Braise) avec points de vie écrits dans la barre, descente animée avec traîne pâle, éclat au soin, et trois ornements dorés ou argentés pour les cibles élite et rares, comparées à l'aplat actuel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* One combat is simulated once; every block draws the same numbers, only the
+     finish changes. Everything here maps to WoW textures: gradients, 1 px lines,
+     additive glows, alpha pulses, a cooldown swipe, and flat SVG ornaments
+     that can be baked into a texture. */
+  color-scheme: dark;
+  --ink: #0d0f13;
+  --bone: #ebe6dc;
+  --mute: #8d919b;
+  --gold: #e3bd5b;
+  --blood: #c9473d;
+  --steel: #7ea6d6;
+  --silver: #c9d3e0;
+  --life: #6fb089;
+  --line: rgba(235, 230, 220, .18);
+  --back: rgba(9, 11, 15, .8);
+  --font-hud: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --font-body: "Barlow", "Segoe UI", system-ui, sans-serif;
+  --outline: 0 0 1px #000, 0 0 2px #000, 0 1px 1px #000, 0 0 3px rgba(0, 0, 0, .6);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--ink); color: var(--bone); font: 16px/1.5 var(--font-body); }
+.page { max-width: 1120px; margin: 0 auto; padding: 24px 20px 56px; display: flex; flex-direction: column; gap: 22px; }
+header h1 { font: 600 30px/1.1 var(--font-hud); letter-spacing: .05em; text-transform: uppercase; margin: 0; text-wrap: balance; }
+header p { margin: 6px 0 0; color: var(--mute); max-width: 74ch; }
+
+/* ---------- controls ---------- */
+.controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; position: static; top: 0; z-index: 20; padding: 10px 0; background: rgba(13, 15, 19, .95); border-bottom: 1px solid var(--line); }
+.group { display: flex; align-items: center; gap: 8px; }
+.group > span { color: var(--mute); font-size: 14px; }
+.seg { display: flex; border: 1px solid var(--line); }
+button { font: 500 14px/1 var(--font-body); color: var(--bone); background: transparent; border: 0; padding: 9px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+button:hover { background: rgba(235, 230, 220, .07); }
+button[aria-pressed="true"] { background: var(--bone); color: var(--ink); }
+button.solo { border: 1px solid var(--line); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* ---------- cards ---------- */
+.card { display: flex; flex-direction: column; gap: 10px; }
+.card[hidden] { display: none; }
+.card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.card-head h2 { font: 600 22px/1.1 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; margin: 0; }
+.card-head h2 small { font: 500 13px/1 var(--font-hud); letter-spacing: .1em; color: var(--mute); margin-left: 8px; }
+.card-head p { margin: 0; color: var(--mute); flex: 1 1 360px; }
+.fx { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.fx li { font: 500 12px/1.6 var(--font-hud); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); border: 1px solid var(--line); padding: 0 7px; }
+.fx li.orn-name { color: var(--gold); border-color: rgba(227, 189, 91, .4); }
+
+.scene { position: relative; height: 210px; border: 1px solid var(--line); overflow: hidden; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 20px;
+  background:
+    radial-gradient(40% 60% at 20% 58%, #0f1218 96%, transparent 100%),
+    radial-gradient(46% 70% at 84% 62%, #0e1116 96%, transparent 100%),
+    radial-gradient(60% 80% at 52% 34%, rgba(214, 150, 96, .2), transparent 70%),
+    linear-gradient(#141a25 0%, #262a36 28%, #3b3238 38%, #16181d 38.6%, #0a0b0e 100%); }
+.scene::after { content: ""; position: absolute; inset: 0; background: radial-gradient(80% 90% at 50% 40%, transparent 50%, rgba(5, 6, 9, .6)); pointer-events: none; }
+
+/* ---------- the HUD block ---------- */
+.hud { position: relative; z-index: 1; --w: 300px; --cw: 150px; --hp-h: 28px; --en-h: 15px; --pad: 9px; --r: 2px; --ir: 3px;
+  display: grid; grid-template-columns: var(--w) var(--cw) var(--w); font-family: var(--font-hud); font-variant-numeric: tabular-nums; }
+.side { display: grid; grid-template-rows: 16px var(--hp-h) var(--en-h) 28px; row-gap: 7px; min-width: 0; }
+.head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px; font-size: 15px; line-height: 16px; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.lvl { color: var(--mute); font-size: 13px; font-weight: 500; letter-spacing: .04em; }
+.rank { font-size: 11px; font-weight: 600; letter-spacing: .16em; }
+.rank:empty { display: none; }
+.rank.elite { color: var(--gold); }
+.rank.rare, .rank.rareelite { color: var(--silver); }
+.state { color: var(--mute); font-size: 12px; letter-spacing: .12em; }
+.state.kill { color: var(--gold); font-weight: 600; }
+.me .head { flex-direction: row-reverse; }
+.me .state { margin-right: auto; }
+.foe .state { margin-left: auto; }
+
+.bar { position: relative; height: 100%; overflow: hidden; border-radius: var(--r); background: var(--track, rgba(9, 11, 15, .82)); }
+.bar::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: var(--r); pointer-events: none; z-index: 7; }
+.bar > i { position: absolute; top: 0; bottom: 0; left: 0; display: block; }
+.bar.rev > i { left: auto; right: 0; }
+.ghost { z-index: 1; background: var(--ghost); }
+.fill { z-index: 2; overflow: hidden; background: var(--c); }
+.flash { z-index: 3; width: 0; opacity: 0; background: rgba(255, 255, 255, .9); mix-blend-mode: screen; }
+.spark { z-index: 4; width: var(--sw, 12px); display: none; mix-blend-mode: screen; visibility: hidden; }
+.lab { position: absolute; top: 0; bottom: 0; z-index: 6; display: flex; align-items: center; white-space: nowrap; text-shadow: var(--outline); pointer-events: none; }
+.hp .pct { font: 600 18px/1 var(--font-hud); letter-spacing: .02em; color: #fff; }
+.hp .pct sup { font-size: 11px; font-weight: 500; vertical-align: 0; margin-left: 1px; color: rgba(255, 255, 255, .8); }
+.hp .pts { font: 500 13px/1 var(--font-hud); letter-spacing: .04em; color: rgba(235, 230, 220, .74); }
+.me .pct { right: var(--pad); }
+.me .pts { left: var(--pad); }
+.foe .pct { left: var(--pad); }
+.foe .pts { right: var(--pad); }
+.hpwrap.orned .pct { left: calc(var(--pad) + 7px); }
+.en .pct { right: var(--pad); font: 600 12px/1 var(--font-hud); color: #fff4d6; letter-spacing: .04em; }
+.cast .cname { left: var(--pad); font: 500 11px/1 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; color: var(--bone); }
+.cast .ctime { right: var(--pad); font: 600 11px/1 var(--font-hud); color: var(--bone); }
+.cast .kick { right: 0; padding: 0 8px; background: var(--gold); color: #17130a; font: 600 11px/1 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; text-shadow: none; display: none; }
+.cast.kickable .kick { display: flex; }
+.cast.kickable .ctime { display: none; }
+.cast.broken .fill { width: 100% !important; background: rgba(235, 230, 220, .16) !important; }
+.cast.broken .cname { color: var(--gold); }
+.cast .spark { display: none !important; }
+
+/* identity colours, overridden per variant */
+.me .hp  { --c: #6fb089; --hi: #9fd2b0; --lo: #44795b; --ghost: rgba(226, 240, 228, .62); --glow: rgba(200, 255, 220, .85); }
+.foe .hp { --c: #d0473d; --hi: #ee7a6a; --lo: #8e2d27; --ghost: rgba(245, 214, 204, .62); --glow: rgba(255, 210, 190, .85); }
+.en      { --c: #d7b252; --hi: #f3dc8e; --lo: #a7832f; --ghost: transparent; --glow: rgba(255, 240, 190, .85); }
+.cast    { --c: rgba(126, 166, 214, .55); --hi: #a9c8ee; --lo: #48688f; }
+
+/* timer icons: one language for bleeds and cooldowns (clockwise swipe) */
+.icons { display: flex; gap: 4px; align-items: center; }
+.me .icons { flex-direction: row-reverse; }
+.ico { position: relative; flex: none; width: 28px; height: 28px; display: grid; place-items: center; background: var(--back); border-radius: var(--ir); overflow: hidden; color: var(--bone); }
+.ico::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: var(--ir); pointer-events: none; }
+.me .ico { width: 24px; height: 24px; }
+.ico svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.me .ico svg { width: 15px; height: 15px; }
+.ico > u { position: absolute; inset: 0; }
+.ico > u.el { background: conic-gradient(rgba(4, 5, 7, .82) calc(var(--p) * 1turn), transparent 0); }
+.ico > u.cd { background: conic-gradient(transparent calc((1 - var(--p)) * 1turn), rgba(4, 5, 7, .8) 0); }
+.ico > em { position: absolute; right: 2px; bottom: 0; font: 600 12px/1.2 var(--font-hud); font-style: normal; color: var(--bone); text-shadow: var(--outline); }
+.me .ico > em { font-size: 11px; }
+.ico.bleed { color: #f08277; background: rgba(60, 14, 12, .85); }
+.ico.bleed::after { border-color: rgba(201, 71, 61, .7); }
+.ico.buff { color: var(--gold); }
+.ico.buff::after { border-color: rgba(227, 189, 91, .55); }
+.ico.off { color: rgba(141, 145, 155, .6); }
+
+/* centre column */
+.core { position: relative; }
+.slot { position: absolute; left: 50%; top: 18px; width: 56px; height: 56px; margin-left: -28px; display: grid; place-items: center; background: var(--back); border-radius: var(--r); box-shadow: inset 0 0 0 1.5px var(--bone); color: var(--bone); }
+.slot[hidden], .sname[hidden] { display: none; }
+.slot svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.slot.kill { box-shadow: inset 0 0 0 2px var(--gold); color: var(--gold); }
+.slot.kick { box-shadow: inset 0 0 0 2px var(--steel); color: #a9c8ee; }
+.sname { position: absolute; left: 0; right: 0; top: 0; text-align: center; font: 600 13px/14px var(--font-hud); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.sname.kill { color: var(--gold); }
+.sname.kick { color: #a9c8ee; }
+.pips { position: absolute; left: 24px; right: 24px; top: 84px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.pips i { height: 9px; background: var(--back); box-shadow: inset 0 0 0 1px rgba(235, 230, 220, .3); border-radius: var(--r); }
+.pips i.on { background: var(--gold); box-shadow: none; }
+.num { position: absolute; width: 34px; font-weight: 600; font-size: 16px; line-height: 20px; text-shadow: 0 1px 2px #000; display: none; }
+.num.l { left: 0; text-align: right; }
+.num.r { right: 0; text-align: left; }
+.num.h { top: 26px; }
+.num.e { top: 52px; font-size: 14px; color: var(--gold); }
+
+/* ---------- ornaments ---------- */
+.hpwrap { position: relative; height: 100%; }
+.orn { position: absolute; left: -14px; top: -12px; width: 56px; height: 52px; z-index: 8; pointer-events: none; overflow: visible; display: none; }
+.hpwrap.orned .orn { display: block; }
+.hpwrap.elite     { --of: url(#gGold);   --oo: #2a1a06; --og: #7a1d16; }
+.hpwrap.rare      { --of: url(#gSilver); --oo: #161a21; --og: #1f3a5c; }
+.hpwrap.rareelite { --of: url(#gSilverHi); --oo: #12151b; --og: #2a4e7a; }
+.hpwrap .o-plus { display: none; }
+.hpwrap.elite .o-plus, .hpwrap.rareelite .o-plus { display: inline; }
+/* the library symbols are copied into each block so page CSS and gradients apply */
+.orn .m   { fill: var(--of); stroke: var(--oo); stroke-width: .9; paint-order: stroke; stroke-linejoin: round; }
+.orn .lo  { fill: none; stroke: var(--oo); stroke-width: 3.1; stroke-linecap: round; stroke-linejoin: round; }
+.orn .ln  { fill: none; stroke: var(--of); stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
+.orn .gem { fill: var(--og); stroke: var(--oo); stroke-width: .9; }
+.orn .hl  { fill: rgba(255, 255, 255, .8); }
+/* the current look: two thin slanted strips */
+.caps { display: none; }
+.v-flat .hpwrap.orned .caps { display: block; }
+.v-flat .hpwrap.orned .orn { display: none; }
+.caps i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: currentColor; transform: skewX(-16deg); }
+.caps i:first-child { left: -6px; } .caps i:last-child { right: -6px; }
+.v-flat .hpwrap.elite { color: var(--gold); }
+.v-flat .hpwrap.rare, .v-flat .hpwrap.rareelite { color: var(--silver); }
+
+/* ---------- variant 0 : current flat look (for comparison) ---------- */
+.v-flat .hud { --hp-h: 20px; --en-h: 14px; --r: 0px; --ir: 0px; }
+.v-flat .fill { background: var(--c); }
+.v-flat .ghost, .v-flat .flash, .v-flat .spark, .v-flat .hp .lab, .v-flat .en .lab { display: none; }
+.v-flat .num { display: block; }
+.v-flat .hpwrap.orned .pct { left: var(--pad); }
+
+/* ---------- variant 1 : Satin ---------- */
+.v-satin .bar { --track: linear-gradient(#07080b, #13161d); }
+.v-satin .fill { background: linear-gradient(180deg, var(--hi) 0%, var(--c) 46%, var(--lo) 100%); }
+.v-satin .fill::before { content: ""; position: absolute; left: 0; right: 0; top: 1px; height: 1px; background: rgba(255, 255, 255, .34); }
+.v-satin .fill::after { content: ""; position: absolute; top: 0; bottom: 0; left: -45%; width: 45%; background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, .16) 50%, transparent 100%); animation: sheen 6s ease-in-out infinite; }
+.v-satin .rev .fill::after { left: auto; right: -45%; animation-name: sheen-r; }
+.v-satin .ghost { opacity: .85; }
+.v-satin .spark { --sw: 14px; display: block; background: linear-gradient(90deg, transparent, var(--glow) 50%, transparent); opacity: .45; }
+.v-satin .cast .fill { background: linear-gradient(180deg, rgba(169, 200, 238, .7), rgba(72, 104, 143, .7)); }
+.v-satin .pips i.on { background: linear-gradient(#f3dc8e, #d7b252 50%, #a7832f); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); }
+.v-satin .ico { background: linear-gradient(#1a1d24, #0a0c10); }
+.v-satin .ico.bleed { background: linear-gradient(#4a1512, #220807); }
+.v-satin .ico::before { content: ""; position: absolute; left: 1px; right: 1px; top: 1px; height: 1px; background: rgba(255, 255, 255, .14); z-index: 1; }
+.v-satin .slot { background: linear-gradient(#1a1d24, #0a0c10); }
+@keyframes sheen { 0%, 55% { transform: translateX(0); } 85%, 100% { transform: translateX(330%); } }
+@keyframes sheen-r { 0%, 55% { transform: translateX(0); } 85%, 100% { transform: translateX(-330%); } }
+
+/* ---------- variant 2 : Lame ---------- */
+.v-lame .hud { --pad: 14px; --r: 0px; --ir: 0px; }
+.v-lame .bar { --slant: 8px; clip-path: polygon(var(--slant) 0, 100% 0, calc(100% - var(--slant)) 100%, 0 100%);
+  --track: repeating-linear-gradient(-60deg, rgba(255, 255, 255, .03) 0 2px, transparent 2px 7px), linear-gradient(#08090c, #101318); }
+.v-lame .en, .v-lame .cast { --slant: 5px; --pad: 11px; }
+.v-lame .bar::after { border: 0; border-top: 1px solid rgba(235, 230, 220, .16); }
+.v-lame .fill { background: linear-gradient(90deg, var(--lo) 0%, var(--c) 72%, var(--hi) 100%); }
+.v-lame .rev .fill { background: linear-gradient(270deg, var(--lo) 0%, var(--c) 72%, var(--hi) 100%); }
+.v-lame .fill::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: rgba(255, 255, 255, .42); }
+.v-lame .fill::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 35%; background: linear-gradient(transparent, rgba(0, 0, 0, .28)); }
+.v-lame .ghost { background: rgba(255, 255, 255, .55); }
+.v-lame .spark { --sw: 26px; display: block; background: linear-gradient(90deg, transparent, var(--glow) 50%, transparent); opacity: .55; }
+.v-lame .spark::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: #fff; opacity: .9; }
+.v-lame .cast .fill { background: linear-gradient(90deg, rgba(72, 104, 143, .6), rgba(169, 200, 238, .75)); }
+.v-lame .pips i { clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%); border-radius: 0; }
+.v-lame .pips i.on { background: linear-gradient(90deg, #a7832f, #f3dc8e); }
+.v-lame .slot { clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px); border-radius: 0; box-shadow: none; background: linear-gradient(135deg, #1b1e25, #08090c); }
+.v-lame .slot::before { content: ""; position: absolute; inset: 0; background: var(--bone); clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px, 1.5px 7.6px, 1.5px calc(100% - 1.5px), calc(100% - 7.6px) calc(100% - 1.5px), calc(100% - 1.5px) calc(100% - 7.6px), calc(100% - 1.5px) 1.5px, 7.6px 1.5px, 1.5px 7.6px, 0 7px); }
+.v-lame .slot.kill::before { background: var(--gold); }
+.v-lame .slot.kick::before { background: var(--steel); }
+.v-lame .ico { clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); }
+.v-lame .ico::after { border: 0; border-top: 1px solid rgba(235, 230, 220, .28); }
+.v-lame .ico.bleed::after { border-top-color: rgba(240, 130, 119, .8); }
+
+/* ---------- variant 3 : Braise ---------- */
+.v-braise .hud { --r: 4px; --ir: 5px; }
+.v-braise .me .hp  { --c: #67a878; --hi: #b7d9a0; --lo: #2f5e44; --ghost: rgba(240, 226, 196, .6); --glow: rgba(255, 226, 160, .9); }
+.v-braise .foe .hp { --c: #cf4a34; --hi: #f39a62; --lo: #7d2219; --ghost: rgba(250, 214, 180, .6); --glow: rgba(255, 190, 120, .95); }
+.v-braise .en      { --c: #dba94a; --hi: #f7d98a; --lo: #94621f; --glow: rgba(255, 220, 150, .9); }
+.v-braise .bar { --track: radial-gradient(120% 140% at 50% 0%, #17110f, #08080a 70%); }
+.v-braise .bar::before { content: ""; position: absolute; inset: 0; z-index: 5; border-radius: var(--r); box-shadow: inset 0 2px 5px rgba(0, 0, 0, .7), inset 0 -1px 0 rgba(255, 220, 180, .05); pointer-events: none; }
+.v-braise .bar::after { border-color: rgba(240, 180, 130, .2); }
+.v-braise .fill { background: linear-gradient(180deg, var(--hi) -20%, var(--c) 40%, var(--lo) 110%); box-shadow: inset 0 1px 0 rgba(255, 236, 200, .35), inset 0 0 9px rgba(255, 196, 120, .28); }
+.v-braise .fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 214, 150, .12), transparent); background-size: 50% 100%; background-repeat: no-repeat; animation: ember 4.5s linear infinite; }
+.v-braise .spark { --sw: 22px; display: block; background: radial-gradient(50% 60% at 50% 50%, var(--glow), transparent); opacity: .6; }
+.v-braise .bar.low::after { animation: low-border .55s ease-in-out infinite alternate; }
+.v-braise .bar.low .fill { animation: low-fill .55s ease-in-out infinite alternate; }
+.v-braise .cast .fill { background: linear-gradient(180deg, rgba(169, 200, 238, .75), rgba(72, 104, 143, .7)); box-shadow: inset 0 0 6px rgba(200, 225, 255, .25); }
+.v-braise .pips i { border-radius: 3px; }
+.v-braise .pips i.on { background: linear-gradient(#f7d98a, #dba94a 45%, #94621f); box-shadow: inset 0 0 4px rgba(255, 230, 170, .5); }
+.v-braise .slot { border-radius: 6px; background: radial-gradient(90% 90% at 50% 30%, #1d1714, #09090b); box-shadow: inset 0 0 0 1.5px var(--bone), inset 0 0 12px rgba(255, 190, 120, .15); }
+.v-braise .slot.kill { box-shadow: inset 0 0 0 2px var(--gold), inset 0 0 14px rgba(255, 200, 110, .35); }
+.v-braise .slot.kick { box-shadow: inset 0 0 0 2px var(--steel), inset 0 0 14px rgba(126, 166, 214, .3); }
+.v-braise .ico { background: radial-gradient(90% 90% at 50% 25%, #1f1915, #0a0a0c); box-shadow: inset 0 0 7px rgba(255, 180, 110, .12); }
+.v-braise .ico.bleed { background: radial-gradient(90% 90% at 50% 25%, #5a1a12, #240806); box-shadow: inset 0 0 7px rgba(255, 110, 70, .3); }
+.v-braise .ico::after { border-color: rgba(240, 180, 130, .22); }
+@keyframes ember { from { background-position: -100% 0; } to { background-position: 200% 0; } }
+@keyframes low-border { from { border-color: rgba(201, 71, 61, .35); } to { border-color: rgba(255, 120, 96, 1); } }
+@keyframes low-fill { from { box-shadow: inset 0 1px 0 rgba(255, 236, 200, .35), inset 0 0 6px rgba(255, 110, 80, .15); } to { box-shadow: inset 0 1px 0 rgba(255, 236, 200, .5), inset 0 0 14px rgba(255, 110, 80, .75); } }
+
+/* ---------- interrupt: urgency glow (alpha/colour only) ---------- */
+@keyframes urg { 0%, 100% { box-shadow: inset 0 0 0 2px #e3bd5b, 0 0 9px 1px rgba(227, 189, 91, .5), inset 0 0 9px rgba(227, 189, 91, .3); }
+  50% { box-shadow: inset 0 0 0 2px #dc5442, 0 0 14px 2px rgba(214, 70, 56, .75), inset 0 0 12px rgba(214, 70, 56, .42); } }
+@keyframes urg-col { 0%, 100% { color: #f6e2a0; } 50% { color: #ffb2a2; } }
+@keyframes urg-b { 0%, 100% { background: #e3bd5b; } 50% { background: #dc5442; } }
+.urg { animation: urg .5s ease-in-out infinite, urg-col .5s ease-in-out infinite !important; }
+.dimx { box-shadow: inset 0 0 0 1px rgba(235, 230, 220, .2) !important; color: rgba(141, 145, 155, .6) !important; animation: none !important; }
+.v-lame .slot.urg { animation: urg-col .5s ease-in-out infinite !important; box-shadow: inset 0 0 12px rgba(214, 70, 56, .35); }
+.v-lame .slot.urg::before { animation: urg-b .5s ease-in-out infinite; }
+.v-lame .slot.dimx::before { background: rgba(235, 230, 220, .22); }
+.sname.urgname { animation: urg-col .5s ease-in-out infinite; }
+.sname.dimname { color: var(--mute); }
+.triple svg, svg.triple { opacity: .9; }
+/* docked at the head of the cast bar */
+.side.foe { position: relative; }
+.dock, .bico { display: grid; place-items: center; background: linear-gradient(#1c2028, #0a0c10); border-radius: var(--ir); color: var(--bone); }
+.dock { position: absolute; left: 4px; top: 58px; width: 36px; height: 36px; z-index: 9; }
+.dock[hidden], .bubble[hidden] { display: none; }
+.dock svg, .bico svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.side.foe.docked .cast .cname { left: 44px; }
+.side.foe .debs { transition: padding-left .15s; }
+.side.foe.docked .debs { padding-left: 44px; }
+/* bubble above the centre slot */
+.bubble { position: absolute; left: 50%; top: -62px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; z-index: 9; }
+.bico { width: 40px; height: 40px; }
+.blab { font: 600 12px/1 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 2px #000; color: var(--gold); }
+.bubble.off .blab { color: var(--mute); }
+.bubble.on .blab { animation: urg-col .5s ease-in-out infinite; }
+.v-braise .dock, .v-braise .bico { border-radius: 6px; background: radial-gradient(90% 90% at 50% 30%, #1d1714, #09090b); }
+.v-lame .dock, .v-lame .bico { border-radius: 0; }
+
+/* ---------- utilities (Satin finish) ---------- */
+.util-sec { display: flex; flex-direction: column; gap: 14px; border-top: 1px solid var(--line); padding-top: 22px; }
+.util-sec > h2 { font: 600 26px/1.1 var(--font-hud); letter-spacing: .08em; text-transform: uppercase; margin: 0; }
+.util-sec > p { margin: 0; color: var(--mute); max-width: 76ch; }
+.util-sec h3 { font: 600 17px/1.2 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; margin: 8px 0 0; }
+.states { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.st { display: grid; grid-template-columns: 84px 1fr; gap: 12px; align-items: center; padding: 12px; border: 1px solid var(--line); background: linear-gradient(#11141a, #0b0d11); }
+.st .zoom { width: 84px; height: 84px; display: grid; place-items: center; background: radial-gradient(70% 70% at 50% 40%, #1a1e27, #0b0d11); }
+.st .zoom > * { transform: scale(2); }
+.st b { display: block; font: 600 15px/1.2 var(--font-hud); letter-spacing: .06em; text-transform: uppercase; }
+.st p { margin: 3px 0 0; color: var(--mute); font-size: 14px; line-height: 1.4; }
+
+.util { position: relative; flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 3px; color: var(--bone);
+  background: linear-gradient(#1c2028, #0a0c10); font-family: var(--font-hud); cursor: pointer; }
+.util::before { content: ""; position: absolute; left: 1px; right: 1px; top: 1px; height: 1px; background: rgba(255, 255, 255, .14); z-index: 2; border-radius: 2px; }
+.util::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: 3px; pointer-events: none; z-index: 3; }
+.util > svg.g { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; position: relative; z-index: 1; }
+.util .liq { fill: currentColor; stroke: none; opacity: .35; }
+.util > u { position: absolute; inset: 0; border-radius: 3px; z-index: 1; background: conic-gradient(rgba(4, 5, 7, .5) calc(var(--p) * 1turn), transparent 0); }
+.util > em { position: absolute; right: 2px; bottom: 0; z-index: 4; font: 600 10px/1.1 var(--font-hud); font-style: normal; text-shadow: var(--outline); }
+.util > .hand { position: absolute; left: 3px; top: 1px; z-index: 4; font: 600 9px/1.2 var(--font-hud); letter-spacing: .04em; color: rgba(235, 230, 220, .55); text-shadow: var(--outline); }
+/* poison applied */
+.pz.on > svg.g, .pz.soon > svg.g { width: 18px; height: 18px; transform: translate(-2px, -3px); }
+.pz.on { color: #8fd18a; }
+.pz.on::after { border-color: rgba(143, 209, 138, .45); }
+.pz.on.instant { color: #d6d97a; }
+.pz.on.instant::after { border-color: rgba(214, 217, 122, .45); }
+/* expiring soon: warm, gently breathing */
+.pz.soon::after { border-color: rgba(232, 170, 84, .9); }
+.pz.soon > em { color: #f1bf6e; }
+.pz.soon { animation: soon 1.8s ease-in-out infinite alternate; }
+@keyframes soon { from { box-shadow: inset 0 0 0 0 rgba(232, 170, 84, 0); } to { box-shadow: inset 0 0 8px rgba(232, 170, 84, .45); } }
+/* no poison: engraved blade, dashed poison-green outline that breathes, small drop */
+.pz .blade { width: 24px; height: 24px; position: relative; z-index: 1; }
+.pz .blade path { fill: rgba(235, 230, 220, .07); stroke: rgba(235, 230, 220, .3); stroke-width: 1; stroke-linejoin: round; }
+.pz .blade .edge { fill: none; stroke: rgba(255, 255, 255, .16); }
+.pz.empty::after { border: 1px dashed rgba(124, 200, 118, .7); animation: breathe 2.4s ease-in-out infinite; }
+.pz.empty > .drop { position: absolute; right: 1px; bottom: 1px; width: 11px; height: 11px; z-index: 4; fill: #7cc876; stroke: #0a0c10; stroke-width: 1.6; paint-order: stroke; }
+@keyframes breathe { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+.pz.empty:hover::after { opacity: 1; animation: none; border-style: solid; }
+/* poison not in bags: muted, nothing to click */
+.pz.nobag { cursor: default; background: linear-gradient(#14171d, #0a0c10); }
+.pz.nobag .blade path { fill: rgba(235, 230, 220, .04); stroke: rgba(235, 230, 220, .16); }
+.pz.nobag > .drop { position: absolute; right: 2px; bottom: 2px; width: 9px; height: 9px; z-index: 4; fill: none; stroke: rgba(141, 145, 155, .6); stroke-width: 2; }
+/* quick lockpick */
+.lk { color: var(--bone); }
+.lk > .n { position: absolute; right: -5px; top: -5px; z-index: 5; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; font: 600 10px/15px var(--font-hud); text-align: center; color: #17130a;
+  background: linear-gradient(#f6e2a0, #d7b252 55%, #a7832f); box-shadow: 0 0 0 1.5px #0d0f13; }
+.lk.open { color: var(--gold); }
+.lk.open::after { border-color: rgba(227, 189, 91, .6); }
+.lk.open { box-shadow: inset 0 6px 9px -6px rgba(255, 220, 140, .45); }
+.lk.combat { cursor: default; color: var(--mute); opacity: .42; }
+.lk.combat > .n { background: #5b5f68; color: #0d0f13; }
+.slot-empty { width: 32px; height: 32px; border: 1px dashed rgba(235, 230, 220, .14); border-radius: 3px; }
+.slot-empty.ghost-label { position: relative; }
+
+/* in place: a small column outside the player column */
+.utils { position: absolute; top: 28px; right: calc(100% + 12px); display: grid; grid-template-columns: 32px 32px; grid-template-rows: 32px 32px; gap: 6px; }
+.utils .u-mh { grid-column: 2; grid-row: 1; }
+.utils .u-oh { grid-column: 2; grid-row: 2; }
+.utils .u-lk { grid-column: 1; grid-row: 1; }
+.utils .cap { position: absolute; top: -18px; right: 0; font: 500 11px/1 var(--font-hud); letter-spacing: .12em; text-transform: uppercase; color: var(--mute); white-space: nowrap; }
+.side.me { position: relative; }
+.v-util .scene { height: 230px; }
+
+.notes { color: var(--mute); font-size: 14px; margin: 0; padding-left: 18px; max-width: 78ch; display: flex; flex-direction: column; gap: 4px; }
+.notes b { color: var(--bone); font-weight: 500; }
+@media (min-width: 1000px) { .controls { position: sticky; } }
+@media (max-width: 860px) {
+  .v-util .hud { margin-left: 96px; }
+  .hud { --w: 246px; --cw: 132px; }
+  .pips { left: 18px; right: 18px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+<!-- Ornament library. Each <symbol> is one exportable piece, drawn on a 56 x 52 grid
+     where the health bar occupies x >= 14 and 12 <= y <= 40 (28 px high).
+     ".m" = metal fill, ".lo"/".ln" = outline then metal stroke, ".gem" = set stone.
+     "-plus" symbols are the extra pieces shown for elite and rare elite. -->
+<svg id="ornDefs" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gGold" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="50">
+      <stop offset="0" stop-color="#fff0b5"/><stop offset=".3" stop-color="#e9c25c"/><stop offset=".55" stop-color="#a9772a"/><stop offset=".8" stop-color="#e6bf62"/><stop offset="1" stop-color="#7d5518"/>
+    </linearGradient>
+    <linearGradient id="gSilver" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="50">
+      <stop offset="0" stop-color="#ffffff"/><stop offset=".3" stop-color="#cdd5e0"/><stop offset=".55" stop-color="#7c8697"/><stop offset=".8" stop-color="#c6cfdb"/><stop offset="1" stop-color="#59626f"/>
+    </linearGradient>
+    <linearGradient id="gSilverHi" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="50">
+      <stop offset="0" stop-color="#ffffff"/><stop offset=".3" stop-color="#e4ebf5"/><stop offset=".55" stop-color="#8fa0b8"/><stop offset=".8" stop-color="#dfe7f2"/><stop offset="1" stop-color="#6a7688"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 1. GRIFFE : a clasp with three talons and a set stone; plus = crest spikes -->
+  <symbol id="o-griffe" viewBox="0 0 56 52">
+    <path class="m" d="M47 10.2C38 10.4 25 11 18.2 13.6L18.2 38.4C25 41 33 41.4 41 41.8C32 43.6 21 44.2 11.5 44.2L11.5 7.8C21 7.8 36 8.4 47 10.2Z"/>
+    <path class="m" d="M11.8 15C7.5 13.4 4.4 10.2 2.6 5.4C6.6 7.6 9.6 9.6 11.8 11.4Z"/>
+    <path class="m" d="M11.8 22.6C7 22.4 3.6 24 1 26C3.6 28 7 29.6 11.8 29.4Z"/>
+    <path class="m" d="M11.8 37C7.5 38.6 4.4 41.8 2.6 46.6C6.6 44.4 9.6 42.4 11.8 40.6Z"/>
+    <circle class="gem" cx="14.9" cy="26" r="3.4"/>
+    <circle class="hl" cx="13.9" cy="24.9" r=".9"/>
+  </symbol>
+  <symbol id="o-griffe-plus" viewBox="0 0 56 52">
+    <path class="m" d="M18.4 10.6C20 5 25.2 1.8 32.6 1.4C27.4 3.6 24.8 6.6 23.8 10.1Z"/>
+    <path class="m" d="M25.4 10C27.4 6.4 31.4 4.4 36.6 4.2C33 5.8 31 7.6 30 9.6Z"/>
+    <path class="m" d="M18.4 41.4C20 44.4 24.2 46 29.4 46C25.8 45 24.2 43.6 23.6 41.8Z"/>
+  </symbol>
+
+  <!-- 2. AILE : a folded wing of five feathers along a crescent spine; plus = two long plumes -->
+  <symbol id="o-aile" viewBox="0 0 56 52">
+    <path class="m" d="M15 10.6C24 9.4 36 9.4 48 11C36 11.7 25 12 17.5 13.6Z"/>
+    <path class="m" d="M15 41.4C24 42.6 33 42.6 42 41C33 40.3 25 40 17.5 38.4Z"/>
+    <path class="m" d="M12.6 8.6C16.2 8.8 18 11 18 14.2L18 37.8C18 41 16.2 43.2 12.6 43.4C14 37 14 15 12.6 8.6Z"/>
+    <path class="m" d="M14 15.4C9.4 12.6 5.6 8.6 3.4 3.4C8.4 5.6 12 9 15 12.2Z"/>
+    <path class="m" d="M13.6 20.6C8.6 19 4.6 17.2 .8 15.2C5.6 14.2 10.4 15.4 14.6 17.4Z"/>
+    <path class="m" d="M13.4 24.2C8.6 24.2 4.4 25 .6 26C4.4 27 8.6 27.8 13.4 27.8Z"/>
+    <path class="m" d="M13.6 31.4C8.6 33 4.6 34.8 .8 36.8C5.6 37.8 10.4 36.6 14.6 34.6Z"/>
+    <path class="m" d="M14 36.6C9.4 39.4 5.6 43.4 3.4 48.6C8.4 46.4 12 43 15 39.8Z"/>
+  </symbol>
+  <symbol id="o-aile-plus" viewBox="0 0 56 52">
+    <path class="m" d="M17.4 10.2C20 4.6 27.6 1.6 38.6 2.2C30.4 4 24.6 6.4 21 10Z"/>
+    <path class="m" d="M17.4 41.8C20 45 26 46.4 34.6 46.2C28 45.2 24 43.8 21 42Z"/>
+  </symbol>
+
+  <!-- 3. FILIGRANE : engraved bracket with two volutes and a lozenge; plus = outer scrolls and arm-end pearls -->
+  <symbol id="o-filigrane" viewBox="0 0 56 52">
+    <path class="m" d="M46 9.5L12.6 9.5L12.6 42.5L40 42.5L40 41.1L14.9 41.1L14.9 10.9L46 10.9Z"/>
+    <path class="lo" d="M12.8 10.9C8.6 10.9 6.1 8.8 6.1 5.9C6.1 3.6 8.4 2.6 9.9 3.9C11.1 5 10.6 6.8 9.1 6.8"/>
+    <path class="ln" d="M12.8 10.9C8.6 10.9 6.1 8.8 6.1 5.9C6.1 3.6 8.4 2.6 9.9 3.9C11.1 5 10.6 6.8 9.1 6.8"/>
+    <path class="lo" d="M12.8 41.1C8.6 41.1 6.1 43.2 6.1 46.1C6.1 48.4 8.4 49.4 9.9 48.1C11.1 47 10.6 45.2 9.1 45.2"/>
+    <path class="ln" d="M12.8 41.1C8.6 41.1 6.1 43.2 6.1 46.1C6.1 48.4 8.4 49.4 9.9 48.1C11.1 47 10.6 45.2 9.1 45.2"/>
+    <path class="lo" d="M9.6 15.5V21M9.6 31V36.5"/><path class="ln" d="M9.6 15.5V21M9.6 31V36.5"/>
+    <path class="lo" d="M21 9.5C24 5.8 29.4 5.4 32.2 8.1"/><path class="ln" d="M21 9.5C24 5.8 29.4 5.4 32.2 8.1"/>
+    <path class="lo" d="M21 42.5C24 46.2 29.4 46.6 32.2 43.9"/><path class="ln" d="M21 42.5C24 46.2 29.4 46.6 32.2 43.9"/>
+    <path class="m" d="M12.4 26L6.6 21.6L.8 26L6.6 30.4Z"/>
+    <circle class="gem" cx="6.6" cy="26" r="2.2"/>
+    <circle class="hl" cx="5.9" cy="25.2" r=".7"/>
+  </symbol>
+  <symbol id="o-filigrane-plus" viewBox="0 0 56 52">
+    <path class="lo" d="M6.4 20.4C3.4 17.2 3.3 13.4 5.6 10.8"/><path class="ln" d="M6.4 20.4C3.4 17.2 3.3 13.4 5.6 10.8"/>
+    <path class="lo" d="M6.4 31.6C3.4 34.8 3.3 38.6 5.6 41.2"/><path class="ln" d="M6.4 31.6C3.4 34.8 3.3 38.6 5.6 41.2"/>
+    <circle class="m" cx="47.6" cy="10.2" r="1.9"/>
+    <circle class="m" cx="41.6" cy="41.8" r="1.7"/>
+    <circle class="m" cx="33.4" cy="7.4" r="1.1"/>
+    <circle class="m" cx="33.4" cy="44.6" r="1.1"/>
+  </symbol>
+
+  <!-- 4. ROCAILLE : asymmetric crest plate with a gothic spire, a C-scroll and a curl
+       tucked under the bar, set with a pointed-oval stone; plus = scalloped wing over
+       the bar and a second, lower C-scroll. It may draw slightly outside the 56 x 52 box
+       (spire to y = -2, curl to y = 52). -->
+  <symbol id="o-rocaille" viewBox="0 0 56 52">
+    <path class="m" d="M47 10.2C39 10.4 26 10.8 17.6 13.2L17.6 38.8C23 40.4 29 41 36 41.4C28 42.8 20 43.4 13 43.2C12 37 11.8 31 12.6 26C11.8 21 12 15 13 8.8C24 8.6 37 8.8 47 10.2Z"/>
+    <path class="m" d="M10 9.2C10.6 5.6 11.2 2 11.9 -1.4C12.6 2 13.2 5.6 13.8 9.2Z"/>
+    <circle class="m" cx="11.9" cy="4.8" r="1.45"/>
+    <path class="m" d="M12.4 12.4C8.2 10.4 5.6 8.2 4.2 4.8C7.6 5.8 10.6 7.6 13 9.6Z"/>
+    <path class="lo" d="M12.4 15.4C6.4 13.6 2.4 16.2 2.6 20.4C2.8 23.4 6.2 24.2 7.3 21.9C7.9 20.5 6.8 19.3 5.6 19.9"/>
+    <path class="ln" d="M12.4 15.4C6.4 13.6 2.4 16.2 2.6 20.4C2.8 23.4 6.2 24.2 7.3 21.9C7.9 20.5 6.8 19.3 5.6 19.9"/>
+    <path class="lo" d="M13.2 43.2C10.4 45.4 10 48.6 12 49.8C13.6 50.8 15.2 49.6 14.6 48.2"/>
+    <path class="ln" d="M13.2 43.2C10.4 45.4 10 48.6 12 49.8C13.6 50.8 15.2 49.6 14.6 48.2"/>
+    <path class="gem" d="M15.1 20.8C17 23.4 17 28.6 15.1 31.2C13.2 28.6 13.2 23.4 15.1 20.8Z"/>
+    <path class="hl" d="M14.5 23.6C14.7 22.8 15 22.4 15.4 22.1C15.3 23.1 15.1 24.1 14.9 25.1Z"/>
+  </symbol>
+  <symbol id="o-rocaille-plus" viewBox="0 0 56 52">
+    <path class="m" d="M17.8 10.5C18.6 7.4 21.8 5.2 26.6 5C24.8 6.2 24.2 7.2 24.4 8.2C26.2 6.8 29.2 6.2 32.8 6.6C30.6 7.4 29.6 8.2 29.4 9.2C31.8 8.6 34.8 8.4 37.8 9C32.4 9.6 25.4 9.9 17.8 10.5Z"/>
+    <path class="lo" d="M12.4 34.6C6.8 36.4 3.2 34.6 3 31.2C2.9 28.6 5.6 27.6 6.8 29.4C7.6 30.6 6.8 31.8 5.6 31.4"/>
+    <path class="ln" d="M12.4 34.6C6.8 36.4 3.2 34.6 3 31.2C2.9 28.6 5.6 27.6 6.8 29.4C7.6 30.6 6.8 31.8 5.6 31.4"/>
+    <path class="m" d="M12.4 38.8C8.6 40.6 6.2 42.6 5 45.6C8.2 44.8 10.8 43.2 13 41.4Z"/>
+  </symbol>
+</svg>
+
+<div class="page">
+  <header>
+    <h1>HUD voleur : trois finitions</h1>
+    <p>Le même combat simulé, dessiné trois fois. Disposition et informations identiques à la maquette validée ; seule la finition change : barres, chiffres dans les barres, ornement de la cible, points de combo, icônes et barre d'incantation. La vie glisse vers sa nouvelle valeur au lieu de sauter.</p>
+  </header>
+
+  <div class="controls">
+    <div class="group"><button class="solo" id="btnPlay" aria-pressed="false">Pause</button><button class="solo" id="btnHit">Coup reçu</button><button class="solo" id="btnHeal">Soin</button></div>
+    <div class="group"><span>Vitesse</span><div class="seg" id="segSpeed"><button data-v="0.5">0,5×</button><button data-v="1">1×</button><button data-v="2">2×</button></div></div>
+    <div class="group"><span>Type de cible</span><div class="seg" id="segRank"><button data-v="normal">Normal</button><button data-v="elite">Élite</button><button data-v="rare">Rare</button><button data-v="rareelite">Rare élite</button></div></div>
+    <div class="group"><span>Ornement</span><div class="seg" id="segOrn"><button data-v="auto">Assorti</button><button data-v="griffe">Griffe</button><button data-v="aile">Aile</button><button data-v="filigrane">Filigrane</button><button data-v="rocaille">Rocaille</button></div></div>
+    <div class="group"><span>Interruption</span><div class="seg" id="segIntr"><button data-v="case">Dans la case</button><button data-v="barre">Sur la barre d'incantation</button><button data-v="dessus">Au-dessus de la case</button></div></div>
+    <div class="group"><button class="solo" id="btnFlat" aria-pressed="false">Aplat actuel</button></div>
+  </div>
+
+  <section class="card v-flat" id="cardFlat" data-orn="none" hidden>
+    <div class="card-head"><h2>Aplat actuel<small>en jeu aujourd'hui</small></h2><p>Barres de 20 px en couleur unie, chiffres à côté, la vie saute d'une valeur à l'autre, deux traits obliques pour l'élite.</p></div>
+    <div class="scene"></div>
+  </section>
+
+  <section class="card v-satin" data-orn="filigrane">
+    <div class="card-head"><h2>Satin<small>proposition 1</small></h2><p>Un dégradé vertical doux et un liseré clair : l'aplat actuel, en plus fini. Le plus sobre des trois.</p></div>
+    <ul class="fx"><li>Dégradé vertical</li><li>Liseré clair 1 px</li><li>Reflet lent toutes les 6 s</li><li>Lueur discrète au bord</li><li>Traîne pâle</li><li class="orn-name"></li></ul>
+    <div class="scene"></div>
+  </section>
+
+  <section class="card v-lame" data-orn="griffe">
+    <div class="card-head"><h2>Lame<small>proposition 2</small></h2><p>Bouts biseautés, dégradé qui s'éclaire vers le bord vivant, arête blanche nette, coins coupés partout : plus tranchant.</p></div>
+    <ul class="fx"><li>Bouts biseautés</li><li>Dégradé horizontal</li><li>Arête blanche 2 px</li><li>Lueur additive au bord</li><li>Fond strié</li><li>Traîne blanche</li><li class="orn-name"></li></ul>
+    <div class="scene"></div>
+  </section>
+
+  <section class="card v-braise" data-orn="aile">
+    <div class="card-head"><h2>Braise<small>proposition 3</small></h2><p>Teintes plus chaudes, lueur intérieure et creux ombré ; sous 30 % de vie, la barre bat.</p></div>
+    <ul class="fx"><li>Lueur intérieure</li><li>Ombre intérieure</li><li>Coins arrondis 4 px</li><li>Halo chaud au bord</li><li>Chatoiement lent</li><li>Battement sous 30 %</li><li class="orn-name"></li></ul>
+    <div class="scene"></div>
+  </section>
+
+  <ul class="notes">
+    <li><b>Animation de la vie</b> : à chaque coup, la part perdue reste un instant en ton pâle puis se résorbe ; à chaque soin, la part regagnée s'éclaire brièvement. « Coup reçu » et « Soin » agissent sur ta barre, même en pause.</li>
+    <li><b>Ornement</b> : or pour un élite, argent pour un rare, argent plus orné pour un rare élite, rien pour un monstre normal. Il enserre le coin de la barre côté centre ; le mot « Élite » ou « Rare » reste à côté du niveau, dans la couleur du métal, et le petit chevron disparaît.</li>
+    <li><b>Interruption</b> : premier sort disponible (Coup de pied, puis Suriner, puis Aiguillon perfide avec un point de combo), halo qui bat deux fois par seconde de l'or vers le rouge. Si rien n'est prêt, le trio s'affiche éteint, sans halo, et s'allume dès qu'un sort revient avant la fin de l'incantation. « Sur la barre d'incantation » garde l'attaque conseillée dans la case.</li>
+    <li><b>Case de conseil</b> : elle disparaît entièrement quand il n'y a rien à conseiller (par exemple entre deux cibles).</li>
+  </ul>
+
+  <section class="util-sec">
+    <h2>Utilitaires</h2>
+    <p>Deux petits widgets en finition Satin, posés à l'extérieur de ta colonne : les poisons de tes deux armes, et le crochetage rapide des coffres de ton sac. Agrandis deux fois ci-dessous, puis en place à taille réelle.</p>
+
+    <h3>Poisons des armes</h3>
+    <div class="states" id="statesPz"></div>
+    <h3>Crochetage rapide</h3>
+    <div class="states" id="statesLk"></div>
+
+    <h3>En place, taille réelle</h3>
+    <div class="group"><span>Situation</span><div class="seg" id="segUtil"><button data-v="avant">Avant combat</button><button data-v="combat">En combat</button><button data-v="pret">Tout est prêt</button></div></div>
+  </section>
+  <section class="card v-satin v-util" id="cardUtil" data-orn="filigrane">
+    <div class="card-head"><p>Clique un poison manquant pour l'appliquer, puis le coffre pour le crocheter et l'ouvrir.</p></div>
+    <div class="scene"></div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const G = {
+    hem:  '<path d="M12 3c3 4.5 5.5 7.5 5.5 11a5.5 5.5 0 0 1-11 0C6.5 10.5 9 7.5 12 3Z"/><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5"/>',
+    rup:  '<path d="M6.5 4.5 10 19.5M11.5 3.5l4 17M16.5 5l2.5 12"/>',
+    gar:  '<circle cx="12" cy="14" r="5.5"/><path d="M8.5 9.5 5.5 3.5M15.5 9.5l3-6"/>',
+    deb:  '<path d="M5 19 18.5 5.5l.5 3M19 19 5.5 5.5 5 8.5M8 13l-2.5 2.5M16 13l2.5 2.5"/>',
+    evi:  '<path d="M4.5 6.5c7 0 14 5 15 13M4.5 6.5l5.5.5M4.5 6.5l1.5 5"/><path d="M9 15.5c2 0 4 1.5 4.5 4"/>',
+    pied: '<path d="M9 4v9.5L5.5 17v2.5h13V17c0-2-2-3-5.5-3.5V4Z"/>',
+    aig:  '<path d="M12 3v12.5M8.5 6.5h7M12 15.5 9.5 18.5l2.5 2.5 2.5-2.5Z"/>',
+    shk:  '<path d="M4.5 19.5 8 16l9.5-11.5 2 2L8 16M6 14.5l3.5 3.5"/>',
+    eva:  '<path d="M4.5 15.5c2-7 13-7 15 0M8 18.5c1.5-3.5 6.5-3.5 8 0M12 5v3"/>',
+    spr:  '<path d="M5 6l6 6-6 6M12.5 6l6 6-6 6"/>',
+    dis:  '<circle cx="12" cy="12" r="7.5" stroke-dasharray="3.2 3.2"/>',
+    sur:  '<path d="M3.5 12c4-5.5 13-5.5 17 0-4 5.5-13 5.5-17 0Z"/><path d="M5 19 19 5"/>',
+  };
+  // "nothing available": Coup de pied, Suriner and Aiguillon perfide side by side, small
+  G.triple = '<g transform="translate(6 0) scale(.5)">' + G.pied + '</g><g transform="translate(0 12) scale(.5)">' + G.sur + '</g><g transform="translate(12 12) scale(.5)">' + G.aig + '</g>';
+  const NAMES = { hem: 'Hémorragie', evi: 'Éviscération', shk: 'Shank', pied: 'Coup de pied', rup: 'Rupture', sur: 'Suriner', aig: 'Aiguillon perfide', triple: 'Indisponible' };
+  const ORN = { griffe: 'Griffe', aile: 'Aile', filigrane: 'Filigrane', rocaille: 'Rocaille' };
+  const RANK = { normal: '', elite: 'Élite', rare: 'Rare', rareelite: 'Rare élite' };
+  const svg = (id) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + G[id] + '</svg>';
+  const nf = (n) => Math.round(n).toLocaleString('fr-FR');
+  const fmt = (s) => s >= 60 ? Math.ceil(s / 60) + ' m' : s >= 9.95 ? String(Math.round(s)) : s.toFixed(1).replace('.', ',');
+
+  // ---------- markup, same for every block ----------
+  const bar = (cls, rev, labs) => '<div class="bar ' + cls + (rev ? ' rev' : '') + '"><i class="ghost"></i><i class="fill"></i><i class="flash"></i><i class="spark"></i>' + labs + '</div>';
+  const HUD =
+    '<div class="hud">' +
+      '<div class="side me"><div class="head"><span class="who">Voleuse</span><span class="state">En combat</span></div>' +
+        bar('hp', true, '<span class="lab pct"></span><span class="lab pts"></span>') +
+        bar('en', true, '<span class="lab pct"></span>') +
+        '<div class="icons mine"></div></div>' +
+      '<div class="core"><div class="bubble" hidden><span class="blab"></span><div class="bico"></div></div><div class="sname"></div><div class="slot"></div><div class="pips"><i></i><i></i><i></i><i></i><i></i></div>' +
+        '<span class="num l h"></span><span class="num l e"></span><span class="num r h"></span></div>' +
+      '<div class="side foe"><div class="head"><span class="who">Brigand défias</span><span class="lvl">24</span><span class="rank"></span><span class="state"></span></div>' +
+        '<div class="hpwrap">' + bar('hp', false, '<span class="lab pct"></span><span class="lab pts"></span>') +
+          '<svg class="orn" viewBox="0 0 56 52" aria-hidden="true"><g class="o-main"></g><g class="o-plus"></g></svg><div class="caps"><i></i><i></i></div></div>' +
+        bar('cast', false, '<span class="lab cname"></span><span class="lab ctime"></span><span class="lab kick">↑ Coup de pied</span>') +
+        '<div class="icons debs"></div><div class="dock" hidden></div></div>' +
+    '</div>';
+
+  const grab = (b) => ({ root: b, ghost: $('.ghost', b), fill: $('.fill', b), flash: $('.flash', b), spark: $('.spark', b), pct: $('.pct', b), pts: $('.pts', b), rev: b.classList.contains('rev') });
+  const blocks = [...document.querySelectorAll('.card')].map((card) => {
+    const sc = $('.scene', card); sc.innerHTML = HUD;
+    const bars = sc.querySelectorAll('.bar');
+    return { card, flat: card.classList.contains('v-flat'), pair: card.dataset.orn, me: grab(bars[0]), en: grab(bars[1]), tg: grab(bars[2]), cast: bars[3],
+      cname: $('.cname', bars[3]), ctime: $('.ctime', bars[3]), slot: $('.slot', sc), sname: $('.sname', sc), pips: [...sc.querySelectorAll('.pips i')],
+      nMe: $('.num.l.h', sc), nEn: $('.num.l.e', sc), nTg: $('.num.r.h', sc), tgState: $('.foe .state', sc), rank: $('.rank', sc),
+      wrap: $('.hpwrap', sc), useMain: $('.o-main', sc), usePlus: $('.o-plus', sc), ornTag: $('.orn-name', card),
+      foe: $('.side.foe', sc), dock: $('.dock', sc), bubble: $('.bubble', sc), bico: $('.bico', sc), blab: $('.blab', sc), dockKey: '', bubKey: '', mine: $('.icons.mine', sc), debs: $('.icons.debs', sc), iMine: {}, iDebs: {}, slotKey: '' };
+  });
+
+  // ---------- animated value: eased display, pale ghost on loss, flash on gain ----------
+  class Anim {
+    constructor(v, ghost = true) { this.v = this.d = this.g = v; this.hold = 0; this.fl = null; this.ghostOn = ghost; }
+    set(v, quiet) {
+      v = Math.max(0, Math.min(1, v));
+      if (v < this.v - 1e-6) this.hold = Math.max(this.hold, .45);
+      else if (v > this.v + .003 && !quiet) this.fl = { a: Math.min(this.v, this.d), b: v, age: 0 };
+      this.v = v;
+    }
+    snap(v) { this.v = this.d = this.g = v; this.fl = null; this.hold = 0; }
+    step(dt) {
+      const tau = this.v < this.d ? .09 : .2;
+      this.d += (this.v - this.d) * (1 - Math.exp(-dt / tau));
+      if (Math.abs(this.v - this.d) < 1e-4) this.d = this.v;
+      if (!this.ghostOn || this.g < this.d) this.g = this.d;
+      else if (this.hold > 0) this.hold -= dt;
+      else this.g = Math.max(this.d, this.g - Math.max((this.g - this.d) * (1 - Math.exp(-dt / .18)), .08 * dt));
+      if (this.fl && (this.fl.age += dt) > .9) this.fl = null;
+    }
+  }
+
+  // ---------- simulation ----------
+  let seed = 11;
+  const rand = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const CD = { pied: 10, sur: 10, aig: 20, shk: 12, eva: 300, spr: 300, dis: 300 };
+  const S = { t: 0, me: 3000, meMax: 3000, tg: 3800, tgMax: 3800, energy: 100, cp: 0, cast: null, broken: null, dead: null, fin: 0,
+    nAtk: .6, nWhite: .9, nBleed: 2, nFoe: 1.4, nCast: 5, nHeal: 0, deb: {}, cds: { spr: -166, eva: -400, dis: -400 }, sug: null };
+  const A = { me: new Anim(1), tg: new Anim(1), en: new Anim(1, false) };
+  const meSet = (hp, quiet) => { S.me = Math.max(1, Math.min(S.meMax, hp)); A.me.set(S.me / S.meMax, quiet); };
+  const tgSet = (hp) => { S.tg = Math.max(0, hp); A.tg.set(S.tg / S.tgMax); };
+  const ready = (id) => S.t >= (S.cds[id] ?? -1e9) + CD[id];
+  const evis = (cp) => 90 + 115 * cp;
+  S.deb.gar = { end: 18, dur: 18 };
+
+  function step(dt) {
+    S.t += dt; const t = S.t;
+    S.energy = Math.min(100, S.energy + 10 * dt);
+    for (const k of Object.keys(S.deb)) if (t >= S.deb[k].end) delete S.deb[k];
+    if (S.broken != null && t - S.broken > .9) S.broken = null;
+    S.sug = null;
+    if (S.dead != null) { S.intr = null;                       // target down: a new one walks in
+      if (t - S.dead > 2.2) { S.dead = null; S.tg = S.tgMax; A.tg.snap(0); A.tg.set(1, true); S.nAtk = t + .5; S.nCast = t + 4; S.nFoe = t + 1.5; S.deb = { gar: { end: t + 18, dur: 18 } }; }
+      A.en.set(S.energy / 100); return;
+    }
+    const kill = S.cp >= 1 && evis(S.cp) >= S.tg;
+    // interrupt: first one available (Coup de pied, then Suriner, then Aiguillon perfide with a combo point)
+    S.intr = null;
+    if (S.cast) {
+      const av = ['pied', 'sur', 'aig'].find((id) => ready(id) && (id !== 'aig' || S.cp >= 1));
+      S.intr = av ? { id: av, on: true } : { id: 'triple', on: false };
+      const cost = { pied: 25, sur: 45, aig: 25 }[av];
+      if (av && t >= S.nAtk && t - S.cast.start > 1.1 && S.energy >= cost) {   // a human reaction, so the glow can be seen
+        S.energy -= cost; S.nAtk = t + 1; S.cds[av] = t; if (av === 'aig') S.cp = 0;
+        S.cast = null; S.intr = null; S.broken = t; S.nCast = t + 1.6 + rand() * 1.2;
+      }
+    }
+    // what the centre suggests, in priority order
+    if (kill || S.cp >= 5) S.sug = (S.cp >= 5 && !kill && !S.deb.rup) ? 'rup' : 'evi';
+    else if (ready('shk')) S.sug = 'shk';
+    else S.sug = 'hem';
+    if (t >= S.nAtk && !(S.intr && S.intr.on)) {   // pool energy for the interrupt while a cast is up
+      const id = S.sug, cost = { evi: 35, rup: 25, shk: 20, hem: 35 }[id];
+      if (S.energy >= cost) {
+        S.energy -= cost; S.nAtk = t + 1;
+        if (id === 'evi') { tgSet(S.tg - evis(S.cp) - rand() * 60); S.cp = 0; }
+        else if (id === 'rup') { S.deb.rup = { end: t + 16, dur: 16 }; S.cp = 0; }
+        else if (id === 'shk') { S.cds.shk = t; tgSet(S.tg - 110); S.cp = Math.min(5, S.cp + 1); }
+        else { tgSet(S.tg - (rand() < .25 ? 260 : 130)); S.cp = Math.min(5, S.cp + 1); S.deb.hem = { end: t + 15, dur: 15 }; }
+      } else S.nAtk = t + .1;
+    }
+    if (t >= S.nWhite) { tgSet(S.tg - (50 + rand() * 35)); S.nWhite = t + 1.7; }
+    if (t >= S.nBleed) { tgSet(S.tg - (S.deb.rup ? 92 : 40)); S.nBleed = t + 2; }
+    if (S.cast) {
+      if (t >= S.cast.end) { meSet(S.me - 330); S.cast = null; S.intr = null; S.nCast = t + 2.4 + rand() * 1.6; }
+    } else if (t >= S.nCast) S.cast = { start: t, end: t + 2.6 };
+    if (t >= S.nFoe) { meSet(S.me - (90 + rand() * 70)); S.nFoe = t + 2.4 + rand(); }
+    if (S.me / S.meMax < .42 && t >= S.nHeal) { meSet(S.me + S.meMax * .38); S.nHeal = t + 14; }
+    if (S.tg <= 0) { S.dead = t; S.cast = null; S.intr = null; S.cp = 0; S.deb = {}; S.sug = null; }
+    A.en.set(S.energy / 100);
+  }
+
+  // ---------- drawing ----------
+  function drawBar(B, a, max, opt) {
+    const side = B.rev ? 'right' : 'left';
+    const d = opt.flat ? a.v : a.d, pct = (x) => (x * 100).toFixed(3) + '%';
+    B.fill.style.width = pct(d);
+    if (opt.flat) return;
+    B.ghost.style.width = pct(a.g);
+    if (a.fl && d > a.fl.a) {
+      const k = a.fl.age / .9, top = Math.min(a.fl.b, d);
+      B.flash.style[side] = pct(a.fl.a); B.flash.style.width = pct(top - a.fl.a);
+      B.flash.style.opacity = (.75 * Math.pow(1 - k, 1.6)).toFixed(3);
+    } else B.flash.style.opacity = '0';
+    B.spark.style.visibility = d > .01 && d < .995 ? 'visible' : 'hidden';
+    B.spark.style[side] = 'calc(' + pct(d) + ' - var(--sw) / 2)';
+    if (opt.hp) {
+      B.pct.innerHTML = Math.ceil(d * 100 - 1e-6) + '<sup>%</sup>';
+      B.pts.textContent = nf(d * max);
+      B.root.classList.toggle('low', d < .3 && d > 0);
+    } else B.pct.textContent = Math.floor(d * 100);
+  }
+
+  function syncIcons(box, store, items) {
+    const seen = {};
+    for (const it of items) {
+      seen[it.key] = true;
+      let c = store[it.key];
+      if (!c) { const r = document.createElement('div'); r.innerHTML = svg(it.glyph) + '<u></u><em></em>'; c = store[it.key] = { root: r, sw: r.children[1], n: r.children[2] }; }
+      if (c.root.parentNode !== box) box.appendChild(c.root);
+      c.root.className = 'ico ' + it.cls; c.sw.className = it.sweep; c.sw.style.setProperty('--p', it.p.toFixed(4)); c.n.textContent = it.n;
+    }
+    for (const k of Object.keys(store)) if (!seen[k]) { store[k].root.remove(); delete store[k]; }
+  }
+
+  const cfg = { playing: true, speed: 1, flat: false, rank: 'elite', orn: 'rocaille', intr: 'dessus' };
+
+  function render() {
+    const t = S.t, live = S.dead == null;
+    const kill = live && S.cp >= 1 && evis(S.cp) >= S.tg;
+    const mine = ['pied', 'sur', 'aig', 'shk', 'spr', 'dis'].map((id) => {
+      const left = Math.max(0, (S.cds[id] ?? -1e9) + CD[id] - t);
+      return { key: id, glyph: id, cls: left > 0 ? 'off' : '', sweep: 'cd', p: left / CD[id], n: left > 0 ? fmt(left) : '' };
+    });
+    const debs = ['hem', 'rup', 'gar'].filter((k) => S.deb[k]).map((k) => {
+      const d = S.deb[k], left = Math.max(0, d.end - t);
+      return { key: k, glyph: k, cls: 'bleed', sweep: 'el', p: 1 - left / d.dur, n: fmt(left) };
+    });
+    for (const k of blocks) {
+      if (k.card.hidden) continue;
+      drawBar(k.me, A.me, S.meMax, { hp: true, flat: k.flat });
+      drawBar(k.en, A.en, 100, { flat: k.flat });
+      drawBar(k.tg, A.tg, S.tgMax, { hp: true, flat: k.flat });
+      if (k.flat) {
+        k.nMe.textContent = Math.round(A.me.v * 100); k.nEn.textContent = Math.floor(S.energy);
+        k.nTg.textContent = live ? Math.ceil(A.tg.v * 100) : '';
+      }
+      // target rank and ornament
+      const orn = k.flat ? 'none' : cfg.orn === 'auto' ? k.pair : cfg.orn;
+      const ranked = cfg.rank !== 'normal';
+      k.wrap.className = 'hpwrap' + (ranked ? ' orned ' + cfg.rank : '');
+      if (orn !== 'none' && k.useMain.dataset.o !== orn) { k.useMain.dataset.o = orn; k.useMain.innerHTML = $('#o-' + orn).innerHTML; k.usePlus.innerHTML = $('#o-' + orn + '-plus').innerHTML; }
+      k.rank.textContent = RANK[cfg.rank]; k.rank.className = 'rank ' + cfg.rank;
+      if (k.ornTag) k.ornTag.textContent = 'Ornement : ' + ORN[orn];
+      // cast bar
+      const c = S.cast, broken = !c && S.broken != null;
+      k.cast.classList.toggle('broken', broken);
+      const I = S.intr, im = cfg.intr;
+      k.cast.classList.toggle('kickable', !!(c && I && I.on));
+      if (I && I.on) k.cast.querySelector('.kick').textContent = (im === 'barre' ? '' : '↑ ') + NAMES[I.id];
+      k.cast.querySelector('.fill').style.width = c ? ((t - c.start) / (c.end - c.start) * 100).toFixed(2) + '%' : '0';
+      k.cname.textContent = c ? 'Éclair de givre' : broken ? 'Interrompu' : '';
+      k.ctime.textContent = c ? fmt(Math.max(0, c.end - t)) : '';
+      k.tgState.textContent = !live ? 'Mort' : kill ? 'Coup de grâce' : '';
+      k.tgState.classList.toggle('kill', kill);
+      // centre
+      k.pips.forEach((p, i) => p.classList.toggle('on', i < S.cp));
+      const inSlot = im === 'case' && I;
+      const want = inSlot ? I.id : (S.sug || '');
+      if (k.slotKey !== want) { k.slotKey = want; k.slot.innerHTML = want ? svg(want) : ''; k.sname.textContent = want ? NAMES[want] : ''; }
+      k.slot.hidden = k.sname.hidden = !want;
+      const mode = inSlot ? (I.on ? 'urg' : 'dimx') : kill && want === 'evi' ? 'kill' : '';
+      k.slot.className = 'slot ' + mode; k.sname.className = 'sname ' + (inSlot ? (I.on ? 'urgname' : 'dimname') : mode);
+      // docked at the head of the cast bar
+      const dockOn = im === 'barre' && !!I;
+      k.dock.hidden = !dockOn; k.foe.classList.toggle('docked', dockOn);
+      if (dockOn) { if (k.dockKey !== I.id) { k.dockKey = I.id; k.dock.innerHTML = svg(I.id); } k.dock.className = 'dock ' + (I.on ? 'urg' : 'dimx'); k.dock.title = NAMES[I.id]; }
+      // bubble above the slot
+      const bubOn = im === 'dessus' && !!I;
+      k.bubble.hidden = !bubOn;
+      if (bubOn) { if (k.bubKey !== I.id) { k.bubKey = I.id; k.bico.innerHTML = svg(I.id); k.blab.textContent = NAMES[I.id]; }
+        k.bico.className = 'bico ' + (I.on ? 'urg' : 'dimx'); k.bubble.className = 'bubble ' + (I.on ? 'on' : 'off'); }
+      syncIcons(k.mine, k.iMine, mine);
+      syncIcons(k.debs, k.iDebs, debs);
+    }
+  }
+
+  // ---------- controls ----------
+  function seg(sel, key, parse) {
+    const box = $(sel);
+    box.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { cfg[key] = parse(b.dataset.v); apply(); } });
+    return () => [...box.children].forEach((b) => b.setAttribute('aria-pressed', String(parse(b.dataset.v) === cfg[key])));
+  }
+  const syncs = [seg('#segSpeed', 'speed', Number), seg('#segRank', 'rank', String), seg('#segOrn', 'orn', String), seg('#segIntr', 'intr', String)];
+  function apply() {
+    syncs.forEach((f) => f());
+    $('#btnPlay').textContent = cfg.playing ? 'Pause' : 'Reprendre';
+    $('#btnFlat').setAttribute('aria-pressed', String(cfg.flat));
+    $('#cardFlat').hidden = !cfg.flat;
+    render();
+  }
+  $('#btnPlay').addEventListener('click', () => { cfg.playing = !cfg.playing; apply(); });
+  $('#btnFlat').addEventListener('click', () => { cfg.flat = !cfg.flat; apply(); });
+  $('#btnHit').addEventListener('click', () => { meSet(S.me - S.meMax * (.18 + rand() * .08)); });
+  $('#btnHeal').addEventListener('click', () => { meSet(S.me + S.meMax * .3); });
+
+  // ---------- loop ----------
+  // URL hash for quick checks, e.g. #aplat, #rare, #rareelite, #normal
+  const h = location.hash.slice(1).split(',');
+  if (h.includes('aplat')) cfg.flat = true;
+  for (const r of Object.keys(RANK)) if (h.includes(r)) cfg.rank = r;
+  for (const o of Object.keys(ORN)) if (h.includes(o)) cfg.orn = o;
+  for (const m of ['case', 'barre', 'dessus']) if (h.includes('intr-' + m)) cfg.intr = m;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) cfg.playing = false;
+
+  // ---------- utilities ----------
+  const UG = {
+    vial: '<path d="M9.5 3.5h5M10.5 3.5v4.2L6.8 14.6a4.6 4.6 0 0 0 4 6.9h2.4a4.6 4.6 0 0 0 4-6.9l-3.7-6.9V3.5"/><path class="liq" d="M7.2 15.6h9.6l.2.5a3.7 3.7 0 0 1-3.4 4.9h-3.2a3.7 3.7 0 0 1-3.4-4.9Z"/>',
+    boxLocked: '<path d="M4.5 10.5h15v9.5h-15Z"/><path d="M4.5 10.5c0-3 1.8-4.6 4-4.6h7c2.2 0 4 1.6 4 4.6"/><path d="M10.2 12.6h3.6v3.6h-3.6Z"/><path d="M12 14.2v.8"/>',
+    boxOpen: '<path d="M4.5 12h15v8h-15Z"/><path d="M4.5 12 7 4.8l12.6 2.4L18 12"/><path d="M11 12v2.8h2V12"/><path d="M12 1.6v1.4M15.6 2.4l-.7 1.2M8.4 2.4l.7 1.2"/>',
+  };
+  const BLADE_MH = '<svg class="blade" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4L18.9 9 10.6 17.3 6.7 13.4 15 5.1Z"/><path d="M4.6 12.6l6.8 6.8-1 1-6.8-6.8Z"/><path d="M7.3 17.1 4.6 19.8l-.9-.4.4-.9 2.7-2.7Z"/><path class="edge" d="M19.4 4.6 8.7 15.3"/></svg>';
+  const BLADE_OH = '<svg class="blade" viewBox="0 0 24 24" aria-hidden="true"><g transform="translate(24 0) scale(-1 1)"><path d="M19.4 4.6C19.6 7 18.4 8.6 17.4 9.6L10.6 16.4 7.6 13.4 14.4 6.6C15.4 5.6 17 4.4 19.4 4.6Z"/><path d="M5.4 11.8l6.8 6.8-1 1-6.8-6.8ZM5.4 11.8 4.6 10.2M12.2 18.6l1.6.8"/><path d="M7.6 16.4 4.8 19.2l-.9-.4.4-.9 2.8-2.8Z"/><path class="edge" d="M18.6 5.6 9 15.2"/></g></svg>';
+  const DROP = (cls) => '<svg class="drop ' + (cls || '') + '" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.2C7.6 3.4 9 5 9 6.9a3 3 0 0 1-6 0C3 5 4.4 3.4 6 1.2Z"/></svg>';
+  const gsvg = (id) => '<svg class="g" viewBox="0 0 24 24" aria-hidden="true">' + UG[id] + '</svg>';
+  function poison(hand, st, extra = {}) {
+    const tag = '<span class="hand">' + (hand === 'mh' ? 'I' : 'II') + '</span>';
+    const tip = hand === 'mh' ? 'Main droite' : 'Main gauche';
+    if (st === 'on' || st === 'soon') {
+      const name = extra.instant ? 'Poison instantané' : 'Poison mortel';
+      return '<div class="util pz ' + st + (extra.instant ? ' instant' : '') + '" title="' + tip + ' : ' + name + ', ' + extra.left + '">' + gsvg('vial') + '<u style="--p:' + extra.p + '"></u>' + tag + '<em>' + extra.left + '</em></div>';
+    }
+    if (st === 'empty') return '<div class="util pz empty" role="button" title="' + tip + ' : aucun poison. Clic : appliquer ' + (extra.last || 'le dernier poison') + '">' + (hand === 'mh' ? BLADE_MH : BLADE_OH) + tag + DROP() + '</div>';
+    return '<div class="util pz nobag" title="' + tip + ' : plus de poison dans les sacs">' + (hand === 'mh' ? BLADE_MH : BLADE_OH) + tag + DROP() + '</div>';
+  }
+  function lock(st, n) {
+    if (st === 'absent') return '<div class="slot-empty" title="Aucun coffre verrouillé : le bouton n\'apparaît pas"></div>';
+    const g = st === 'open' ? gsvg('boxOpen') : gsvg('boxLocked');
+    const tip = st === 'open' ? 'Coffre déverrouillé. Clic : l\'ouvrir' : st === 'combat' ? 'Indisponible en combat' : 'Coffres verrouillés. Clic : crocheter';
+    return '<div class="util lk ' + st + '" role="button" title="' + tip + '">' + g + '<span class="n">' + n + '</span></div>';
+  }
+  const cell = (html, name, line) => '<div class="st"><div class="zoom">' + html + '</div><div><b>' + name + '</b><p>' + line + '</p></div></div>';
+  $('#statesPz').innerHTML =
+    cell(poison('mh', 'on', { left: '42 m', p: .3 }), 'Poison appliqué', 'Icône du poison, temps restant en petit, balayage horaire comme les saignements.') +
+    cell(poison('oh', 'soon', { left: '3 m', p: .94, instant: true }), 'Bientôt fini', 'Moins de 5 minutes : bord ambré qui respire doucement. Clic : réappliquer.') +
+    cell(poison('mh', 'empty', { last: 'Poison mortel' }), 'Sans poison, main droite', 'Dague gravée, contour vert en pointillé qui respire, petite goutte : « à appliquer ». Clic : le dernier poison utilisé.') +
+    cell(poison('oh', 'empty', { last: 'Poison instantané' }), 'Sans poison, main gauche', 'Même langage, lame courbe en miroir et la marque II pour la distinguer.') +
+    cell(poison('mh', 'nobag'), 'Poison absent des sacs', 'Lame éteinte, goutte creuse grise, aucun appel à cliquer : il faut en racheter.');
+  $('#statesLk').innerHTML =
+    cell(lock('locked', 3), 'Coffres verrouillés', 'Le coffre et son nombre. Clic : crocheter le premier coffre.') +
+    cell(lock('open', 3), 'Coffre déverrouillé', 'Le couvercle se soulève, liseré doré. Clic : l\'ouvrir ; on passe au suivant.') +
+    cell(lock('combat', 3), 'En combat', 'Atténué et gris : le crochetage est impossible en combat.') +
+    cell(lock('absent', 0), 'Rien à faire', 'Aucun coffre verrouillé : le bouton disparaît. L\'emplacement pointillé n\'est montré qu\'ici.');
+
+  const U = { mode: 'avant', oh: 'empty', lk: 'locked', n: 3 };
+  const SCEN = {
+    avant:  { mh: ['on', { left: '42 m', p: .3 }], oh: 'empty', lk: 'locked', n: 3 },
+    combat: { mh: ['soon', { left: '3 m', p: .94 }], oh: ['on', { left: '28 m', p: .55, instant: true }], lk: 'combat', n: 3 },
+    pret:   { mh: ['on', { left: '51 m', p: .15 }], oh: ['on', { left: '51 m', p: .15, instant: true }], lk: 'absent', n: 0 },
+  };
+  const utilSide = $('#cardUtil .side.me'), utilBox = document.createElement('div');
+  utilBox.className = 'utils'; utilSide.appendChild(utilBox);
+  function drawUtils() {
+    const sc = SCEN[U.mode];
+    const oh = U.oh === 'empty' ? poison('oh', 'empty', { last: 'Poison instantané' }) : poison('oh', ...(Array.isArray(U.oh) ? U.oh : ['on', { left: '60 m', p: 0, instant: true }]));
+    utilBox.innerHTML = '<span class="cap">Poisons · coffres</span>' +
+      '<div class="u-lk">' + lock(U.lk, U.n) + '</div><div class="u-mh">' + poison('mh', ...sc.mh) + '</div><div class="u-oh">' + oh + '</div>';
+    [...document.querySelectorAll('#segUtil button')].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === U.mode)));
+  }
+  function setScen(m) { U.mode = m; const sc = SCEN[m]; U.oh = sc.oh; U.lk = sc.lk; U.n = sc.n; drawUtils(); }
+  $('#segUtil').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setScen(b.dataset.v); });
+  utilBox.addEventListener('click', (e) => {
+    if (e.target.closest('.u-oh .pz.empty')) { U.oh = ['on', { left: '60 m', p: 0, instant: true }]; drawUtils(); }
+    else if (e.target.closest('.u-lk .lk.locked')) { U.lk = 'open'; drawUtils(); }
+    else if (e.target.closest('.u-lk .lk.open')) { U.n--; U.lk = U.n > 0 ? 'locked' : 'absent'; drawUtils(); }
+  });
+  setScen(h.includes('combat') ? 'combat' : h.includes('pret') ? 'pret' : 'avant');
+
+  const DT = 1 / 60;
+  const t0 = Number((h.find((x) => /^t[\d.]+$/.test(x)) || 't9.6').slice(1)) || 9.6;
+  while (S.t < t0) { step(DT); A.me.step(DT); A.tg.step(DT); A.en.step(DT); }   // open mid-fight
+  apply();
+  let prev = performance.now(), acc = 0;
+  function frame(now) {
+    const real = Math.min(.1, (now - prev) / 1000); prev = now;
+    const dt = real * cfg.speed;
+    if (cfg.playing) { acc += dt; while (acc >= DT) { step(DT); acc -= DT; } }
+    A.me.step(dt); A.tg.step(dt); A.en.step(dt);
+    render();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

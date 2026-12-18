@@ -1,0 +1,2008 @@
+"""Offline smoke test for RogueHUD: loads the addon in TOC order into Lua 5.1
+(lupa) against mock.lua and drives scenarios. Fails loudly on any Lua error,
+any error routed to the error handler, and any forbidden use of a secret."""
+import os
+import re
+import sys
+from lupa import lua51
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ADDON = os.path.join(HERE, "..", "RogueHUD")
+
+
+def toc_files():
+    files = []
+    for line in open(os.path.join(ADDON, "RogueHUD.toc"), encoding="utf-8"):
+        line = line.strip()
+        if line and not line.startswith("#"):
+            files.append(line)
+    return files
+
+
+class Run:
+    def __init__(self, name, **config):
+        self.name = name
+        self.lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+        cfg = self.lua.table()
+        for k, v in config.items():
+            cfg[k] = v
+        self.lua.globals().CONFIG = cfg
+        self.lua.execute(open(os.path.join(HERE, "mock.lua"), encoding="utf-8").read())
+        self.ns = self.lua.table()
+        loader = self.lua.eval(
+            "function(src, name) local f, err = loadstring(src, '@' .. name) if not f then error(err) end return f end")
+        for f in toc_files():
+            src = open(os.path.join(ADDON, f), encoding="utf-8").read()
+            loader(src, f)("RogueHUD", self.ns)
+
+    def do(self, code):
+        self.lua.execute(code)
+        self.check()
+
+    def eval(self, expr):
+        return self.lua.eval(expr)
+
+    def check(self):
+        g = self.lua.globals()
+        v = list(g.VIOLATIONS.values())
+        e = list(g.ERRORS.values())
+        if v or e:
+            print(f"[{self.name}] FAILED")
+            for x in v:
+                print("  VIOLATION:", x)
+            for x in e:
+                print("  ERROR:", x)
+            sys.exit(1)
+
+    def expect(self, expr, label):
+        val = self.lua.eval(expr)
+        if not val:
+            print(f"[{self.name}] FAILED expectation: {label}  ({expr} -> {val})")
+            sys.exit(1)
+
+    def chat(self):
+        return list(self.lua.globals().CHAT.values())
+
+
+LOGIN = """
+Fire("ADDON_LOADED", "RogueHUD")
+Fire("PLAYER_LOGIN")
+Fire("PLAYER_ENTERING_WORLD")
+Fire("SPELLS_CHANGED")
+Advance(0.3)
+"""
+
+
+def main_run():
+    r = Run("principal", diApi=True)
+    r.do(LOGIN)
+    C = "RH.modules.Console"
+    r.lua.globals().RH = r.ns
+    r.expect("RH.built == true", "console built")
+    r.expect("RH.modules.Auras.status.bleeds == 'natif' and RH.modules.Auras.status.snd == 'natif'",
+             "aura containers made after loading Blizzard_AuraContainer")
+    r.expect("PlayerFrame:GetParent() ~= UIParent and TargetFrame:GetParent() ~= UIParent", "Blizzard frames hidden")
+    r.expect(f"{C}.foe.alpha == 0", "no target: target side transparent")
+    r.expect("RogueHUDTargetHealthBar ~= nil and RogueHUDPlayerHealthBar ~= nil", "named health bars")
+    r.expect("RogueHUDPlayerHealthBar.flash.alpha == 0 and RogueHUDTargetHealthBar.flash.alpha == 0 "
+             "and RogueHUDPlayerHealthBar.lowGlow.alpha == 0", "additive layers start invisible (no white bars)")
+    r.expect("DI_SOURCES.RogueHUD ~= nil", "DoesItDie source registered")
+    r.expect(f"select(3, DI_SOURCES.RogueHUD('target', 'Target')) == {C}.foe.killSlot",
+             "DoesItDie: kill icon slot given, target or not")
+    # Health percent is secret even out of combat (measured): the game formats it.
+    r.expect(f"{C}.me.hp.pct.text == '<secret>' and {C}.me.hp.pts.text == '<secret>'",
+             "player percent and points inside the bar, from hidden values")
+    r.expect(f"{C}.me.hp.pct.parent == {C}.me.hp.text and {C}.me.hp.text._level > {C}.me.hp._level",
+             "bar texts on a layer above the fill")
+    r.expect(f"{C}.me.energy.val.text == '<secret>'", "energy value inside the energy bar")
+    r.expect(f"{C}.foe.caps == nil and {C}.foe.ornament.shown == false", "no elite strips; ornament hook hidden")
+    r.expect(f"{C}.core.meHp == nil and {C}.core.tgHp == nil", "no numbers beside the bars")
+    r.expect(f"{C}.core.slot.alpha == 0", "no suggestion: slot invisible")
+    r.do('SlashCmdList.ROGUEHUD("test")')
+    r.expect(f"{C}.foe.rank.text == '' and {C}.foe.emblem.shown == false", "preview: normal mob by default")
+    r.do('SlashCmdList.ROGUEHUD("test rare")')
+    r.expect(f"{C}.foe.rank.text == 'RARE' and {C}.foe.emblem.shown == false and {C}.foe.ornament.shown and {C}.foe.ornament.texture:find('orn%-rare$') ~= nil", "preview: rare (ornament, no emblem)")
+    r.do('SlashCmdList.ROGUEHUD("test elite")')
+    r.expect(f"{C}.foe.rank.text == 'ÉLITE' and {C}.foe.emblem.shown == false and {C}.foe.ornament.texture:find('orn%-elite$') ~= nil", "preview: elite (ornament)")
+    r.expect(f"{C}.core.slot.alpha == 1", "preview shows the slot")
+    r.do('Advance(11)')
+    r.expect(f"{C}.foe.alpha == 0", "preview ends clean")
+    r.expect(f"{C}.core.slot.alpha == 0", "after preview, no suggestion: slot invisible")
+
+    # Target acquired, out of combat.
+    r.do('STATE.target = true; Fire("PLAYER_TARGET_CHANGED"); Advance(0.3)')
+    r.expect(f"{C}.foe.alpha == 1", "target side shown")
+    r.expect(f"{C}.foe.rank.text == 'ÉLITE'", "elite label")
+    r.expect(f"{C}.core.slot.alpha == 0 and not RH.modules.Reminders.layers.shank.shown",
+             "no opener suggestion out of combat with a hostile target")
+    r.expect("select(2, DI_SOURCES.RogueHUD('target', 'Target')) == RogueHUDTargetHealthBar", "DoesItDie gets target bar")
+    r.expect("RH.modules.Reminders and true", "reminders module")
+
+    # Rare classification.
+    r.do('STATE.classification = "rare"; Fire("UNIT_CLASSIFICATION_CHANGED", "target")')
+    r.expect(f"{C}.foe.rank.text == 'RARE'", "rare label")
+    r.do('STATE.classification = "elite"; Fire("UNIT_CLASSIFICATION_CHANGED", "target")')
+
+    # Enter combat: everything believed secret becomes secret.
+    r.do("""
+inCombat = true
+STATE.secretClass = true
+Fire("PLAYER_REGEN_DISABLED")
+Fire("UNIT_HEALTH", "player"); Fire("UNIT_HEALTH", "target"); Fire("UNIT_MAXHEALTH", "target")
+Fire("UNIT_POWER_FREQUENT", "player", "ENERGY")
+Fire("UNIT_AURA", "player")
+Fire("PLAYER_TARGET_CHANGED")
+Fire("UNIT_CLASSIFICATION_CHANGED", "target")
+Advance(0.5)
+""")
+    r.expect(f"{C}.me.state.text == 'EN COMBAT'", "state in combat")
+    r.expect(f"{C}.foe.rank.text == ''", "secret classification: no ornament")
+    r.expect(f"{C}.core.pips[3].value == 3", "combo pips: readable target count in combat")
+    r.expect(f"{C}.foe.name.text == 'Sanglier' and {C}.foe.level.text == '61'", "name and level readable in combat")
+    r.expect("RH.modules.Reminders and true", "ok")
+    # Shank ready + hostile target -> slot shows Shank.
+    r.expect("RH.cd.shank.cooling == false", "shank ready")
+    r.expect("RH.modules.Reminders.layers.shank.shown and RH.modules.Reminders.layers.shank.name.shown", "Shank fills the slot")
+    r.expect(f"{C}.core.slot.alpha == 1", "slot visible while a suggestion is shown")
+    r.expect("not RH.modules.Reminders.bubble.shown", "Kick not in slot without a cast")
+
+    # Casts: Kidney Shot goes on cooldown, then comes back -> pop.
+    r.do("""
+PlayerCast(8643, true)
+Advance(0.3)
+""")
+    r.expect("RH.cd.kidney.cooling == true", "kidney cooling")
+    # Within 1.6 s of the cast an empty cooldown is not trusted (the record wins); after it, ready.
+    r.do('STATE.cooldowns[8643] = nil; Advance(1.5)')
+    r.expect("RH.cd.kidney.cooling == false", "kidney back")
+    r.expect("RH.cd.kidney.why == 'isActive'", "kidney decided by isActive")
+    r.expect(f"{C}.core.pops:IsShown() and #RH.modules.Console.core.pops.children > 0", "pops row")
+    r.do("Advance(3.5)")
+
+    # Target casting, interruptible flag secret -> Kick tag driven by the game.
+    r.do("""
+STATE.casting = true
+Fire("UNIT_SPELLCAST_START", "target")
+Advance(0.3)
+""")
+    r.expect("RH.cast.active == true", "cast seen")
+    r.expect("RH.modules.CastBar.Timing() == 'duration'", "cast timing via duration object")
+    r.expect("RH.modules.CastBar.tag.shown and RH.modules.CastBar.tag.alpha == 'fromBoolean'", "kick tag alpha from boolean")
+    r.expect("RH.modules.Reminders.bubble.shown and RH.modules.Reminders.bubble.key == 'kick' and RH.modules.Reminders.bubble.alpha == 'fromBoolean'", "Kick bubble above the slot")
+    r.expect("RH.modules.Reminders.layers.shank.shown and not RH.modules.Reminders.layers.shank.name.shown", "the slot keeps the attack suggestion (its name gives way to the bubble's)")
+    r.expect("RH.modules.Console.core.pops.points[1][2] == RH.modules.Console.core.intr", "pops step aside while the bubble is shown")
+    r.do('STATE.cooldowns[1769] = true; Advance(0.3)')
+    r.expect("RH.modules.CastBar.tag.shown and RH.modules.CastBar.tag.text.text == 'SORT11286'",
+             "kick cooling: the tag names Gouge instead")
+    r.do('STATE.cooldowns[1769] = nil; STATE.casting = false; Fire("UNIT_SPELLCAST_STOP", "target"); Advance(0.3)')
+    r.expect("RH.cast.active == false and not RH.modules.CastBar.bar.shown", "cast bar hidden")
+
+    # Secret cooldown flags: no crash, state just unknown.
+    r.do('STATE.secretFlags = true; Fire("SPELL_UPDATE_COOLDOWN"); Advance(0.3); STATE.secretFlags = false')
+
+    # Slash commands in combat (layout deferred).
+    r.do('Slash("largeur 340"); Slash("conseils aucun"); Slash("echelle 1.2"); Slash("position 10 200"); Slash("style ombre"); Slash("test")')
+    r.expect("RH.db.width == 340 and RH.db.advice == 'aucun'", "settings stored")
+
+    # Target lost.
+    r.do('STATE.target = false; Fire("PLAYER_TARGET_CHANGED"); Advance(0.3)')
+    r.expect(f"{C}.foe.alpha == 0", "target side transparent again")
+
+    # Leave combat: deferred layout applies.
+    r.do('inCombat = false; STATE.secretClass = false; Fire("PLAYER_REGEN_ENABLED"); Advance(0.3)')
+    r.expect(f"{C}.root.width == 340 * 2 + 84 and {C}.core.pips[1].width == 12", "centre after combat (pips keep their size)")
+    r.expect(f"not {C}.core.slot.shown", "slot hidden in aucun")
+
+    for cmd in ["", "help", "style", "style lame", "largeur 250", "largeur 999", "conseils rotation", "conseils rappels",
+                "echelle 0,8", "echelle 9", "position reset", "position", "reset", "blizzard", "blizzard",
+                "rappel", "rappel kidney lancer", "rappel aiguillon off", "rappel inconnu savoir", "rappel kick nimporte",
+                "test", "foo"]:
+        r.do(f'Slash({cmd!r})')
+    r.do("Advance(11)")
+    r.expect("RH.db.advice == 'rappels' and RH.db.width == 250", "slash round trip")
+    out = "\n".join(r.chat())
+    for needed in ["rotation n'existe pas", "/reload", "aperçu pendant 10 secondes"]:
+        if needed not in out:
+            print("[principal] FAILED: chat lacks", needed)
+            sys.exit(1)
+    return r
+
+
+def self_test():
+    """The harness itself must catch a forbidden operation even inside pcall."""
+    r = Run("auto-test du harnais")
+    # Note: Lua 5.1 raises on `secret < 2` without calling __lt (mixed types), so such a
+    # comparison errors but is only caught if it is not inside a pcall; == / ~= / truth
+    # tests cannot be trapped at all. Those are covered by hand review.
+    r.lua.execute("local s = MakeSecret(5); pcall(function() return s + 1 end); pcall(function() return s .. 'x' end)")
+    n = len(list(r.lua.globals().VIOLATIONS.values()))
+    if n != 2:
+        print("[harness] FAILED: secret misuse not recorded", n)
+        sys.exit(1)
+    r.lua.execute("VIOLATIONS = {}; local f = CreateFrame('Cooldown'); pcall(f.SetCooldown, f, MakeSecret(1), 2)")
+    if len(list(r.lua.globals().VIOLATIONS.values())) != 1:
+        print("[harness] FAILED: SetCooldown with secret not caught")
+        sys.exit(1)
+
+
+def other_runs():
+    # Non-rogue: nothing built, nothing hidden, slash says so.
+    r = Run("non-voleur", diApi=True)
+    r.do('STATE.class = "MAGE"' + LOGIN + 'Slash("test")')
+    r.lua.globals().RH = r.ns
+    r.expect("RH.built ~= true and RogueHUDConsole == nil", "no console for a mage")
+    r.expect("PlayerFrame:GetParent() == UIParent", "Blizzard frames untouched")
+    r.expect("DI_SOURCES.RogueHUD == nil", "no DoesItDie registration")
+
+    # Missing APIs.
+    r = Run("API absentes", noAuraContainer=True, noHealthPercent=True, noCurve=True, noCooldownDuration=True,
+            noCastDuration=True)
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.built == true", "built without optional APIs")
+    r.expect("RH.modules.Auras.status.bleeds == 'absent' and RH.modules.Auras.status.snd == 'lecture'", "aura fallbacks")
+    r.do("""
+STATE.target = true; STATE.snd = true
+Fire("PLAYER_TARGET_CHANGED"); Fire("UNIT_AURA", "player")
+SND_ALPHA_OOC = RH.modules.Auras.sndHolder.icon.alpha
+STATE.casting = true; Fire("UNIT_SPELLCAST_START", "target")
+inCombat = true; Fire("PLAYER_REGEN_DISABLED")
+-- In combat GetPlayerAuraBySpellID returns nothing: the slot must not go dim.
+Fire("UNIT_AURA", "player")
+SND_ALPHA_COMBAT = RH.modules.Auras.sndHolder.icon.alpha
+Fire("UNIT_HEALTH", "target"); Fire("UNIT_HEALTH", "player")
+STATE.cooldowns[8643] = true; Advance(0.5); STATE.cooldowns[8643] = nil; Advance(0.5)
+STATE.casting = false; Fire("UNIT_SPELLCAST_STOP", "target")
+STATE.casting = true; Fire("UNIT_SPELLCAST_START", "target")
+Advance(0.3)
+TIMING_IN_COMBAT = RH.modules.CastBar.Timing()
+inCombat = false; Fire("PLAYER_REGEN_ENABLED"); Slash("test"); Advance(11)
+""")
+    r.expect("TIMING_IN_COMBAT == 'name'", "cast falls back to name only when timings are secret")
+    r.expect("SND_ALPHA_OOC == 1 and SND_ALPHA_COMBAT == 1", "Slice and Dice fallback: no answer in combat leaves the icon lit")
+    # Health is secret even out of combat: without UnitHealthPercent nothing can be computed.
+    r.expect("RH.modules.Console.foe.hp.pct.text == ''", "no percent invented from hidden health")
+
+    # Login while in combat: build deferred until combat ends, no protected frame in combat.
+    r = Run("chargement en combat")
+    r.do('inCombat = true' + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.built ~= true", "not built in combat")
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); Advance(0.3)')
+    r.expect("RH.built == true", "built after combat")
+
+    # A builder fails: the half-built block is hidden, Blizzard frames stay, no "in combat" message.
+    r = Run("échec de construction", failFrameType="StatusBar")
+    r.lua.execute(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.built ~= true and RH.buildFailed == true", "build failure recorded")
+    r.expect("RogueHUDConsole ~= nil and RogueHUDConsole.shown == false", "partial block hidden")
+    r.expect("PlayerFrame:GetParent() == UIParent", "Blizzard frames kept")
+    out = "\n".join(r.chat())
+    if "en combat au chargement" in out or "erreur à la construction" not in out:
+        print("[échec de construction] FAILED: wrong chat message:", out)
+        sys.exit(1)
+    if not list(r.lua.globals().ERRORS.values()):
+        print("[échec de construction] FAILED: build error not reported")
+        sys.exit(1)
+    if list(r.lua.globals().VIOLATIONS.values()):
+        r.check()
+
+    # No target after a kill: GetComboPoints 0 wins over UnitPower's leftover 5 (measured).
+    r = Run("points sans cible")
+    r.do(LOGIN + 'STATE.powerCP = 5; STATE.target = false; Fire("PLAYER_TARGET_CHANGED"); Advance(0.2)')
+    r.lua.globals().RH = r.ns
+    r.expect("RH.modules.Console.core.pips[5].value == 0", "no target: 0 combo points shown")
+
+    # GetComboPoints missing: UnitPower carries the count.
+    r = Run("sans GetComboPoints")
+    r.lua.execute("GetComboPoints = nil; STATE.powerCP = 4")
+    r.do(LOGIN + 'inCombat = true; Fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS")')
+    r.lua.globals().RH = r.ns
+    r.expect("PlainOf(RH.modules.Console.core.pips[5].value) == 4", "UnitPower fallback")
+
+    # DoesItDie absent: no change.
+    r = Run("sans DoesItDie")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.built == true and UsefulPlatesAndTooltips_API == nil", "fine without DoesItDie")
+
+
+def cooldown_and_aura_runs():
+    """Readiness with and without isActive, the cast record, aura buttons and the diagnostics."""
+    AUR = "RH.modules.Auras"
+    # isActive present (documented 1.60.1 shape), in combat: numbers hidden, flags readable.
+    r = Run("recharge avec isActive")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RogueHUDDB.diag and RogueHUDDB.diag.apis.GetSpellCooldown == true", "diag: API table recorded")
+    r.expect("RogueHUDDB.diag.apis.AuraContainerSortMethod == true and RogueHUDDB.diag.containers.bleeds.created == true",
+             "diag: container status recorded")
+    r.expect(f"{AUR}.initCount.bleed == 4 and next({AUR}.initFailed) == nil", "aura buttons styled, sized, icon bound")
+    r.expect("RH.BLEED_IDS[1325758] and RH.BLEED_IDS[1316709] and RH.BLEED_IDS[11275] and RH.BLEED_IDS[11290] and RH.BLEED_IDS[16511]",
+             "Death Mark (all ranks) with Rupture, Garrote, Hemorrhage")
+    r.expect(f"{AUR}.containers.bleeds.frame.groups.rhudbleeds.opts.candidateFilters.includeSpellIDs[1325758]",
+             "Death Mark id handed to the native bleed group")
+    r.expect(f"{AUR}.targetIconSize == 44 and {AUR}.TargetIconSize(250) == 37 and {AUR}.TargetIconSize(340) == 44",
+             "4 bleeds + 2 controls fit the column")
+    r.expect(f"{AUR}.containers.bleeds.frame.unit == 'target' and {AUR}.containers.bleeds.frame.enabled == true",
+             "bleed container watches the target")
+    r.do("""
+STATE.target = true; Fire("PLAYER_TARGET_CHANGED")
+inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.3)
+local f = RH.modules.Auras.containers.bleeds.frame
+REF0 = f.refreshes
+Fire("UNIT_AURA", "target"); Advance(2); Fire("UNIT_AURA", "target")
+""")
+    r.expect("RH.modules.Auras.containers.bleeds.frame.refreshes >= REF0 + 2", "target UNIT_AURA refreshes the container")
+    r.expect("#RogueHUDDB.diag.aura > 0", "diag: aura snapshot on target UNIT_AURA")
+    r.expect("RH.cd.shank.cooling == false and RH.modules.Reminders.layers.shank.shown", "shank suggested")
+    r.do("""
+PlayerCast(1329549, true)
+Advance(0.3)
+""")
+    r.expect("RH.cd.shank.cooling == true and not RH.modules.Reminders.layers.shank.shown", "shank used: slot empty")
+    r.expect("RH.modules.Console.core.slot.alpha == 0", "nothing suggested: slot invisible in combat")
+    r.do("Advance(5)")
+    r.expect("RH.cd.shank.cooling == true and RH.cd.shank.why == 'isActive'", "still cooling while isActive (no isOnGCD field)")
+    # Another spell starts the global cooldown: Kick (ready) reads isOnGCD = true and stays
+    # ready, Shank (own cooldown, no isOnGCD field) stays cooling.
+    r.do("PlayerCast(11286, false); Advance(0.3)")
+    r.expect("RH.cd.kick.cooling == false and RH.cd.kick.why == 'isOnGCD'", "GCD-only reading counts as ready")
+    r.expect("RH.cd.shank.cooling == true", "own cooldown not mistaken for the GCD")
+    r.do("Advance(1.5)")
+    r.do("STATE.cooldowns[1329549] = nil; Advance(0.3)")
+    r.expect("RH.cd.shank.cooling == false and RH.cd.shank.why == 'isActive'", "shank ready again from isActive")
+    r.expect("RH.modules.Reminders.layers.shank.shown and RH.modules.Console.core.slot.alpha == 1", "shank suggested again")
+    r.expect("RH.cd.shank.learned ~= nil and RH.cd.shank.learned < 10", "shorter cooldown learned")
+    # Diagnostics: cast followed with snapshots, secret fields stored as 'secret'-tagged strings.
+    r.expect("""(function()
+        local cast, snaps, flips = false, 0, 0
+        for _, e in ipairs(RogueHUDDB.diag.cd) do
+            if e.ev == 'cast' and e.key == 'shank' then cast = true end
+            if e.ev == 'cd' and e.key == 'shank' and e.phase ~= 'build' then
+                snaps = snaps + 1
+                if type(e.byId) ~= 'table' or e.byId.startTime ~= 'number secret' or e.byId.isActive == nil then return false end
+            end
+            if e.ev == 'flip' and e.key == 'shank' then flips = flips + 1 end
+        end
+        return cast and snaps >= 3 and flips >= 2
+    end)()""", "diag: shank cast, timed snapshots, flips")
+    r.expect("""(function()
+        local function clean(t)
+            for k, v in pairs(t) do
+                if issecretvalue(v) or issecretvalue(k) then return false end
+                if type(v) == 'table' and not clean(v) then return false end
+            end
+            return true
+        end
+        return clean(RogueHUDDB.diag)
+    end)()""", "diag holds no secret value")
+    r.do('Slash("diag")')
+    out = "\n".join(r.chat())
+    if "diagnostic :" not in out:
+        print("[recharge avec isActive] FAILED: /rhud diag printed nothing")
+        sys.exit(1)
+
+    # isActive absent: hidden numbers in combat, only our cast record can tell.
+    r = Run("recharge sans isActive")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do("""
+STATE.noFlags = true
+STATE.target = true; Fire("PLAYER_TARGET_CHANGED")
+inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.3)
+""")
+    r.expect("RH.cd.shank.cooling == false", "ready without any readable signal")
+    r.do("""
+PlayerCast(8643, true)
+Advance(0.3)
+""")
+    r.expect("RH.cd.kidney.cooling == true and RH.cd.kidney.why == 'cast'", "kidney cooling from the cast record")
+    r.do("Advance(10)")
+    r.expect("RH.cd.kidney.cooling == true", "record still running at 10 s")
+    r.do("STATE.cooldowns[8643] = nil; Advance(10.5)")
+    r.expect("RH.cd.kidney.cooling == false", "kidney ready when the record ends")
+    r.expect("RH.modules.Console.core.pops:IsShown()", "ready pop shown")
+    # Out of combat the numbers decide (readable), and a GCD-only duration counts as ready.
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); STATE.cooldowns[1857] = true; Advance(0.3)')
+    r.expect("RH.cd.vanish.cooling == true and RH.cd.vanish.why == 'numbers'", "readable numbers out of combat")
+    r.do("STATE.cooldowns[1857] = nil; Advance(0.3)")
+    r.expect("RH.cd.vanish.cooling == false", "vanish back")
+
+
+def cast_runs():
+    """Kick suggestion on enemy casts, interrupt animation, preview, cast diagnostics."""
+    CB = "RH.modules.CastBar"
+    R = "RH.modules.Reminders"
+    r = Run("incantations ennemies")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    # Target already casting when it gets targeted, in combat (cast info secret).
+    r.do("""
+inCombat = true; Fire("PLAYER_REGEN_DISABLED")
+STATE.casting = true
+STATE.target = true; Fire("PLAYER_TARGET_CHANGED"); Advance(0.3)
+""")
+    r.expect("RH.cast.active == true", "cast seen on target change")
+    r.expect(f"{R}.bubble.shown and {R}.bubble.key == 'kick'", "Kick suggested for a cast already running")
+    r.expect(f"{CB}.tag.shown", "Coup de pied tag shown")
+    # Kick state unknown (hidden readings): still suggested.
+    r.do("RH.cd.kick.cooling = nil; RH.modules.Reminders.UpdateSlot(); RH.modules.CastBar.UpdateKick()")
+    r.expect(f"{R}.bubble.key == 'kick' and {CB}.tag.shown", "unknown Kick state counts as ready")
+    r.do("Advance(0.3)")
+    # Interrupted: frozen, blood colour, text, fades out.
+    r.do("""
+STATE.casting = false
+Fire("UNIT_SPELLCAST_INTERRUPTED", "target")
+Fire("UNIT_SPELLCAST_STOP", "target")
+Advance(0.1)
+""")
+    r.expect(f"{CB}.interrupted == true and {CB}.bar.shown and RH.modules.CastBar.bar.alpha < 1", "interrupt: bar fading")
+    r.expect(f"(function() for _, c in ipairs({CB}.bar.children) do if c.text == 'INTERROMPU' then return true end end end)()",
+             "interrupt: INTERROMPU text")
+    r.expect(f"not {R}.bubble.shown and not {CB}.tag.shown", "no Kick suggestion after the interrupt")
+    r.do("Advance(0.7)")
+    r.expect(f"not {CB}.bar.shown and {CB}.interrupted == false and {CB}.bar.alpha == 1", "interrupt fade done")
+    # A cast that ends normally just disappears.
+    r.do("""
+STATE.casting = true; Fire("UNIT_SPELLCAST_START", "target"); Advance(0.2)
+STATE.casting = false; Fire("UNIT_SPELLCAST_STOP", "target")
+""")
+    r.expect(f"not {CB}.bar.shown and {CB}.interrupted == false", "normal end: no effect")
+    r.expect("#RogueHUDDB.diag.cast > 0 and RogueHUDDB.diag.cast[1].casting ~= nil", "diag: cast returns recorded")
+    r.expect("""(function()
+        for _, e in ipairs(RogueHUDDB.diag.cast) do
+            if type(e.casting) == 'table' and e.casting['8 notInterruptible'] == 'boolean secret' then return true end
+        end
+    end)()""", "diag: notInterruptible recorded as secret in combat")
+    # Preview: cast with tag, interrupted after 4 s, then clean.
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); Slash("test")')
+    r.expect(f"{CB}.bar.shown and {CB}.tag.shown", "preview: cast bar with tag")
+    r.do("Advance(4.2)")
+    r.expect(f"{CB}.interrupted == true", "preview: interrupt effect")
+    r.do("Advance(7)")
+    r.expect(f"not {CB}.bar.shown and {CB}.interrupted == false", "preview ends clean")
+
+
+def batch2_runs():
+    """0.2: bar heights and rows, texts inside bars, dressings, trailing slice,
+    heal flash, player cast bar, interrupt choice, no opener suggestion."""
+    C = "RH.modules.Console"
+    # Rows for 20 / 28 / 40, with and without the player cast row.
+    for h in (20, 28, 40):
+        r = Run(f"hauteur {h}")
+        r.do(LOGIN + f'Slash("hauteur {h}")')
+        r.lua.globals().RH = r.ns
+        sub = -(22 + h + 6)
+        pc = sub - 16 - 4
+        icons = pc - 12 - 6
+        r.expect(f"{C}.me.hp.height == {h} and {C}.foe.hp.height == {h}", f"health bars {h} px")
+        r.expect(f"PointY({C}.me.hp) == -22 and PointY({C}.me.energy) == {sub} and {C}.me.energy.height == 16",
+                 f"energy row under a {h} px bar")
+        r.expect(f"PointY({C}.foe.castRow) == {sub}", "target cast row level with energy")
+        r.expect(f"PointY({C}.me.castRow) == {pc} and {C}.me.castRow.height == 12", "player cast row under energy")
+        r.expect(f"PointY({C}.me.icons) == {icons} and PointY({C}.foe.icons) == {icons}", "icon rows moved down")
+        r.expect(f"{C}.root.height == {-icons + 44}", "block height follows the rows")
+        r.do('Slash("incantation")')
+        r.expect(f"PointY({C}.me.icons) == {sub - 16 - 6} and {C}.me.castRow.shown == false", "no cast row when turned off")
+        r.expect("PlayerCastingBarFrame.showCastbar == true and RH.modules.PlayerCast.blizzard == 'untouched'",
+                 "Blizzard player cast bar given back")
+    r.expect(f"{C}.root.width == 300 * 2 + 84", "tight centre column: slot 68 + margins")
+
+    r = Run("barres 0.2")
+    r.do("RogueHUDDB = { style = 'lame', width = 300 }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.db.skin == 'satin' and RH.db.style == nil and RH.db.barHeight == 28 and RH.db.playerCast == true",
+             "old style migrated to satin, new defaults")
+    r.expect("RH.modules.Console.me.hp.height == 28", "default 28 px")
+    r.expect("PlayerCastingBarFrame.showCastbar == false and RH.modules.PlayerCast.blizzard == 'off'",
+             "Blizzard player cast bar switched off out of combat")
+    r.expect(f"{C}.me.hp.fill.gradient == 'VERTICAL' and {C}.me.hp.hiLine.shown and not {C}.me.hp.spark.shown",
+             "satin: vertical gradient, highlight line, no white edge glow")
+    r.expect(f"{C}.me.hp.pct.width == nil and {C}.me.hp.pts.width == nil", "no fixed-width text boxes")
+    r.do('Slash("habillage lame")')
+    r.expect(f"{C}.me.hp.skin == 'lame' and {C}.me.hp.fill.gradient == 'HORIZONTAL' and {C}.me.hp.spark.width == 26 and {C}.me.hp.sparkCore.shown",
+             "lame applied live out of combat")
+    r.do('Slash("habillage aplat")')
+    r.expect(f"{C}.me.hp.skin == 'aplat' and {C}.me.hp.fill.gradient == nil and not {C}.me.hp.spark.shown", "hidden flat look")
+    r.do('Slash("habillage satin")')
+    r.do("""
+STATE.target = true; Fire("PLAYER_TARGET_CHANGED"); Advance(0.2)
+SNAP_INTERP = RH.modules.Console.foe.hp.interp
+inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.2)
+Slash("habillage braise")
+SKIN_IN_COMBAT = RH.modules.Console.me.hp.skin
+""")
+    r.expect("SNAP_INTERP == nil", "new target: bar set without glide")
+    r.expect("SKIN_IN_COMBAT == 'satin'", "skin change deferred in combat")
+    # Damage: the bar glides, the trailing slice follows later with the same raw value.
+    r.do("""
+Fire("UNIT_HEALTH", "target")
+local bar = RH.modules.Console.foe.hp
+V1 = bar.value
+GHOST_EARLY = rawequal(bar.ghost.value, V1)
+Advance(0.6)
+GHOST_LATE = rawequal(bar.ghost.value, V1)
+""")
+    r.expect(f"issecretvalue(V1) and {C}.foe.hp.interp == 1", "health set with ExponentialEaseOut")
+    r.expect("GHOST_EARLY == false and GHOST_LATE == true", "trailing slice gets the delayed value")
+    r.expect(f"{C}.foe.hp.pct.text == '<secret>' and {C}.foe.hp.pts.text == '<secret>'", "target texts in combat")
+    # Healing flash from UNIT_COMBAT's readable action.
+    r.do('Fire("UNIT_COMBAT", "player", "HEAL", "", MakeSecret(120), 1); Advance(0.05)')
+    r.expect(f"{C}.me.hp.flash.alpha > 0", "heal flash")
+    r.do("Advance(0.5)")
+    r.expect(f"{C}.me.hp.flash.alpha == 0", "heal flash over")
+    r.do('Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(120), 1)')
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); Advance(0.2)')
+    r.expect(f"{C}.me.hp.skin == 'braise' and {C}.me.hp.lowFrame.shown and issecretvalue({C}.me.hp.lowGlow.alpha)",
+             "braise after combat; low glow alpha straight from the game")
+    # Player cast bar.
+    r.do('STATE.playerChannel = true; Fire("UNIT_SPELLCAST_CHANNEL_START", "player"); Advance(0.2)')
+    r.expect(f"{C}.me.castRow.alpha == 1 and RH.modules.PlayerCast.label.text == 'Cannibalisme' and RH.modules.PlayerCast.timing == 'duration'",
+             "own channel shown in the block")
+    r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED"); STATE.playerChannel = false; STATE.playerCasting = true; Fire("UNIT_SPELLCAST_START", "player"); Advance(0.2)')
+    r.expect("issecretvalue(RH.modules.PlayerCast.label.text)", "cast name handed over hidden in combat")
+    r.do('STATE.playerCasting = false; Fire("UNIT_SPELLCAST_STOP", "player"); Advance(0.1)')
+    r.expect(f"{C}.me.castRow.alpha == 0", "cast bar gone when the cast ends")
+    r.do('Slash("incantation")')       # in combat: deferred, no protected call
+    r.expect("PlayerCastingBarFrame.showCastbar == false", "Blizzard bar untouched in combat")
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); Advance(0.1)')
+    r.expect("PlayerCastingBarFrame.showCastbar == true", "Blizzard bar back after combat")
+
+    # Interrupt choice.
+    R = "RH.modules.Reminders"
+    r = Run("interruptions")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do("""
+STATE.target = true; Fire("PLAYER_TARGET_CHANGED")
+inCombat = true; Fire("PLAYER_REGEN_DISABLED")
+STATE.casting = true; Fire("UNIT_SPELLCAST_START", "target"); Advance(0.3)
+""")
+    r.expect(f"{R}.interrupt == 'kick' and {R}.bubble.key == 'kick' and {R}.bubble.urgent", "Kick ready: Kick")
+    r.expect("RH.modules.CastBar.tag.shown and RH.modules.CastBar.tag.text.text == 'SORT1769'", "tag names Kick")
+    r.do("STATE.cooldowns[1769] = true; Advance(0.3)")
+    r.expect(f"{R}.interrupt == 'gouge' and {R}.bubble.key == 'gouge'", "Kick cooling: Gouge")
+    r.do("STATE.unusable = { [11286] = true }; Advance(0.2)")
+    r.expect(f"{R}.interrupt == 'kidney'", "Gouge unusable (energy): Kidney Shot")
+    r.do("STATE.unusable = nil; STATE.cooldowns[11286] = true; STATE.targetCP = 2; Advance(0.3)")
+    r.expect(f"{R}.interrupt == 'kidney' and {R}.bubble.key == 'kidney'", "Kick and Gouge cooling, combo points: Kidney Shot")
+    r.do("STATE.targetCP = 0; Advance(0.2)")
+    r.expect(f"{R}.interrupt == 'none' and {R}.bubble.key == 'none' and {R}.bubble.trio.shown and {R}.bubble.trio.count == 3 and not {R}.bubble.urgent", "nothing ready: triple icon")
+    r.expect(f"{R}.bubble.trio.icons[1].alpha == 0.45 and not RH.modules.CastBar.tag.shown", "triple dimmed, tag hidden")
+    r.expect(f"{R}.layers.shank.shown", "Shank stays in the slot during the trio state")
+    r.do("STATE.cooldowns[1769] = nil; Advance(0.3)")
+    r.expect(f"{R}.interrupt == 'kick' and {R}.bubble.key == 'kick' and not {R}.bubble.trio.shown", "Kick back mid-cast: Kick")
+    r.do('STATE.casting = false; Fire("UNIT_SPELLCAST_STOP", "target"); Advance(0.2)')
+    r.expect(f"{R}.interrupt == nil and not {R}.bubble.shown", "cast end clears")
+    r.expect(f"{R}.layers.shank.shown", "Shank suggested in combat")
+    r.do("STATE.stealthed = true; Advance(0.2)")
+    r.expect(f"not {R}.layers.shank.shown", "nothing while stealthed")
+    r.do('STATE.stealthed = false; STATE.casting = true; STATE.notInt = true; Fire("UNIT_SPELLCAST_START", "target"); Advance(0.2)')
+    r.expect(f"{R}.bubble.alpha == 'fromBoolean'", "hidden notInterruptible: the game sets the opacity")
+    # Diagnostics added in 0.2.
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); Advance(0.5)')
+    r.expect("RogueHUDDB.diag.castEventCounts['UNIT_SPELLCAST_START:combat'] ~= nil", "diag: target cast events counted")
+    r.do("""Fire("UNIT_AURA", "target", { isFullUpdate = false, addedAuras = { { spellId = 1325758, isFromPlayerOrPlayerPet = true, isHarmful = true } } })""")
+    r.expect("RogueHUDDB.diag.debuffIds[1325758] and RogueHUDDB.diag.debuffIds[1325758].bleedGroup == true",
+             "diag: debuff id read from the readable UNIT_AURA payload")
+
+
+def combo_runs():
+    """Combo point colour code and the flash on reaching 5."""
+    C = "RH.modules.Console"
+    r = Run("points de combo")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do('STATE.target = true; inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Fire("PLAYER_TARGET_CHANGED")')
+    def cp(n):
+        r.do(f'STATE.targetCP = {n}; Fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS"); Advance(0.1)')
+    cp(3)
+    r.expect(f"{C}.core.comboColor == {C}.COMBO_COLORS.base", "3 points: gold")
+    cp(4)
+    r.expect(f"{C}.core.comboColor == {C}.COMBO_COLORS.four", "4 points: amber")
+    r.expect(f"({C}.core.ding.count or 0) == 0", "no flash at 4")
+    cp(5)
+    r.expect(f"{C}.core.comboColor == {C}.COMBO_COLORS.five and {C}.core.ding.count == 1 and {C}.core.ding.shown",
+             "5 points: red and one flash")
+    r.do("Advance(0.4)")
+    r.expect(f"not {C}.core.ding.shown and {C}.core.ding.alpha == 0", "flash fades in about 0.35 s")
+    cp(5)
+    r.do("Advance(1)")
+    r.expect(f"{C}.core.ding.count == 1", "no replay while staying at 5")
+    cp(2)
+    r.expect(f"{C}.core.comboColor == {C}.COMBO_COLORS.base", "back to gold")
+    cp(5)
+    r.expect(f"{C}.core.ding.count == 2", "flash again when 5 is reached again")
+    # Hidden count: fill only, colours unchanged.
+    r.do("""GetComboPoints = function() return MakeSecret(1) end
+Fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS"); Advance(0.1)""")
+    r.expect(f"{C}.core.comboColor == {C}.COMBO_COLORS.five and issecretvalue({C}.core.pips[1].value)",
+             "secret count: colours left as they are")
+    # Turned off: gold only, no flash.
+    r.do("""GetComboPoints = function() return STATE.target and STATE.targetCP or 0 end
+RH.db.comboColors = false""")
+    cp(1)
+    cp(5)
+    r.expect(f"{C}.core.comboColor == {C}.COMBO_COLORS.base and {C}.core.ding.count == 2", "comboColors off: no code, no flash")
+
+
+def batch3_runs():
+    """0.3: offsets and edit mode, settings window, DoesItDie helper, minimap button."""
+    C = "RH.modules.Console"
+    E = "RH.modules.Edit"
+    r = Run("positions", settingsApi=True)
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("SETTINGS_REG and SETTINGS_REG.name == 'RogueHUD'", "category registered in the game's options")
+    # Offsets: saved, applied, children follow their parent.
+    r.do(f'{E}.SetOffset("pops", 10, -5); {E}.SetOffset("player", 15, 0); {E}.SetOffset("block", 20, 4)')
+    r.expect("RH.db.offsets.pops[1] == 10 and RH.db.offsets.pops[2] == -5", "offset saved")
+    r.expect(f"{C}.core.pops.points[1][4] == 10 and {C}.core.pops.points[1][5] == 33", "offset applied from the default anchor")
+    r.expect(f"{C}.me.points[1][4] == 15 and {C}.me.icons.points[1][2] == {C}.me and {C}.me.icons.points[1][4] == 0",
+             "child row stays anchored to its moved parent")
+    r.expect(f"{C}.root.points[1][4] == 20 and {C}.root.points[1][5] == 194", "block offset on top of x / y")
+    r.do(f'{E}.SetOffset("meIcons", 5, -3)')
+    r.expect(f"{C}.me.icons.points[1][4] == 5", "child's own offset added")
+    r.do('Slash("largeur 340")')
+    r.expect(f"{C}.me.icons.points[1][4] == 5 and {C}.core.pops.points[1][4] == 10", "offsets re-applied after a layout")
+    r.do(f'{E}.SetOffset("killSlot", 4, 6)')
+    r.expect(f"{C}.foe.killSlot.points[1][4] == 20 and {C}.foe.killSlot.points[1][5] == 6", "DoesItDie slot movable")
+    r.do(f'inCombat = true; OK_IN_COMBAT = {E}.SetOffset("pops", 99, 99); inCombat = false')
+    r.expect("OK_IN_COMBAT == false and RH.db.offsets.pops[1] == 10", "offsets refused in combat")
+    # Edit mode.
+    r.do('Slash("edition")')
+    r.expect(f"{E}.active and {E}.handles.centre.shown and {E}.handles.foeIcons.shown and {E}.panel.shown", "edit mode: handles and panel")
+    r.expect(f"{C}.foe.alpha == 1 and {C}.foe.rank.text == 'ÉLITE' and RH.modules.CastBar.bar.shown and {C}.me.castRow.alpha == 1",
+             "edit mode: sample content")
+    r.do(f'CURSOR = {{ 100, 100 }}; {E}.StartDrag("centre"); CURSOR = {{ 130, 90 }}; Advance(0.1); {E}.StopDrag("centre")')
+    r.expect("RH.db.offsets.centre[1] == 30 and RH.db.offsets.centre[2] == -10", "drag moves the component")
+    r.expect(f"{E}.panel.name.text == 'Centre (case, points)' and {E}.panel.xy.text == 'x 30   y -10'", "panel shows name and x / y")
+    r.do(f'{E}.Nudge(1, 0); SHIFT = true; {E}.Nudge(0, 1); SHIFT = false')
+    r.expect("RH.db.offsets.centre[1] == 31 and RH.db.offsets.centre[2] == 0", "nudges 1 px / 10 px")
+    r.do(f'{E}.handles.pops.scripts.OnClick({E}.handles.pops, "RightButton")')
+    r.expect("RH.db.offsets.pops == nil", "right click resets one component")
+    r.do(f'Advance(30)')
+    r.expect(f"{C}.testUntil ~= nil and {C}.foe.alpha == 1", "samples stay while editing")
+    r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED")')
+    r.expect(f"not {E}.active and not {E}.handles.centre.shown and not {E}.panel.shown", "combat closes the edit mode")
+    r.expect("RH.db.offsets.centre[1] == 31", "moves kept")
+    if "mode édition fermé" not in "\n".join(r.chat()):
+        print("[positions] FAILED: no chat message on combat close"); sys.exit(1)
+    r.do('Slash("edition")')
+    r.expect(f"not {E}.active", "edit mode refused in combat")
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); Advance(0.2); Slash("position reset")')
+    r.expect("next(RH.db.offsets) == nil and RH.db.x == 0 and RH.db.y == 190", "position reset clears everything")
+    r.expect(f"{C}.me.points[1][4] == 0 and {C}.root.points[1][4] == 0", "defaults applied")
+
+    # Settings window.
+    O = "RH.modules.Options"
+    r = Run("réglages")
+    r.do("STATE.known[2094] = nil" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do('Slash("")')
+    r.expect("RogueHUDOptionsWindow and RogueHUDOptionsWindow.shown", "/rhud opens the window")
+    r.expect(f"{O}.spellRows.shank.shown and not {O}.spellRows.blind.shown", "only known spells listed")
+    r.expect(f"not {O}.did.shown", "no DoesItDie section without the addon")
+    r.do(f'{O}.ctl.skin.buttons[2].scripts.OnClick()')
+    r.expect(f"RH.db.skin == 'lame' and {C}.me.hp.skin == 'lame' and {O}.status.text == 'Appliqué.'", "skin control applies live")
+    r.do(f'{O}.ctl.height.plus.scripts.OnClick()')
+    r.expect(f"RH.db.barHeight == 29 and {C}.me.hp.height == 29", "height stepper")
+    r.do(f'{O}.spellRows.shank.choice.buttons[3].scripts.OnClick()')
+    r.expect("RH.db.reminders.shank == 'off'", "reminder level")
+    r.do(f'inCombat = true; Fire("PLAYER_REGEN_DISABLED"); {O}.ctl.skin.buttons[3].scripts.OnClick()')
+    r.expect(f"RH.db.skin == 'braise' and {C}.me.hp.skin == 'lame'", "skin stored, not applied in combat")
+    r.expect(f"{O}.status.text:find('fin du combat') ~= nil", "status says it waits for the end of combat")
+    r.do(f'{O}.ctl.width.buttons[1].scripts.OnClick()')
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); Advance(0.2)')
+    r.expect(f"{C}.me.hp.skin == 'braise' and {C}.root.width == 250 * 2 + 84 and {O}.status.text == 'Appliqué.'",
+             "deferred changes applied after combat")
+    r.do(f'{O}.castCheck.scripts.OnClick()')
+    r.expect("RH.db.playerCast == false and PlayerCastingBarFrame.showCastbar == true", "player cast checkbox")
+    r.do(f'{O}.minimapCheck.scripts.OnClick()')
+    r.expect("RH.db.minimap.hide == true and RogueHUDMinimapButton.shown == false", "minimap checkbox hides the button")
+    r.do(f'{O}.minimapCheck.scripts.OnClick()')
+    r.expect("RogueHUDMinimapButton.shown == true", "and shows it again")
+    r.do(f'{O}.editButton.scripts.OnClick()')
+    r.expect("RH.modules.Edit.active and not RogueHUDOptionsWindow.shown", "Mode édition button")
+    r.do('RH.modules.Edit.Toggle(false)')
+    r.expect("RH.modules.Options.DoesItDie.Hide() == false", "DoesItDie absent: nothing touched")
+
+    # DoesItDie's own marks: hide / restore, default profile then named profile, only on click.
+    r = Run("DoesItDie", upt=True)
+    r.do("""UsefulPlatesAndTooltipsDB = { modules = { CastPrediction = { killIconSize = 40, showKillIcon = true } }, profileKeys = {}, profiles = {} }
+UsefulPlatesAndTooltips_DoTInfoDB = { skullSize = 72, execSize = 32, showSkull = true, execShow = true }""" + LOGIN + 'Slash("")')
+    r.lua.globals().RH = r.ns
+    r.expect(f"{O}.did.shown and UsefulPlatesAndTooltips_DoTInfoDB.showSkull == true", "section shown; nothing touched before a click")
+    r.expect(f"{O}.did.text.text == 'Marques de DoesItDie : tête de mort : affichée, exécution : affichée, mise à mort (incantation) : affichée.'", "status line")
+    r.do(f'{O}.did.hide.scripts.OnClick()')
+    r.expect("UsefulPlatesAndTooltips_DoTInfoDB.showSkull == false and UsefulPlatesAndTooltips_DoTInfoDB.execShow == false and UsefulPlatesAndTooltipsDB.modules.CastPrediction.showKillIcon == false",
+             "its skull, execute icon and kill icon switched off")
+    r.expect(f"RogueHUDDB.doesItDieMarks.showSkull == true and {O}.did.reload.shown and {O}.did.text.text:find('tête de mort : masquée')", "previous values kept, reload offered")
+    r.do(f'{O}.did.hide.scripts.OnClick()')
+    r.expect("RogueHUDDB.doesItDieMarks.showSkull == true", "second click keeps the first backup")
+    r.do(f'{O}.did.restore.scripts.OnClick()')
+    r.expect("UsefulPlatesAndTooltips_DoTInfoDB.showSkull == true and UsefulPlatesAndTooltips_DoTInfoDB.execShow == true and UsefulPlatesAndTooltipsDB.modules.CastPrediction.showKillIcon == true and RogueHUDDB.doesItDieMarks == nil",
+             "restored")
+    r.do(f'{O}.did.reload.scripts.OnClick()')
+    r.expect("RELOADED == true", "reload button")
+    r.do("""UsefulPlatesAndTooltipsDB.profileKeys["Voleuse - Royaume"] = "Perso"
+UsefulPlatesAndTooltipsDB.profiles.Perso = { modules = { CastPrediction = { showKillIcon = true } }, ported = { DoTInfo = { showSkull = true, execShow = true } } }
+RH.modules.Options.DoesItDie.Hide()""")
+    r.expect("UsefulPlatesAndTooltipsDB.profiles.Perso.ported.DoTInfo.showSkull == false and UsefulPlatesAndTooltipsDB.profiles.Perso.modules.CastPrediction.showKillIcon == false and UsefulPlatesAndTooltips_DoTInfoDB.showSkull == true",
+             "named profile hidden, Default untouched")
+
+    # Minimap button: own, then through LibDBIcon.
+    r = Run("minicarte")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RogueHUDMinimapButton and RogueHUDMinimapButton.parent == Minimap and RogueHUDMinimapButton.width == 31 and RogueHUDMinimapButton.objectType == 'Button'",
+             "own button: named Button on the minimap, 31 px (OneForAll-collectable)")
+    r.do('RogueHUDMinimapButton.scripts.OnClick(RogueHUDMinimapButton, "LeftButton")')
+    r.expect("RogueHUDOptionsWindow.shown", "left click: settings")
+    r.do('RogueHUDMinimapButton.scripts.OnClick(RogueHUDMinimapButton, "RightButton")')
+    r.expect("RH.modules.Edit.active", "right click: edit mode")
+    r.do('RogueHUDMinimapButton.scripts.OnEnter(RogueHUDMinimapButton)')
+    r = Run("minicarte LibDBIcon", libs=True)
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.modules.Minimap.kind == 'libdbicon' and LDBI_REG.name == 'RogueHUD' and RogueHUDMinimapButton == nil",
+             "registered through LibDBIcon when present")
+    r.do('LDBI_REG.obj.OnClick(nil, "LeftButton"); RH.db.minimap.hide = true; RH.Apply.minimap()')
+    r.expect("RogueHUDOptionsWindow.shown and LDBI_HIDDEN == true", "LibDBIcon click and hide")
+
+
+def batch4_runs():
+    """0.4: ornament, interrupt bubble glow, Ghostly Strike and Gouge migration, poisons, lockpick."""
+    C = "RH.modules.Console"
+    R = "RH.modules.Reminders"
+    # Ornament per classification and bar height.
+    r = Run("ornement")
+    r.do("RogueHUDDB = { reminders = { gouge = 'off' } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.db.reminders.gouge == 'savoir' and RH.db.migrated.gouge04 == true and RH.db.reminders.ghostly == 'savoir'",
+             "Gouge 'off' migrated once to 'savoir'; Ghostly Strike default")
+    r.do("RH.db.reminders.gouge = 'off'; RH.Migrate(RH.db)")
+    r.expect("RH.db.reminders.gouge == 'off'", "migration not repeated")
+    r.expect("RH.SPELLS.ghostly.known == 14278 and RH.cd.ghostly ~= nil", "Ghostly Strike tracked")
+    r.do('STATE.target = true; STATE.classification = "elite"; Fire("PLAYER_TARGET_CHANGED"); Advance(0.2)')
+    o = f"{C}.foe.ornament"
+    r.expect(f"{o}.shown and {o}.texture:find('orn%-elite$') and {o}.width == 64 and {o}.points[1][4] == -16 and {o}.points[1][5] == 16",
+             "elite ornament at 28 px: 64 px, (-16, +16)")
+    r.expect(f"not {C}.foe.emblem.shown and {C}.foe.rank.text == 'ÉLITE' and {C}.foe.hp.pct.points[1][4] == 15",
+             "emblem dropped, label kept, percent shifted right")
+    r.expect(f"{C}.foe.ornFrame._level < {C}.foe.hp.text._level and {C}.foe.ornFrame._level > {C}.foe.hp._level",
+             "ornament above the bar, below the text")
+    r.do('Slash("hauteur 40")')
+    r.expect(f"math.abs({o}.width - 64 * 40 / 28) < 0.01 and math.abs({o}.points[1][4] + 16 * 40 / 28) < 0.01", "ornament scales with the bar")
+    for cls, f in (("worldboss", "orn%-elite"), ("rare", "orn%-rare"), ("rareelite", "orn%-rareelite")):
+        r.do(f'STATE.classification = "{cls}"; Fire("UNIT_CLASSIFICATION_CHANGED", "target")')
+        r.expect(f"{o}.shown and {o}.texture:find('{f}$') ~= nil", f"{cls} ornament")
+    r.expect(f"{C}.foe.rank.text == 'RARE ÉLITE'", "rare elite label")
+    r.do('STATE.classification = "normal"; Fire("UNIT_CLASSIFICATION_CHANGED", "target")')
+    r.expect(f"not {o}.shown and {C}.foe.hp.pct.points[1][4] == 8", "normal: no ornament")
+    r.do('STATE.classification = "elite"; Slash(""); RH.modules.Options.ctl.ornament.scripts.OnClick()')
+    r.do('Fire("UNIT_CLASSIFICATION_CHANGED", "target")')
+    r.expect(f"RH.db.ornament == false and not {o}.shown and {C}.foe.emblem.shown", "ornament off: small emblem back")
+
+    # Interrupt bubble: urgency pulse in colour only.
+    r.do("""inCombat = true; Fire("PLAYER_REGEN_DISABLED")
+STATE.casting = true; STATE.notInt = false; Fire("UNIT_SPELLCAST_START", "target"); Advance(0.1)
+P1 = RH.modules.Reminders.bubble.phase; Advance(0.12); P2 = RH.modules.Reminders.bubble.phase""")
+    r.expect(f"{R}.bubble.urgent and P1 ~= P2 and {R}.bubble.halo.shown", "urgency glow pulses")
+    r.do('STATE.casting = false; Fire("UNIT_SPELLCAST_STOP", "target"); Advance(0.1)')
+    r.expect(f"not {R}.bubble.shown and {C}.core.pops.points[1][2] == {C}.core", "bubble gone, pops back in place")
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED")')
+
+    # Poisons.
+    PZ = "RH.modules.Poisons"
+    r = Run("poisons")
+    r.do("STATE.items = { [2892] = 5, [8928] = 3 }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"{PZ}.slots.mh.state == 'empty' and {PZ}.slots.oh.state == 'empty' and RogueHUDPoisons.shown", "no poison: empty slots")
+    r.expect(f"{PZ}.slots.mh.attrs.macrotext1 == '' and RogueHUDPoisonNext.attrs.macrotext1 == ''", "no history: nothing to apply yet")
+    r.do("RogueHUDPoisonMH.scripts.PreClick(RogueHUDPoisonMH)")
+    r.expect("RogueHUDPoisonPicker.shown and RogueHUDPoisonPick1.item == 8928 and RogueHUDPoisonPick2.item == 2892",
+             "first use: picker lists the poisons carried")
+    r.expect("RogueHUDPoisonPick1.attrs.macrotext1 == '/use [nocombat] item:8928\\n/use [nocombat] 16'", "picker buttons apply to the hand")
+    r.do("RogueHUDPoisonPick2.scripts.PostClick(RogueHUDPoisonPick2)")
+    r.expect("RogueHUDDB.poisons.mh == 2892 and not RogueHUDPoisonPicker.shown", "choice remembered")
+    # The poison is applied: count drops, enchant appears -> learned.
+    r.do('STATE.items[2892] = 4; STATE.enchant.mh = { left = 3600000, id = 7 }; Fire("UNIT_INVENTORY_CHANGED", "player"); Fire("BAG_UPDATE_DELAYED")')
+    r.expect(f"RogueHUDDB.poisons.known[7] == 2892 and RogueHUDDB.poisons.dur.mh == 3600 and {PZ}.slots.mh.state == 'on'",
+             "learned: enchant 7 = item 2892, full length")
+    r.expect(f"{PZ}.slots.mh.time.text == '1 h' and {PZ}.slots.mh.attrs.macrotext1 == '' and {PZ}.slots.mh.attrs['shift-macrotext1']:find('item:2892')",
+             "on: no plain re-apply (no replace question), shift forces")
+    r.do('STATE.enchant.mh.left = 200000; Advance(1.1)')
+    r.expect(f"{PZ}.slots.mh.state == 'soon' and {PZ}.slots.mh.attrs.macrotext1 == '/use [nocombat] item:2892\\n/use [nocombat] 16'",
+             "ending soon: plain click re-applies")
+    # Learning by watching (manual application on the off hand).
+    r.do('STATE.items[8928] = 2; STATE.enchant.oh = { left = 1800000, id = 9 }; Fire("UNIT_INVENTORY_CHANGED", "player")')
+    r.expect("RogueHUDDB.poisons.oh == 8928 and RogueHUDDB.poisons.known[9] == 8928", "off hand learned from bags + enchant")
+    r.do('STATE.enchant.mh = nil; Fire("UNIT_INVENTORY_CHANGED", "player")')
+    r.expect(f"{PZ}.slots.mh.state == 'empty' and RogueHUDPoisonNext.attrs.macrotext1 == '/use [nocombat] item:2892\\n/use [nocombat] 16'",
+             "missing main hand: the binding button targets it")
+    r.do('STATE.items[2892] = 0; STATE.items[20844] = 2; Fire("BAG_UPDATE_DELAYED")')
+    r.expect(f"{PZ}.ItemFor('mh') == 20844 and {PZ}.slots.mh.attrs.macrotext1:find('item:20844')", "highest rank of the family when the exact one is gone")
+    r.do('STATE.items[20844] = 0; STATE.items[8928] = 0; STATE.items = {}; Fire("BAG_UPDATE_DELAYED")')
+    r.expect(f"{PZ}.slots.mh.state == 'nobag' and {PZ}.slots.mh.attrs.macrotext1 == ''", "no poison in the bags: nothing to click")
+    r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED"); STATE.items[2892] = 3; Fire("BAG_UPDATE_DELAYED"); Advance(1.1)')
+    r.expect(f"{PZ}.slots.mh.attrs.macrotext1 == '' and RogueHUDPoisons.alpha == 0.45", "combat: attributes untouched, dimmed")
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED")')
+    r.expect(f"{PZ}.slots.mh.attrs.macrotext1:find('item:2892') ~= nil", "after combat: attributes updated")
+    r.expect("_G['BINDING_NAME_CLICK RogueHUDPoisonNext:LeftButton'] == 'Appliquer le poison manquant' and BINDING_HEADER_ROGUEHUD == 'RogueHUD'",
+             "key binding names")
+
+    # Lockpick.
+    LK = "RH.modules.Lockpick"
+    r = Run("crochetage")
+    r.do("STATE.lockSkill = 150; STATE.bags = { [0] = { [3] = { id = 4633, locked = true, need = 75 }, [5] = { id = 4636, locked = true, need = 225 } } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do("RH.db.lockpickAutoOpen = false")          # two-press flow here; one-click flow in batch51_runs
+    LB = "RogueHUDLockpick"
+    r.expect(f"{LB}.shown and {LB}.state == 'locked' and {LB}.count.text == '1'", "locked box: shown; the box above the skill is not counted")
+    r.expect(f"{LB}.attrs.type1 == 'spell' and {LB}.attrs.spell1 == 1804 and {LB}.attrs['target-bag'] == 0 and {LB}.attrs['target-slot'] == 3 and {LB}.attrs.macrotext1 == nil",
+             "pick: the game's own secure spell + target-bag / target-slot path, no macro")
+    r.expect(f"{LK}.boxes[2].tooFar == true", "box above the skill skipped")
+    # Pick Lock succeeds: the tooltip still says locked, our own record says open.
+    r.do(f'{LB}.scripts.PreClick({LB}); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1804)')
+    r.expect(f"{LB}.state == 'open' and {LB}.attrs.type1 == 'item' and {LB}.attrs.item1 == '0 3' and {LB}.glyph.texture:find('lockbox%-open') and {LB}.count.text == '1'",
+             "unlocked: next click opens it, count unchanged until it is looted")
+    r.expect("RogueHUDDB.diag.lockpick and #RogueHUDDB.diag.lockpick >= 2", "diag: click and unlock recorded")
+    r.do('STATE.bags[0][3] = nil; STATE.lockSkill = 300; Fire("BAG_UPDATE_DELAYED")')
+    r.expect(f"{LB}.state == 'locked' and {LB}.attrs['target-slot'] == 5 and {LB}.count.text == '1'", "looted: next box, count dropped")
+    # The game refuses (skill too low on a client where it cannot be read): skipped.
+    r.do(f'STATE.lockSkill = nil; {LB}.scripts.PreClick({LB}); Fire("UNIT_SPELLCAST_FAILED", "player", "c", 1804)')
+    r.expect(f"not {LB}.shown", "refused box skipped: nothing left to do")
+    r.do('STATE.bags[0][6] = { id = 4632, locked = true }; Fire("BAG_UPDATE_DELAYED")')
+    r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED"); STATE.bags[0][6] = nil; Fire("BAG_UPDATE_DELAYED")')
+    r.expect(f"{LB}.attrs['target-slot'] == 6 and {LB}.alpha == 0.42", "combat: untouched, dimmed")
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED")')
+    r.expect(f"not {LB}.shown and {LB}.attrs.type1 == nil", "none left: hidden")
+    # Preview, edit mode, settings.
+    r.do('Slash("test")')
+    r.expect("RogueHUDLockpick.shown and RH.modules.Poisons.slots.mh.state == 'on' and RH.modules.Reminders.bubble.shown",
+             "preview: utilities and interrupt bubble")
+    r.do("Advance(11)")
+    r.expect("not RogueHUDLockpick.shown and not RH.modules.Reminders.bubble.shown", "preview ends")
+    r.do('Slash("edition")')
+    r.expect("RH.modules.Edit.handles.poisons.shown and RH.modules.Edit.handles.lockpick.shown and RH.modules.Edit.handles.intr.shown",
+             "edit mode: Poisons, Crochetage, Interruption")
+    r.do('RH.modules.Edit.SetOffset("poisons", -10, 5); RH.modules.Edit.Toggle(false)')
+    r.expect("RogueHUDPoisons.points[1][4] == -22 and RogueHUDPoisons.points[1][5] == -23", "poisons moved")
+    r.do('Slash(""); RH.modules.Options.ctl.poisons.scripts.OnClick(); RH.modules.Options.ctl.lockpick.scripts.OnClick()')
+    r.expect("RH.db.poisonsWidget == false and not RogueHUDPoisons.shown and RH.db.lockpick == false", "utility checkboxes")
+    r.expect("RogueHUDDB.diag.utils and #RogueHUDDB.diag.utils > 0 and RogueHUDDB.diag.utils[1].weapon.mhHas ~= nil",
+             "diag: weapon enchant and container returns recorded")
+
+
+def colour_runs():
+    """The visible colour of each bar in each dressing is the palette colour (never white)."""
+    C = "RH.modules.Console"
+    r = Run("couleurs des barres")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    for skin in ("satin", "lame", "braise", "aplat"):
+        r.do(f'Slash("habillage {skin}")')
+        for bar, kind in (("me.hp", "meHp"), ("foe.hp", "foeHp"), ("me.energy", "energy")):
+            pal = "BRAISE" if skin == "braise" else "PALETTE"
+            r.expect(f"""(function()
+                local b, P = {C}.{bar}, RH.modules.Bars.{pal}.{kind}
+                if not (b.color and math.abs(b.color[1] - P.c[1]) < 1e-6 and math.abs(b.color[2] - P.c[2]) < 1e-6
+                        and math.abs(b.color[3] - P.c[3]) < 1e-6) then return false end
+                if b.color[1] == 1 and b.color[2] == 1 and b.color[3] == 1 then return false end
+                if '{skin}' == 'aplat' then return not b.paint.shown end
+                return b.paint.shown and b.paint.gradient ~= nil
+            end)()""", f"{skin}: {bar} shows its palette colour")
+    r.expect(f"{C}.me.hp.ghost.color ~= nil and {C}.core.pips[1].color ~= nil and RH.modules.CastBar.bar.color ~= nil and RH.modules.PlayerCast.bar.color ~= nil",
+             "ghost, pips and cast bars coloured through SetStatusBarColor")
+    # Spark kept inside the fill; points text inward on a backing.
+    r.expect(f"{C}.me.hp.spark.points[1][1] == 'TOPLEFT' and {C}.me.hp.spark.points[1][3] == 'TOPLEFT' and {C}.foe.hp.spark.points[1][1] == 'TOPRIGHT'",
+             "spark inside the fill, at its leading edge")
+    r.expect(f"{C}.me.hp.pts.points[1][4] == 10 and {C}.foe.hp.pts.points[1][4] == -10 and {C}.me.hp.ptsBack == nil",
+             "health points set inward, no backing box")
+
+
+def batch5_runs():
+    """0.5: dressed pips and elements, SnD size, alpha audit, heal watermark, poison time, picker, lockpick badge."""
+    C = "RH.modules.Console"
+    r = Run("habillage 0.5")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    pip = f"{C}.core.pips[1]"
+    shapes = {"satin": "pill", "lame": "slant", "braise": "round", "aplat": "pill"}
+    for skin in ("satin", "lame", "braise", "aplat"):
+        r.do(f'Slash("habillage {skin}")')
+        shape = shapes[skin]
+        fill = "flat" if skin == "aplat" else "fill"
+        r.expect(f"{pip}.bg.texture:find('pip%-{shape}%-track$') and {pip}.barTexture.texture:find('pip%-{shape}%-{fill}$') and {pip}.shape == '{shape}'",
+                 f"{skin} pips: {shape} textures")
+        r.expect(f"(not {pip}.border or not {pip}.border[1].shown) and not ({pip}.sheen and {pip}.sheen.shown)", f"{skin} pips: no square border, no overlay")
+        if skin == "braise":
+            r.expect(f"{C}.core.slot.glow.alpha == 0.15", "braise slot warm glow")
+        # Alpha audit: no additive layer left visible by a skin apply.
+        r.expect(f"{C}.me.hp.flash.alpha == 0 and {C}.foe.hp.flash.alpha == 0 and {C}.core.ding.alpha == 0 and not {C}.core.ding.shown",
+                 f"{skin}: heal flash and combo ding stay invisible")
+        if skin != "braise":
+            r.expect(f"{C}.me.hp.lowGlow.alpha == 0", f"{skin}: low-health glow invisible")
+        r.expect("not RH.modules.Reminders.bubble.shown and RH.modules.Poisons.slots.mh.glow.alpha == 0", f"{skin}: bubble and poison glow hidden")
+        r.expect(f"RH.modules.CastBar.bar.sheen ~= nil and RH.modules.PlayerCast.bar.sheen ~= nil and {C}.core.slot.topLine ~= nil",
+                 f"{skin}: cast bars and slot dressed")
+        r.expect(f"(function() for _, f in ipairs({C}.allIcons) do if not f.topLine then return false end end return #{C}.allIcons > 10 end)()",
+                 f"{skin}: every icon dressed")
+    r.do('Slash("habillage satin")')
+    # Colour code intact on dressed pips.
+    r.do('STATE.target = true; STATE.targetCP = 4; Fire("PLAYER_TARGET_CHANGED"); Fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS"); Advance(0.1)')
+    r.expect(f"{pip}.color[1] == {C}.COMBO_COLORS.four[1] and {pip}.barTexture.texture:find('pip%-pill%-fill$')", "4 points: amber tint on the satin pill")
+    # Slice and Dice at the row's icon size.
+    A, CD = "RH.modules.Auras", "RH.modules.Cooldowns"
+    r.expect(f"{A}.sndHolder.width == {CD}.size and {CD}.size == {CD}.IconSize() and RH.modules.Auras.containers.snd.frame.height == {CD}.size",
+             "SnD holder and container at the cooldown icon size")
+    r.expect(f"{A}.containers.snd.frame.groups.rhudsnd.buttons[1].width == {CD}.size", "SnD aura button sized like the cooldown icons")
+    r.do('Slash("largeur 250")')
+    r.expect(f"{A}.sndHolder.width == {CD}.size and {A}.containers.snd.frame.groups.rhudsnd.buttons[1].width == {CD}.size",
+             "still equal after a width change")
+    r.expect(f"{A}.containers.snd.frame.groups.rhudsnd.buttons[1].topLine ~= nil", "SnD button: top highlight like its neighbours")
+    # Heal watermark: levels and geometry on the reverse-filled player bar.
+    H = "RH.modules.HealOverlay"
+    r.expect(f"{C}.me.hp.text._level >= {C}.me.hp._level + 10", "text layer well above any overlay")
+    r.expect(f"{H}.clip._level > {C}.me.hp._level and {H}.clip._level < {C}.me.hp.text._level", "watermark above the fill, below the text")
+    r.expect(f"{H}.clip.points[1][2] == {C}.me.hp and {H}.clip.points[1][1] == 'TOPLEFT' and {H}.clip.points[2][2] == {C}.me.hp.fill and {H}.clip.points[2][3] == 'BOTTOMLEFT'",
+             "clip covers outer edge -> fill's free edge")
+    r.expect(f"{H}.direct.points[1][1] == 'TOPRIGHT' and {H}.direct.points[1][2] == {C}.me.hp.fill and {H}.direct.reverse and {H}.direct.width == 250",
+             "direct layer: full bar wide, at the free edge, filling outward")
+    r.expect(f"{H}.othersClip.points[2][2] == {H}.direct.barTexture and {H}.others.points[1][2] == {C}.me.hp.fill and {H}.others.reverse",
+             "others layer: from the same edge, in a clip that starts where our own heals end")
+    r.expect(f"{H}.hot.points[1][2] == {H}.others.barTexture", "hot layer continues after everyone's heals")
+    r.expect(f"issecretvalue({H}.direct.value) and {H}.direct.max == 1000 and issecretvalue({H}.others.value) and {H}.hot.value == 0 and {H}.source == 'UnitGetIncomingHeals'",
+             "native incoming heals (hidden) passed straight to the widgets")
+    r.expect("RogueHUDDB.diag.heal and RogueHUDDB.diag.heal[1].source == 'UnitGetIncomingHeals'", "diag: heal source recorded")
+    r.do('RH.modules.Options.Open(); RH.modules.Options.ctl.heal.scripts.OnClick()')
+    r.expect(f"RH.db.healOverlay == false and not {H}.clip.shown", "checkbox turns it off")
+    r.do('RH.modules.Options.ctl.heal.scripts.OnClick()')
+    r.do('Slash("test")')
+    r.expect(f"{H}.hot.value == 18 and {H}.direct.value == 12", "sample in the preview")
+    r.do("Advance(11)")
+
+    r = Run("soins DoesItDie", healApi=True)
+    r.do("HEAL.own = 40" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"{H}.source == 'UnitGetIncomingHeals' and PlainOf({H}.direct.value) == 40 and PlainOf({H}.others.value) == 100 and {H}.hot.value == 0 and HEAL_CB.RogueHUD == nil",
+             "HealPrediction API loaded: no longer a source (own 40, everyone 100, its hot 250 unused)")
+    r.expect("RogueHUDDB.diag.heal[1].api == 'HealPrediction found' and RogueHUDDB.diag.heal[1].getIncoming.direct == 'number secret' and RogueHUDDB.diag.heal[1].incomingOwn == 'number secret'",
+             "diag: its numbers kept as a cross-check, beside ours")
+
+    # Poison time units and the picker.
+    PZ = "RH.modules.Poisons"
+    r = Run("poisons 0.5")
+    r.do("STATE.items = { [2892] = 5, [8928] = 3, [6947] = 1 }; STATE.bags = { [0] = { [2] = { id = 4633, locked = true } } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do('STATE.enchant.mh = { left = 58000, id = 99 }; Fire("UNIT_INVENTORY_CHANGED", "player")')
+    r.expect(f"{PZ}.slots.mh.state == 'other' and {PZ}.slots.mh.time.text == '' and RogueHUDDB.poisons.dur.mh == nil",
+             "unknown 58 s enchant: no poison look, no time, no learned length")
+    r.do('RogueHUDDB.poisons.mh = 2892; RogueHUDDB.poisons.known[7] = 2892; STATE.enchant.mh = { left = 3180000, id = 7 }; Fire("UNIT_INVENTORY_CHANGED", "player")')
+    r.expect(f"{PZ}.slots.mh.state == 'on' and {PZ}.slots.mh.time.text == '53 m'", "3 180 000 ms: '53 m', not ending soon")
+    # Measured in game: the raw time is milliseconds and is the reference; it reads 0 for a moment
+    # right after applying, and only then the tooltip is used, if plausible.
+    r.do('STATE.enchant.mh.left = 0; STATE.weaponTip = { [16] = "Poison mortel (53 min)" }; Fire("UNIT_INVENTORY_CHANGED", "player")')
+    r.expect(f"{PZ}.slots.mh.state == 'on' and {PZ}.slots.mh.time.text == '53 m' and {PZ}.lastRead.mh.raw == 0",
+             "raw time 0 just after applying: the tooltip's time is shown")
+    r.do('STATE.enchant.mh.left = 1789478; STATE.weaponTip = { [16] = "Poison mortel (250 h)" }; Fire("UNIT_INVENTORY_CHANGED", "player")')
+    r.expect(f"{PZ}.slots.mh.time.text == '29 m' and RogueHUDDB.poisons.dur.mh <= 7200",
+             "a wild tooltip read never replaces the game's own time nor the learned length")
+    r.do('STATE.enchant.mh.left = 3180000; STATE.weaponTip = nil; Fire("UNIT_INVENTORY_CHANGED", "player")')
+    # Picker buttons act on the click (one click applies) and a right click on a slot opens the picker.
+    r.do('STATE.enchant.oh = nil; RH.modules.Poisons.PreClick(RH.modules.Poisons.slots.mh, "RightButton")')
+    r.expect("RogueHUDPoisonPicker.shown and RogueHUDPoisonPick1.attrs.useOnKeyDown == false and RogueHUDPoisonPick1.attrs.macrotext1:find('16', 1, true)",
+             "right click: picker for that hand, its buttons apply on the click itself")
+    r.do('RH.modules.Poisons.PreClick(RH.modules.Poisons.slots.mh, "RightButton")')
+    r.expect("not RogueHUDPoisonPicker.shown", "right click again closes it")
+    r.do('STATE.weaponTip = nil; STATE.enchant.mh.left = 240000; Advance(1.1)')
+    r.expect(f"{PZ}.slots.mh.state == 'soon' and {PZ}.slots.mh.time.text == '4 m'", "under 5 minutes: soon")
+    r.do('STATE.enchant.mh = nil; STATE.enchant.oh = nil; Fire("UNIT_INVENTORY_CHANGED", "player")')
+    # Picker for the off hand (no history).
+    r.do("RogueHUDPoisonOH.scripts.PreClick(RogueHUDPoisonOH)")
+    pk = "RogueHUDPoisonPicker"
+    r.expect(f"{pk}.shown and {pk}.alpha == 1 and {pk}.bg.alpha == 1 and RogueHUDPoisonPickerCatcher.shown", "picker: opaque, with an outside-click catcher")
+    r.expect(f"{pk}.points[1][1] == 'TOPRIGHT' and {pk}.points[1][2] == RogueHUDLockpick and {pk}.points[1][3] == 'TOPLEFT' and {pk}.points[1][4] == -8 and {pk}.points[1][5] == -38",
+             "opens left of the lockpick button, aligned with slot II, 8 px gap")
+    r.do("RogueHUDPoisonOH.scripts.PreClick(RogueHUDPoisonOH)")
+    r.expect(f"not {pk}.shown and not RogueHUDPoisonPickerCatcher.shown", "same slot again: closed")
+    def reopen():
+        r.do("RogueHUDPoisonOH.scripts.PreClick(RogueHUDPoisonOH)")
+    reopen()
+    r.do(f'{pk}.scripts.OnMouseUp({pk}, "RightButton")')
+    r.expect(f"not {pk}.shown", "right click closes")
+    reopen()
+    r.do("RogueHUDPoisonPickerCatcher.scripts.OnClick(RogueHUDPoisonPickerCatcher)")
+    r.expect(f"not {pk}.shown", "click outside closes")
+    reopen()
+    r.expect("(function() for _, n in ipairs(UISpecialFrames) do if n == 'RogueHUDPoisonPicker' then return true end end end)()",
+             "Escape closes it (special frame)")
+    r.do(f"{pk}.close.scripts.OnClick()")
+    r.expect(f"not {pk}.shown", "× closes")
+    reopen()
+    r.do('RogueHUDDB.poisons.mh = nil; RogueHUDPoisonMH.attrs = nil; RH.modules.Poisons.OpenPicker(RH.modules.Poisons.HANDS[1])')
+    r.expect(f"{pk}.shown and {pk}.hand.key == 'mh' and {pk}.points[1][5] == 0", "the other slot's picker replaces it")
+    r.do("Advance(9)")
+    r.expect(f"not {pk}.shown", "closes after 8 s without interaction")
+    reopen()
+    r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED")')
+    r.expect(f"{pk}.alpha == 0", "combat start: hidden (alpha, secure children)")
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED")')
+    # Lockpick badge inside its own button, gap to the poison slots.
+    r.expect("RogueHUDLockpick.badge.points[1][1] == 'TOPLEFT' and RogueHUDLockpick.badge.points[1][2] == RogueHUDLockpick and RogueHUDLockpick.badge.width <= 30",
+             "badge inside the button's bounds")
+    r.expect(f"""(function()
+        -- default layout, x relative to the player column's left edge
+        local lockRight = RogueHUDLockpick.points[1][4]          -- TOPRIGHT at me.TOPLEFT + x
+        local boxLeft = RogueHUDPoisons.points[1][4] - 32         -- box TOPRIGHT at me.TOPLEFT + x, 32 wide
+        local badgeLeft, badgeRight = lockRight - 32 + 1, lockRight - 32 + 1 + RogueHUDLockpick.badge.width
+        return badgeRight < boxLeft and boxLeft - lockRight >= 8
+    end)()""", "badge never touches the poison slots; gap >= 8 px")
+
+
+def batch51_runs():
+    """0.5.1: pip visibility, own heals (bandage, food) and the leading piece, smooth range, one-click lockpick."""
+    C = "RH.modules.Console"
+    pip = f"{C}.core.pips[1]"
+    r = Run("points 0.5.1")
+    r.do(LOGIN + "Advance(0.5)")
+    r.lua.globals().RH = r.ns
+    r.expect(f"{pip}.alpha == 0", "out of combat, no point: pips hidden")
+    r.expect(f"{pip}.width == 12 and {pip}.height == 9", "pips 12 x 9")
+    r.do('STATE.target = true; STATE.targetCP = 2; Fire("PLAYER_TARGET_CHANGED"); Advance(0.4)')
+    r.expect(f"{pip}.alpha == 1", "a point: pips shown (faded in)")
+    r.do('STATE.targetCP = 0; Fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS"); Advance(0.1)')
+    r.expect(f"{pip}.alpha < 1 and {pip}.alpha > 0", "fading out")
+    r.do("Advance(0.4)")
+    r.expect(f"{pip}.alpha == 0", "faded out")
+    r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.5)')
+    r.expect(f"{pip}.alpha == {C}.PIP_IDLE_ALPHA", "in combat at 0: discreet empty tracks")
+    r.do('GetComboPoints = function() return MakeSecret(2) end; Fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS"); Advance(0.5)')
+    r.expect(f"{pip}.alpha == 1", "hidden count: shown")
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); GetComboPoints = function() return 0 end; Slash("conseils aucun"); Advance(0.5)')
+    r.expect(f"{pip}.width == 12 and {pip}.height == 9 and {pip}.alpha == 0", "advice off: same pip size; hidden at 0")
+    r.do('Slash("test"); Advance(0.5)')
+    r.expect(f"{pip}.alpha == 1", "preview: pips shown")
+    r.do("Advance(11)")
+    r.do('Slash("conseils rappels"); Slash("edition"); Advance(0.5)')
+    r.expect(f"{pip}.alpha == 1", "edit mode: pips shown")
+    r.do("RH.modules.Edit.Toggle(false)")
+
+    # Own heals.
+    H = "RH.modules.HealOverlay"
+    r = Run("soins propres", healApi=True)
+    r.do("""STATE.spellNames = { [746] = 'Premiers soins', [18610] = 'Premiers soins', [433] = 'Nourriture', [10256] = 'Nourriture' }
+STATE.desc = { [18610] = 'Rend 2 000 points de vie en 8 s.', [10256] = 'Restaure 61 points de vie en 18 s. Vous devez rester assis.' }""" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"{H}.Numbers(18610)[1] == 2000 and {H}.Numbers(18610)[2] == 8", "description read without words: 2 000 and 8")
+    r.do('MM0 = RH.modules.Console.me.hp.mmCount; Fire("UNIT_HEALTH", "player"); Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{C}.me.hp.mmCount == MM0", "health updates no longer reset the range (smooth easing kept)")
+    r.do('STATE.playerChannel = true; Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "c", 18610)')
+    r.expect(f"{H}.Own().kind == 'bandage' and {H}.Own().total == 2000 and {H}.Own().ticks == 10 and {H}.hot.value == 2000",
+             "bandage: total from the description, duration from the channel (10 s), 1 s ticks")
+    r.expect(f"{H}.source:find('own') and {C}.me.hp.noEase == true", "own bandage in the hot layer, bar steps")
+    r.do("Advance(1.05)")
+    r.expect(f"{H}.hot.value == 1800", "one tick later: 1 800 left")
+    r.do('Fire("UNIT_HEALTH", "player"); Advance(0.5)')
+    r.expect(f"{C}.me.hp.interp == nil and math.abs({H}.leadWidth - 300 * 200 / 1000 * 0.5) < 2 and {H}.lead.shown",
+             "leading piece: half a tick's width half-way to the next tick")
+    r.do('Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{H}.leadWidth > 25", "piece keeps growing between two ticks (a second event within half a period is ignored)")
+    r.do('STATE.playerChannel = false; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player"); Advance(0.1)')
+    r.expect(f"{H}.Own() == nil and {H}.hot.value == 0 and not {H}.lead.shown and {C}.me.hp.noEase == nil",
+             "channel stopped (or broken): own heal dropped")
+    r.expect("""(function() local s, t, e = false, false, false
+        for _, x in ipairs(RogueHUDDB.diag.healEvents) do
+            if x.what == 'start bandage' then s = true end
+            if x.what == 'tick bandage' then t = true end
+            if x.what:find('^stop bandage') then e = true end
+        end return s and t and e end)()""", "diag: start, tick and stop recorded with amounts")
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 10256)')
+    r.expect(f"{H}.Own().kind == 'food' and {H}.Own().total == 61 and {H}.Own().ticks == 6", "food: 61 over 18 s, 3 s ticks")
+    r.do("Advance(0.8)")
+    r.expect(f"{H}.Own() == nil", "food aura gone (readable out of combat): dropped")
+
+    # Lockpick, one click per box.
+    LB = "RogueHUDLockpick"
+    r = Run("crochetage en un clic")
+    r.do("STATE.bags = { [0] = { [3] = { id = 4633, locked = true }, [7] = { id = 4634, locked = true } } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"{LB}.count.text == '2' and {LB}.state == 'locked'", "two boxes to process")
+    r.do(f'{LB}.scripts.PreClick({LB}); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1804); Advance(0.2)')
+    r.expect("#USED == 0", "tooltip still reads locked: waiting (bag data lags the cast)")
+    r.do('STATE.bags[0][3].locked = false; Advance(0.3)')
+    r.expect("USED[1] == '0 3'", "unlocked: the addon opens that exact bag slot itself")
+    r.do('LOOT_ITEMS = 2; Fire("LOOT_READY")')
+    r.expect("#LOOTED == 2", "the loot window it caused is emptied")
+    r.do('STATE.bags[0][3] = nil; Fire("BAG_UPDATE_DELAYED")')
+    r.expect(f"{LB}.count.text == '1' and {LB}.attrs['target-slot'] == 7", "count drops; next box")
+    r.do('LOOT_ITEMS = 3; LOOTED = {}; Fire("LOOT_READY")')
+    r.expect("#LOOTED == 0", "someone else's loot window is left alone")
+    # Guards.
+    r.do(f'MerchantFrame:Show(); USED = {{}}; {LB}.scripts.PreClick({LB}); STATE.bags[0][7].locked = false; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1804); Advance(1.2)')
+    r.expect(f"#USED == 0 and {LB}.state == 'open'", "merchant open: never auto-used (it would be sold); button offers 'ouvrir'")
+    r.do(f'MerchantFrame:Hide(); {LB}.scripts.PreClick({LB}); LOOT_ITEMS = 1; LOOTED = {{}}; Fire("LOOT_READY")')
+    r.expect("#LOOTED == 1", "a click on an unlocked box: its loot taken too")
+    r.do('STATE.bags[0][7] = nil; STATE.bags[0][8] = { id = 4636, locked = true }; Fire("BAG_UPDATE_DELAYED")')
+    r.do(f'{LB}.scripts.PreClick({LB}); STATE.bags[0][8] = {{ id = 2589 }}; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1804); Advance(1.2)')
+    r.expect("#USED == 0", "slot content changed: not used")
+    r.do('STATE.bags[0][8] = { id = 4636, locked = true }; Fire("BAG_UPDATE_DELAYED")')
+    r.do(f'{LB}.scripts.PreClick({LB}); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1804); STATE.bags[0][8].locked = false; inCombat = true; Advance(1.2)')
+    r.expect("#USED == 0", "combat: not used")
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); RH.db.lockpickAutoOpen = false')
+    r.do('STATE.bags[0][9] = { id = 4637, locked = true }; Fire("BAG_UPDATE_DELAYED")')
+    r.expect("(function() for _, x in ipairs(RogueHUDDB.diag.lockpick) do if x.why == 'MerchantFrame' then return true end end end)()",
+             "diag: why an auto-open was skipped")
+
+
+def garrote_runs():
+    """0.5.2: Garrote suggested in the window opened by Ghostly Strike."""
+    R = "RH.modules.Reminders"
+    G = "RH.modules.Garrote"
+    r = Run("garrot")
+    r.do("STATE.desc = { [14278] = 'Une attaque qui inflige 125% des dégâts de l\\'arme et augmente l\\'esquive de 15 % pendant 7 s. Rapporte 1 point de combo.' }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"RH.SPELLS.garrote.known == 11290 and RH.db.reminders.garrote == 'lancer' and {G}.WindowFromDescription() == 7",
+             "Garrote resolved; one plausible number of seconds in the description: 7")
+    r.do('STATE.target = true; Fire("PLAYER_TARGET_CHANGED"); Advance(0.2)')
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 14278); Advance(0.2)')
+    r.expect(f"not {R}.garrote.shown", "out of combat: no suggestion")
+    r.do('Advance(7.2); inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.2)')
+    r.expect(f"{R}.layers.shank.shown and not {R}.garrote.shown", "in combat, no Ghostly Strike yet: Shank")
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 14278); Advance(0.3)')
+    r.expect(f"{R}.garrote.shown and not {R}.layers.shank.shown and {R}.garrote.name.text == 'Sort11290'", "after Ghostly Strike: Garrote, ahead of Shank")
+    r.expect(f"{R}.garrote.drainLeft > 0.9 and {R}.garrote.drainLeft < 1", "draining line running")
+    r.do("Advance(3)")
+    r.expect(f"{R}.garrote.drainLeft < 0.6 and {R}.garrote.drainLeft > 0.4", "line about half way after ~3.5 s of 7")
+    r.do("STATE.stealthed = true; Advance(0.2)")
+    r.expect(f"not {R}.garrote.shown", "never while stealthed")
+    r.do("STATE.stealthed = false; Advance(0.2)")
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11290); Advance(0.2)')
+    r.expect(f"not {R}.garrote.shown and {G}.endReason == 'garrote cast' and {R}.layers.shank.shown", "ends on our Garrote cast")
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 14278); Advance(7.2)')
+    r.expect(f"not {R}.garrote.shown and {G}.endReason == 'window end'", "ends when the window ends")
+    r.do('RH.db.garroteWindow = 4; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 14278)')
+    r.expect(f"{G}.endAt - {G}.startAt == 4", "window setting honoured")
+    r.do('STATE.unusable = { [11290] = true }; Advance(0.6)')
+    r.expect(f"{R}.garrote.shown", "unusable for lack of energy: kept")
+    r.do('STATE.unusable = nil; STATE.blocked = { [11290] = true }; Advance(0.3)')
+    r.expect(f"not {R}.garrote.shown and {G}.endReason == 'not usable'", "usable flag off for another reason: ended")
+    r.do('STATE.blocked = nil; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 14278); STATE.target = false; Fire("PLAYER_TARGET_CHANGED"); Advance(0.2)')
+    r.expect(f"{G}.endReason == 'target lost' and not {R}.garrote.shown", "ends when the target is lost")
+    r.do('STATE.target = true; Fire("PLAYER_TARGET_CHANGED"); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 14278); inCombat = false; Fire("PLAYER_REGEN_ENABLED")')
+    r.expect(f"{G}.endReason == 'combat end'", "ends with combat")
+    r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED"); RH.db.reminders.garrote = "off"; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 14278); Advance(0.2)')
+    r.expect(f"not {R}.garrote.shown", "level off: hidden")
+    r.do('RH.db.reminders.garrote = "savoir"; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 14278); Advance(0.1)')
+    r.expect(f"not {R}.garrote.shown and RH.modules.Console.core.pops:IsShown()", "level 'savoir': a pop, no slot")
+    r.expect("""(function() local g, u0, u05, u1, c = false, false, false, false, false
+        for _, x in ipairs(RogueHUDDB.diag.garrote) do
+            if x.ev == 'ghostly' then g = true end
+            if x.ev == 'usable' and x.at == 0 then u0 = true end
+            if x.ev == 'usable' and x.at == 0.5 then u05 = true end
+            if x.ev == 'usable' and x.at == 1 then u1 = true end
+            if x.ev == 'garrote cast' then c = true end
+        end return g and u0 and u05 and u1 and c end)()""", "diag: cast, usable flag at 0 / 0.5 / 1 s, Garrote cast")
+    r.expect("(function() for _, x in ipairs(RogueHUDDB.diag.garrote) do if x.ev == 'description' and x.numbers == '125 15 7 1' then return true end end end)()",
+             "diag: description numbers (percentages left out of the window choice)")
+    r.do("STATE.desc[14278] = 'Pendant 10 s, puis 7 s.'")
+    r.expect(f"{G}.WindowFromDescription() == nil", "two plausible numbers: ambiguous, not used")
+    r.do('Slash(""); RH.modules.Options.ctl.garroteWindow.plus.scripts.OnClick()')
+    r.expect("RH.db.garroteWindow == 5 and RH.db.garroteWindowSet == true and RH.modules.Options.spellRows.garrote.shown and RH.modules.Options.garroteWindow.shown",
+             "settings: Garrote row and its window stepper")
+
+
+def rotation_runs():
+    """0.6.0: rotation mode."""
+    R = "RH.modules.Reminders"
+    RO = "RH.modules.Rotation"
+    U = "RH.modules.RotationUI"
+    r = Run("rotation faire fondre")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"{RO}.db.enabled == false and #{RO}.db.list == 2 and {RO}.db.list[1].name == 'Faire fondre' and {RO}.db.active == 1",
+             "new install: both templates, « Faire fondre » active, rotations off")
+    r.expect("RogueHUDRotationLabel.shown and RogueHUDRotationLabel.text.text == 'ROTATION COUPÉE' and RogueHUDRotationLabel.hole.shown",
+             "label: hollow diamond, rotation coupée")
+    def cast(i):
+        r.do(f'Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", {i}); Advance(0.45)')
+    def cur():
+        return f"{U}.cur and {U}.layer.shown and {U}.cur.key"
+    # Enable with a click on the label.
+    r.do("RogueHUDRotationLabel.scripts.OnClick(RogueHUDRotationLabel, 'LeftButton'); Advance(0.1)")
+    r.expect(f"{RO}.db.enabled and RogueHUDRotationLabel.text.text == 'FAIRE FONDRE' and {U}.toastText == 'Rotation : Faire fondre'",
+             "left click: on, toast")
+    # Before the pull: stealthed with a hostile target -> opener.
+    r.do('STATE.stealthed = true; STATE.target = true; STATE.targetCP = 0; Fire("PLAYER_TARGET_CHANGED"); Advance(0.2)')
+    r.expect(f"{cur()} == 'cheap' and {U}.cur.state == 'ready'", "pre-pull, stealthed: Coup bas")
+    r.do('STATE.stealthed = false; Advance(0.2)')
+    r.expect(f"not {U}.layer.shown and RH.modules.Console.core.slot.alpha == 0", "not stealthed, out of combat: nothing")
+    r.do('STATE.stealthed = true; Advance(0.2)')
+    cast(1833)
+    r.do('STATE.stealthed = false; STATE.targetCP = 2; inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.2)')
+    r.expect(f"{cur()} == 'hemo' and {RO}.TimerLeft('stun') > 3", "Coup bas cast: Hémorragie next; stun timer 4 s")
+    r.expect(f"{U}.state.ringAt ~= nil", "transition ring fired")
+    # 0.5.2's Garrote suggestion must not take the slot out of turn.
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 14278); Advance(0.45)')
+    r.expect(f"not {R}.garrote.shown and {cur()} == 'shank' and RH.modules.Garrote.Active()",
+             "Ghostly Strike cast out of order jumps after it (Rupture skipped: 2 points); the 0.5.2 Garrote window does not take the slot")
+    r.do("RH.modules.Rotation.Restart('test'); Advance(0.15)")
+    r.expect(f"{cur()} == 'hemo'", "restart: first step whose condition holds (no stealth: Hémorragie)")
+    cast(17348)
+    r.expect(f"{cur()} == 'ghostly'", "Frappe fantomatique next")
+    r.do("STATE.cooldowns[14278] = true; Advance(0.15)")
+    r.expect(f"{cur()} == 'shank'", "Frappe en recharge: passée ; Rupture passée (condition 5 points fausse) ; Surin")
+    r.do("STATE.cooldowns[1329549] = true; STATE.blocked = { [11290] = true }; RH.modules.Rotation.state.idx = 4; STATE.targetCP = 5; STATE.blocked[11275] = true; Advance(0.15)")
+    r.expect(f"{cur()} == 'rupture' and {U}.cur.state == 'energy'", "Rupture (attendre) not usable: waits, dimmed")
+    r.do("STATE.blocked = nil; STATE.cooldowns[1329549] = nil; STATE.targetCP = 3")
+    r.do("STATE.cooldowns[14278] = nil; RH.modules.Rotation.Restart('test'); Advance(0.15)")
+    cast(17348)
+    r.do("STATE.targetCP = 4"); cast(14278)
+    r.do("STATE.targetCP = 5; Advance(0.15)")
+    r.expect(f"{cur()} == 'rupture' and {U}.cur.state == 'ready'", "5 points: Rupture")
+    cast(11275)
+    r.do("STATE.targetCP = 0; Advance(0.15)")
+    r.expect(f"{RO}.TimerLeft('rupture') > 15 and {cur()} == 'shank'", "Rupture timer 16 s (5 points); Surin next")
+    # The user's case: no energy for Garrote right now -> Surin first (its place), then Garrot.
+    r.do("STATE.unusable = { [11290] = true }; Advance(0.15)")
+    r.expect(f"{cur()} == 'shank' and not {R}.garrote.shown", "Surin keeps its place before Garrot")
+    cast(1329549)
+    r.expect(f"{cur()} == 'garrote' and {U}.cur.state == 'energy' and {U}.layer.inner.alpha == 0.42", "Garrot inside the window, dimmed while energy is short")
+    r.expect(f"{U}.deadline and {U}.deadline.kind == 'gswin' and {U}.layer.dl.shown and {U}.layer.secs.text ~= ''", "deadline line + seconds (Ghostly window)")
+    r.do("STATE.unusable = nil; Advance(0.15)")
+    r.expect(f"{cur()} == 'garrote' and {U}.cur.state == 'ready'", "energy back: Garrot lit")
+    r.do("STATE.targetCP = 2"); cast(11290)
+    r.expect(f"{cur()} == 'hemo' and {RO}.state.idx == 7", "branch: under 5 points -> Hémorragie")
+    cast(17348)
+    r.expect(f"{RO}.state.idx == 7 and {cur()} == 'hemo'", "casting branch B keeps the branch")
+    r.do("STATE.targetCP = 5; Advance(0.15)")
+    r.expect(f"{cur()} == 'deathmark'", "5 points: Marque de la mort")
+    cast(1325758)
+    r.do("STATE.targetCP = 0; Advance(0.15)")
+    r.expect(f"{RO}.state.idx == 2 and {cur()} == 'hemo' and {RO}.TimerLeft('deathmark') > 0", "Ensuite: reprendre à l'étape 2")
+    # Timer expiry: Ghostly window gone -> Garrot skipped.
+    r.do("RH.modules.Rotation.state.idx = 6; Advance(0.15)")
+    r.expect(f"{RO}.state.idx == 7", "Garrot passé (fenêtre fermée)")
+    # Resets.
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); Advance(0.15)')
+    r.expect(f"{RO}.state.idx == 1", "combat end: back to step 1")
+    r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED"); RH.modules.Rotation.state.idx = 4; STATE.targetGuid = 2; Fire("PLAYER_TARGET_CHANGED"); Advance(0.15)')
+    r.expect(f"{RO}.state.idx == 2 and {cur()} == 'hemo'", "target changed: restart, no stealth opener")
+    r.do("RH.modules.Rotation.state.idx = 5; STATE.stealthed = true; Advance(0.25)")
+    r.expect(f"{cur()} == 'cheap'", "Vanish (stealth regained in combat): opener offered again")
+    r.do("STATE.stealthed = false; Advance(0.15)")
+    # Toggle / next by click, binding and slash, in combat.
+    r.do("RogueHUDRotationLabel.scripts.OnClick(RogueHUDRotationLabel, 'RightButton')")
+    r.expect(f"{RO}.db.active == 2 and {U}.toastText == 'Rotation : Stun lock' and RogueHUDRotationLabel.text.text == 'STUN LOCK'",
+             "right click in combat: next rotation")
+    r.do("RogueHUDRotationLabel.scripts.OnMouseWheel(RogueHUDRotationLabel, -1)")
+    r.expect(f"{RO}.db.active == 1", "mouse wheel: next")
+    r.do("RogueHUD_RotationToggle(); Advance(0.15)")
+    r.expect(f"not {RO}.db.enabled and {U}.toastText == 'Rotation coupée' and not {U}.layer.shown and {R}.layers.shank.shown",
+             "binding: off; 0.5.2 behaviour back (Surin suggested)")
+    r.do("RogueHUD_RotationNext()")
+    r.expect(f"{RO}.db.active == 2", "binding: next")
+    r.do('Slash("rotation on"); Slash("rotation faire fondre")')
+    r.expect(f"{RO}.db.enabled and {RO}.db.active == 1", "slash: on, by name")
+    r.do('Slash("rotation suivante"); Slash("rotation off")')
+    r.expect(f"{RO}.db.active == 2 and not {RO}.db.enabled", "slash: suivante, off")
+    r.expect("BINDING_NAME_ROGUEHUD_ROTATION_TOGGLE == 'Activer / couper la rotation' and BINDING_NAME_ROGUEHUD_ROTATION_NEXT == 'Rotation suivante'",
+             "binding names")
+    r.expect("""(function() local c, s, t, x = false, false, false, false
+        for _, e in ipairs(RogueHUDDB.diag.rotation) do
+            if e.ev == 'cast' then c = true end
+            if e.ev == 'skip' and e.why then s = true end
+            if e.ev == 'timer' then t = true end
+            if e.ev == 'reset' and e.why then x = true end
+        end return c and s and t and x end)()""", "diag: casts, skips with reason, timers, resets")
+
+    # Stun lock: stun condition, then free play (0.5.2 behaviour).
+    r = Run("rotation stun lock")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do('RH.modules.Rotation.db.active = 2; RH.modules.Rotation.SetEnabled(true)')
+    r.do('STATE.stealthed = true; STATE.target = true; Fire("PLAYER_TARGET_CHANGED"); Advance(0.2)')
+    cast(1833)
+    r.do('STATE.stealthed = false; inCombat = true; Fire("PLAYER_REGEN_DISABLED"); STATE.targetCP = 2; Advance(0.15)')
+    cast(17348); cast(14278)
+    r.do("STATE.targetCP = 4; Advance(0.15)")
+    r.expect(f"{cur()} == 'kidney' and {U}.deadline.kind == 'stun'", "Aiguillon perfide before the stun ends (blue line)")
+    r.do("Advance(RH.modules.Rotation.TimerLeft('stun') - 0.5)")
+    r.expect(f"{U}.deadline and {U}.deadline.kind == 'late'", "last second: red")
+    r.do("Advance(0.8)")
+    r.expect(f"{cur()} == 'garrote'", "stun over: Aiguillon passé, Garrot")
+    cast(11290); cast(1329549)
+    r.do("STATE.targetCP = 5; Advance(0.15)")
+    r.expect(f"{cur()} == 'rupture'", "Rupture last")
+    cast(11275)
+    r.expect(f"{RO}.state.free and not {U}.layer.shown and {R}.layers.shank.shown == false", "Ensuite: jeu libre; the slot goes back to 0.5.2 (Surin cooling here)")
+    r.do("STATE.cooldowns = {}; Advance(0.2)")
+
+    # Editor.
+    r = Run("éditeur de rotation")
+    r.do(LOGIN + 'Slash("")')
+    r.lua.globals().RH = r.ns
+    E = "RH.modules.RotationEditor"
+    r.expect(f"{E}.frame and {E}.pool.step[1].shown and {E}.pool.branch[7].shown", "editor: steps and branch row")
+    r.do(f"{E}.pool.step[2].down.scripts.OnClick()")
+    r.expect(f"{RO}.db.list[1].steps[2].s == 'ghostly' and {RO}.db.list[1].steps[3].s == 'hemo'", "▼ moves a step")
+    r.do(f"{E}.DragTo(3, 2)")
+    r.expect(f"{RO}.db.list[1].steps[2].s == 'hemo'", "drag (grip) moves it back")
+    r.do(f"{E}.frame.add.scripts.OnClick()")
+    r.expect(f"{E}.pool.pick[1].shown and (function() for _, b in ipairs({E}.pool.pick) do if b.key == 'ambush' and b.shown then return false end end return true end)()",
+             "picker: known spells only (Embuscade not known)")
+    r.do(f"(function() for _, b in ipairs({E}.pool.pick) do if b.key == 'evis' then b.scripts.OnClick() end end end)()")
+    r.expect(f"{RO}.db.list[1].steps[8].s == 'evis'", "step added")
+    r.do(f"(function() {E}.frame.add.scripts.OnClick() for _, b in ipairs({E}.pool.pick) do if b.key == 'branch' then b.scripts.OnClick() end end end)()")
+    r.expect(f"{RO}.db.list[1].steps[9].br == true", "branch added")
+    r.do(f"{E}.pool.branch[9].del.scripts.OnClick(); {E}.pool.step[8].del.scripts.OnClick()")
+    r.expect(f"#{RO}.db.list[1].steps == 7", "steps deleted")
+    r.do(f"{E}.pool.step[3].wait.buttons[1].scripts.OnClick(); {E}.pool.step[3].name.scripts.OnClick()")
+    r.expect(f"{RO}.db.list[1].steps[3].w == 'wait' and {E}.pool.step[3].edit.shown and {E}.pool.step[3].edit.note.text ~= nil",
+             "Attendre / Passer; row opened with the conditions and timer note")
+    r.do(f"{E}.pool.step[3].edit.radios[6].scripts.OnClick()")
+    r.expect(f"{RO}.db.list[1].steps[3].c == 'gswin'", "condition chosen from the radio list")
+    r.do(f"{E}.frame.after[2].scripts.OnClick()")
+    r.expect(f"{RO}.db.list[1].after.mode == 'free'", "Ensuite: jeu libre")
+    r.do(f"{E}.frame.reset.scripts.OnClick()")
+    r.expect(f"{RO}.db.list[1].steps[3].c == 'always' and {RO}.db.list[1].after.mode == 'repeat'", "Réinitialiser le modèle")
+    r.do(f"{E}.frame.bDup.scripts.OnClick()")
+    r.expect(f"#{RO}.db.list == 3 and {RO}.db.list[3].name == 'Faire fondre (copie)' and {E}.sel == 3", "Dupliquer")
+    r.do(f"{E}.frame.name:SetText('Ma rotation'); {E}.frame.name.scripts.OnEnterPressed({E}.frame.name)")
+    r.expect(f"{RO}.db.list[3].name == 'Ma rotation'", "Renommer")
+    r.do(f"{E}.frame.play.scripts.OnClick()")
+    r.expect(f"{RO}.db.active == 3", "Jouer celle-ci")
+    r.do(f"{E}.frame.bDel.scripts.OnClick()")
+    r.expect(f"#{RO}.db.list == 2 and {RO}.db.active == 1", "Supprimer")
+    r.do(f"{E}.frame.tpl[2].scripts.OnClick(); {E}.frame.bNew.scripts.OnClick()")
+    r.expect(f"#{RO}.db.list == 4 and {RO}.db.list[3].name == 'Stun lock' and {RO}.db.list[4].name == 'Nouvelle rotation'", "modèle, nouvelle")
+
+    # Corrupted saved data.
+    r = Run("rotation données abîmées")
+    r.do("RogueHUDDB = { rotations = { enabled = 'oui', active = 7, list = { { name = 5, steps = { { s = 'bogus' }, { s = 'hemo', c = 'zzz' }, 'junk', { br = true, a = 'hemo' } }, after = { mode = 'x', from = 99 } }, 'bad' } } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"#{RO}.db.list == 1 and {RO}.db.list[1].name == 'Rotation' and #{RO}.db.list[1].steps == 1 and {RO}.db.list[1].steps[1].c == 'always' and {RO}.db.list[1].after.mode == 'free' and {RO}.db.list[1].after.from == 1 and {RO}.db.active == 1 and {RO}.db.enabled == false",
+             "validated: bad steps dropped, defaults restored")
+    r.expect("(function() for _, e in ipairs(RogueHUDDB.diag.rotation) do if e.ev == 'validated' and e.dropped > 0 then return true end end end)()", "diag: repairs recorded")
+    r.do('RH.modules.Rotation.SetEnabled(true); STATE.target = true; inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.3)')
+    r.expect(f"{cur()} == 'hemo'", "repaired rotation plays")
+
+
+def readings_runs():
+    """0.6.0: fixes from the 0.5.2 in-game readings."""
+    H = "RH.modules.HealOverlay"
+    r = Run("relevés 0.5.2")
+    r.do("""STATE.spellNames = { [746] = 'Premiers soins', [18610] = 'Premiers soins' }
+STATE.desc = { [18610] = 'Rend 2504 points de vie en 8 s.' }
+STATE.items = { [2892] = 3 }; STATE.enchant = { mh = { left = 900000, id = 7 } }""" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RogueHUDDB.poisons.dur.mh == nil", "poison found half used at login: no full length learned")
+    r.expect("RH.modules.Poisons.STANDARD_DUR == 1800", "standard 30 min used for the sweep meanwhile")
+    r.do('STATE.playerChannel = true; Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "c", 18610); Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "c", 18610)')
+    r.expect("""(function() local n = 0 for _, e in ipairs(RogueHUDDB.diag.healEvents) do if e.what == 'start bandage' then n = n + 1 end end return n == 1 end)()""",
+             "channel start seen twice: one bandage")
+    r.do('Advance(0.5); Fire("UNIT_HEALTH", "player"); Advance(0.6)')
+    r.expect(f"{H}.lead.shown", "lead piece growing between ticks")
+    r.do("Advance(2)")
+    r.expect(f"not {H}.lead.shown and {H}.hot.value < 2504", "no tick for 1.5 periods (full health): no lead piece; watermark decays on the timer")
+
+
+def editor061_runs():
+    """0.6.1: menu popup, caret texture, glyphs, labels, loop editor, row pools."""
+    E = "RH.modules.RotationEditor"
+    RO = "RH.modules.Rotation"
+    r = Run("éditeur 0.6.1")
+    r.do(LOGIN + 'Slash("")')
+    r.lua.globals().RH = r.ns
+    # Drop-down: top-level, opaque, sized to its widest item, closed by every route.
+    r.do(f"{E}.pool.branch[7].cond.scripts.OnClick({E}.pool.branch[7].cond)")
+    pop = "RogueHUDMenuPopup"
+    r.expect(f"{pop}.shown and {pop}.strata == 'FULLSCREEN_DIALOG' and {pop}._level >= 100 and {pop}.bg.alpha == 1 and RogueHUDMenuCatcher.shown",
+             "menu: FULLSCREEN_DIALOG, opaque, with an outside-click catcher")
+    r.expect(f"{pop}.items[1].bg.alpha == 1 and {pop}.items[1].opaque", "menu items opaque")
+    r.expect(f"""(function()
+        for _, it in ipairs({pop}.items) do
+            if it.shown and it.label:GetStringWidth() + 16 > it.width then return false end
+        end
+        return {pop}.width >= 200
+    end)()""", "panel as wide as its widest sentence")
+    r.do("RogueHUDMenuCatcher.scripts.OnClick(RogueHUDMenuCatcher)")
+    r.expect(f"not {pop}.shown", "click outside closes")
+    r.do(f"{E}.pool.branch[7].cond.scripts.OnClick({E}.pool.branch[7].cond); RogueHUDOptionsWindow.scroll.scripts.OnMouseWheel(RogueHUDOptionsWindow.scroll, -1)")
+    r.expect(f"not {pop}.shown", "scrolling the settings closes")
+    r.do(f"{E}.pool.branch[7].cond.scripts.OnClick({E}.pool.branch[7].cond); RogueHUDOptionsWindow:Hide(); if RogueHUDOptionsWindow.scripts.OnHide then RogueHUDOptionsWindow.scripts.OnHide(RogueHUDOptionsWindow) end")
+    r.expect(f"not {pop}.shown", "closing the window closes it")
+    r.do(f"RH.modules.Options.Open(); {E}.pool.branch[7].cond.scripts.OnClick({E}.pool.branch[7].cond); RogueHUDOptionsWindow.shown = false; Advance(0.1)")
+    r.expect(f"not {pop}.shown", "defensive: hidden whenever its owner is not visible")
+    r.do("RH.modules.Options.Open()")
+    r.expect("(function() for _, n in ipairs(UISpecialFrames) do if n == 'RogueHUDMenuPopup' then return true end end end)()", "Escape closes it")
+    # Caret texture, short labels fitting their buttons.
+    r.expect(f"{E}.pool.step[1].cond.arrow.texture:find('caret$') and {E}.pool.step[1].cond.arrow.objectType == 'Texture'", "caret is a texture")
+    r.expect(f"""(function()
+        for _, row in pairs({E}.pool.step) do
+            if row.shown and row.cond.label:GetStringWidth() > row.cond.width - 24 then return false end
+        end
+        for _, row in pairs({E}.pool.branch) do
+            if row.shown and row.cond.label:GetStringWidth() > row.cond.width - 24 then return false end
+        end
+        return true
+    end)()""", "closed condition labels fit before the caret")
+    r.do(f"{RO}.db.list[1].steps[6].c = 'gswin'; {E}.Refresh()")
+    r.expect(f"{E}.pool.step[6].cond.label.text == 'fenêtre de Frappe'", "short label on the closed button")
+    # Ensuite explanations and the priority loop editor.
+    r.expect(f"{E}.frame.after[1].note.text == 'La séquence recommence à cette étape.' and {E}.frame.after[3].note.text:find('première ligne')",
+             "one-line explanation for each choice")
+    r.do(f"{E}.frame.after[3].scripts.OnClick()")
+    r.expect(f"{RO}.db.list[1].after.mode == 'loop' and {E}.pool.loop[1].shown and #{RO}.db.list[1].after.loop == 4 and {RO}.db.list[1].after.loop[1].s == 'rupture'",
+             "loop selected: its default lines shown")
+    r.do(f"{E}.pool.loop[1].down.scripts.OnClick()")
+    r.expect(f"{RO}.db.list[1].after.loop[2].s == 'rupture'", "loop line moved")
+    r.do(f"{E}.frame.loopAdd.scripts.OnClick(); (function() for _, b in pairs({E}.pool.loopPick) do if b.key == 'evis' then b.scripts.OnClick() end end end)()")
+    r.expect(f"{RO}.db.list[1].after.loop[5].s == 'evis'", "loop line added from the known spells")
+    r.do(f"{E}.pool.loop[5].del.scripts.OnClick()")
+    r.expect(f"#{RO}.db.list[1].after.loop == 4", "loop line deleted")
+    r.do(f"{RO}.SetLoop(1, 1, 'c', 'cp3')")
+    r.expect(f"{RO}.db.list[1].after.loop[1].c == 'cp3'", "loop line condition")
+    # Rows never show both kinds; hidden rows keep nothing visible.
+    check = f"""(function()
+        local _, rot = {E}.sel, {RO}.db.list[{E}.sel or {RO}.db.active]
+        local n = #rot.steps
+        for k, row in pairs({E}.pool.step) do
+            local b = {E}.pool.branch[k]
+            if row.shown and b and b.shown then return false end
+            if k > n and row.shown then return false end
+            if row.shown and rot.steps[k].br then return false end
+        end
+        for k, b in pairs({E}.pool.branch) do
+            if k > n and b.shown then return false end
+            if b.shown and not rot.steps[k].br then return false end
+        end
+        return true
+    end)()"""
+    r.expect(check, "rows: one kind each")
+    r.do(f"{E}.sel = 2; {E}.Refresh()")
+    r.expect(check, "switched to Stun lock: no branch row left over")
+    r.do(f"{E}.sel = 1; {E}.Refresh(); {E}.pool.branch[7].up.scripts.OnClick()")
+    r.expect(check + f" and {RO}.db.list[1].steps[6].br", "branch moved up")
+    r.do(f"{E}.pool.branch[6].down.scripts.OnClick()")
+    r.expect(check + f" and {RO}.db.list[1].steps[7].br", "branch moved down")
+    r.do(f"{E}.pool.step[2].del.scripts.OnClick(); {E}.pool.step[2].del.scripts.OnClick()")
+    r.expect(check, "steps deleted")
+    r.do(f"{E}.frame.add.scripts.OnClick(); (function() for _, b in pairs({E}.pool.pick) do if b.key == 'hemo' then b.scripts.OnClick() end end end)()")
+    r.expect(check + f" and #{RO}.db.list[1].steps == 6", "step re-added")
+    # Lone arrow centred.
+    r.expect(f"{E}.pool.step[6].up.points[1][1] == 'LEFT' and not {E}.pool.step[6].down.shown", "last row: lone ▲ centred")
+    # Corrupted loop data.
+    r2 = Run("boucle abîmée")
+    r2.do("RogueHUDDB = { rotations = { enabled = false, active = 1, list = { { name = 'X', steps = { { s = 'hemo' } }, after = { mode = 'loop', loop = { { s = 'bogus' }, { s = 'shank', c = 'nope' }, 'junk' } } } } } }" + LOGIN)
+    r2.lua.globals().RH = r2.ns
+    r2.expect(f"#{RO}.db.list[1].after.loop == 1 and {RO}.db.list[1].after.loop[1].s == 'shank' and {RO}.db.list[1].after.loop[1].c == 'always'",
+              "loop validated")
+
+
+def auto_runs():
+    """0.7.0: automatic choice of the rotation from the target."""
+    RO = "RH.modules.Rotation"
+    A = "RH.modules.RotationAuto"
+    U = "RH.modules.RotationUI"
+    r = Run("rotation automatique")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    # Kind detection.
+    cases = [
+        ("STATE.target = true; STATE.tPlayer = true; STATE.tClass = 'MAGE'", "'MAGE'"),
+        ("STATE.tPlayer = true; STATE.tClass = 'secret'", "nil"),
+        ("STATE.tPlayer = true; STATE.tClass = nil", "nil"),
+        ("STATE.tPlayer = false; STATE.tPower = 0", "'caster'"),
+        ("STATE.tPlayer = false; STATE.tPower = 1", "'melee'"),
+        ("STATE.tPlayer = false; STATE.tPower = 'secret'", "nil"),
+        ("STATE.tPlayer = false; STATE.tPower = nil", "nil"),
+        ("STATE.tPlayer = 'secret'; STATE.tPower = 0", "nil"),
+    ]
+    for setup, want in cases:
+        r.do(setup)
+        r.expect(f"{A}.Kind() == {want}", f"kind: {setup} -> {want}")
+    r.expect(f"{RO}.db.autoPick == false and next({RO}.db.list[1].auto) == nil and next({RO}.db.list[2].auto) == nil",
+             "defaults: master off, no kind ticked")
+    # Exclusivity through the editor chips.
+    r.do('Slash("")')
+    E = "RH.modules.RotationEditor"
+    r.do(f"{E}.sel = 1; {E}.Refresh(); {E}.frame.chips[1].scripts.OnClick()")   # mêlée -> Faire fondre
+    r.do(f"{E}.sel = 2; {E}.Refresh(); {E}.frame.chips[9].scripts.OnClick(); {E}.frame.chips[1].scripts.OnClick()")  # mage + mêlée -> Stun lock
+    r.expect(f"{RO}.db.list[2].auto.MAGE and {RO}.db.list[2].auto.melee and not {RO}.db.list[1].auto.melee and {E}.frame.chips[1].selected",
+             "a kind belongs to one rotation: ticking it moves it")
+    r.do(f"{E}.sel = 1; {E}.Refresh(); {E}.frame.chips[2].scripts.OnClick()")   # lanceur -> Faire fondre
+    r.expect(f"{RO}.db.list[1].auto.caster", "caster chip on Faire fondre")
+    # Master switch off: nothing changes.
+    r.do('RH.modules.Rotation.SetEnabled(true); STATE.target = false; Fire("PLAYER_TARGET_CHANGED"); STATE.target = true; STATE.targetGuid = 10; STATE.tPlayer = true; STATE.tClass = "MAGE"; Fire("PLAYER_TARGET_CHANGED"); Advance(0.1)')
+    r.expect(f"{RO}.db.active == 1", "master switch off: no automatic change")
+    r.do('Slash("rotation auto on")')
+    r.expect(f"{RO}.db.autoPick and {RO}.db.active == 2 and {U}.toastText == 'Stun lock (mage)'", "switched on with a mage selected: Stun lock, short toast")
+    r.expect("RogueHUDRotationLabel.text.text == 'STUN LOCK · auto'", "label: · auto")
+    # Out of combat, new target of another kind.
+    r.do('STATE.targetGuid = 11; STATE.tPlayer = false; STATE.tPower = 0; Fire("PLAYER_TARGET_CHANGED"); Advance(0.1)')
+    r.expect(f"{RO}.db.active == 1 and {U}.toastText == 'Faire fondre (lanceur de sorts)'", "creature caster: Faire fondre")
+    r.do(f'{U}.toastText = nil; STATE.targetGuid = 12; STATE.tPower = 0; Fire("PLAYER_TARGET_CHANGED"); Advance(0.1)')
+    r.expect(f"{RO}.db.active == 1 and {U}.toastText == nil and RogueHUDRotationLabel.text.text == 'FAIRE FONDRE · auto'", "same rotation: no toast")
+    # Stealthed before the pull.
+    r.do('STATE.stealthed = true; STATE.targetGuid = 13; STATE.tPower = 1; Fire("PLAYER_TARGET_CHANGED"); Advance(0.1)')
+    r.expect(f"{RO}.db.active == 2", "stealthed, melee creature: Stun lock")
+    # In combat: no change mid-sequence on the same target; change on a new target.
+    r.do('STATE.stealthed = false; inCombat = true; Fire("PLAYER_REGEN_DISABLED"); STATE.tPower = 0; Fire("PLAYER_TARGET_CHANGED"); Advance(0.1)')
+    r.expect(f"{RO}.db.active == 2", "same target (same GUID) in combat: no change")
+    r.do('STATE.targetGuid = 14; Fire("PLAYER_TARGET_CHANGED"); Advance(0.1)')
+    r.expect(f"{RO}.db.active == 1 and {RO}.state.idx == 2", "new target in combat: rule applied, sequence restarted (first step that holds: no stealth)")
+    # Manual override until the next target.
+    r.do("RogueHUDRotationLabel.scripts.OnClick(RogueHUDRotationLabel, 'RightButton')")
+    r.expect(f"{RO}.db.active == 2 and {A}.manual and RogueHUDRotationLabel.text.text == 'STUN LOCK'", "manual choice: no · auto")
+    r.do("Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"{RO}.db.active == 2", "same target: the manual choice holds")
+    r.do("STATE.targetGuid = 15; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"{RO}.db.active == 1 and not {A}.manual", "next target: rules again")
+    # No rule for the kind: stays.
+    r.do("STATE.targetGuid = 16; STATE.tPlayer = true; STATE.tClass = 'PRIEST'; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"{RO}.db.active == 1", "no rule (prêtre): current rotation stays")
+    # Rotations off: nothing.
+    r.do("RH.modules.Rotation.SetEnabled(false); STATE.targetGuid = 17; STATE.tClass = 'MAGE'; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"{RO}.db.active == 1 and not {RO}.db.enabled", "rotations off: no automatic choice, not switched on")
+    # Binding and slash.
+    r.do("RogueHUD_RotationAuto()")
+    r.expect(f"not {RO}.db.autoPick and BINDING_NAME_ROGUEHUD_ROTATION_AUTO == 'Choix automatique de la rotation'", "binding toggles the master switch")
+    r.do('Slash("rotation auto on")')
+    r.expect(f"{RO}.db.autoPick", "slash auto on")
+    r.expect("""(function()
+        local k = RogueHUDDB.diag.targetKind
+        if not (k and #k >= 5) then return false end
+        local e = k[1]
+        if not (e.isPlayer and e.class and e.power and e.creature and e.classification and e.kind and e.combat ~= nil) then return false end
+        for _, x in ipairs(RogueHUDDB.diag.rotation) do if x.ev == 'target kind' then return true end end
+    end)()""", "diag: typed returns per new target, and the kind in diag.rotation")
+    # Corrupted auto tables.
+    r2 = Run("auto abîmé")
+    r2.do("RogueHUDDB = { rotations = { autoPick = 'yes', enabled = true, active = 1, list = { { name = 'A', steps = { { s = 'hemo' } }, auto = { MAGE = true, bogus = true, melee = 'x' } }, { name = 'B', steps = { { s = 'hemo' } }, auto = { MAGE = true, caster = true } }, { name = 'C', steps = { { s = 'hemo' } }, auto = 'junk' } } } }" + LOGIN)
+    r2.lua.globals().RH = r2.ns
+    r2.expect(f"{RO}.db.autoPick == false and {RO}.db.list[1].auto.MAGE and not {RO}.db.list[1].auto.bogus and not {RO}.db.list[1].auto.melee and not {RO}.db.list[2].auto.MAGE and {RO}.db.list[2].auto.caster and next({RO}.db.list[3].auto) == nil",
+              "auto tables validated: unknown kinds dropped, a kind kept in one rotation only")
+
+
+def kill_runs():
+    """0.8.0: « Mise à mort »: gate primitive, bleed slice, skull, execute, sources, suggestion."""
+    K = "RH.modules.Kill"
+    RUP = "Finisseur. 1 point : 300 en 8 s 2 points : 450 en 10 s 3 points : 600 en 12 s 4 points : 750 en 14 s 5 points : 900 en 16 s"
+    EVI = "Finisseur. 1 point : 100-140 2 points : 200-240 3 points : 300-340 4 points : 400-440 5 points : 500-540"
+    r = Run("mise à mort")
+    r.do("STATE.desc = { [11275] = '" + RUP + "', [11300] = '" + EVI + "' }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    # Gate primitive.
+    r.do("G = RH.SecretGate(UIParent, 24); G:SetSize(24, 24)")
+    r.do("G:Update(MakeSecret(100), 120)"); r.expect("GateShows(G)", "gate: threshold above the hidden value -> shown")
+    r.do("G:Update(MakeSecret(100), 100)"); r.expect("GateShows(G)", "gate: equal -> shown")
+    r.do("G:Update(MakeSecret(100), 80)"); r.expect("not GateShows(G)", "gate: below -> hidden")
+    r.do("G:Update(MakeSecret(100), nil)"); r.expect("not GateShows(G)", "gate: no threshold -> hidden")
+    r.do("G:Update(MakeSecret(100), 150)"); r.expect("GateShows(G) and G.threshold == 150", "gate: threshold changed")
+    r.expect("issecretvalue(G.bar.max)", "gate: the hidden value only goes to the widget")
+    # Description parsing (languages, thousands, ambiguous -> table).
+    r.expect(f"{K}.PerPoint({K}.Numbers(11300), 3)[3][1] == 300", "Eviscerate per point from the description")
+    r.do("STATE.desc[11299] = 'Finishing move: 1 point: 1,144-1,184 damage 2 points: 1,245-1,285 damage 3 points: 1,346-1,386 damage 4 points: 1,447-1,487 damage 5 points: 1,548-1,588 damage'")
+    r.expect(f"{K}.PerPoint({K}.Numbers(11299), 3)[1][1] == 1144", "English text, thousands separators joined")
+    # Bleed slice and skull (own estimate).
+    r.do('STATE.target = true; STATE.tHealth = 700; inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Fire("PLAYER_TARGET_CHANGED"); STATE.targetCP = 5; Advance(0.2)')
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11275); Advance(0.1)')
+    r.expect(f"{K}.source == 'parité' and math.abs({K}.state.bleed - 900) < 20", "own estimate: Rupture 5 points = 900 over 16 s")
+    sl = f"{K}.slice"
+    r.expect(f"{sl}.shown and {sl}.points[2][2] == RH.modules.Console.foe.hp.fill and {sl}.points[2][1] == 'BOTTOMRIGHT' and {sl}.bar.reverse and {sl}.bar.points[1][2] == RH.modules.Console.foe.hp.fill and issecretvalue({sl}.bar.max)",
+             "slice: inside the fill, at its leading edge, on the secret max")
+    r.expect(f"{K}.slice.bar.width == RH.modules.Console.foe.hp:GetWidth() and {K}.slice.bar.width > 0",
+             "slice bar has the health bar's width (two right anchors alone drew nothing in game)")
+    r.expect(f"{K}.slice.hatch ~= nil and {K}.slice.hatch.texture:find('hatch$') ~= nil", "slice is hatched")
+    r.expect(f"GateShows({K}.skull)", "skull: 900 x 0.95 = 855 >= 700 health")
+    r.do("Advance(4.5)")
+    r.expect(f"not GateShows({K}.skull)", "4.6 s later (2 ticks gone): 675 x 0.95 < 700 -> no skull")
+    r.do("STATE.tHealth = 500; Fire('UNIT_HEALTH', 'target'); Advance(0.1)")
+    r.expect(f"GateShows({K}.skull)", "lower health: skull again")
+    r.do("RH.db.killMarginMeasured = 30; Fire('UNIT_HEALTH', 'target'); Advance(0.1)")
+    r.expect(f"not GateShows({K}.skull)", "bigger margin: no skull")
+    r.do("RH.db.killMarginMeasured = 5")
+    # Execute marker and suggestion.
+    r.do("STATE.targetCP = 3; STATE.tHealth = 900; Fire('UNIT_POWER_UPDATE', 'player', 'COMBO_POINTS'); Advance(0.1)")
+    r.expect(f"{K}.marker.shown and {K}.marker.value == 300 and issecretvalue({K}.marker.max) and not GateShows({K}.exec) and not GateShows({K}.sug)",
+             "marker at the 3-point estimate (low end 300), health above: not lit")
+    r.do("STATE.targetCP = 5; Fire('UNIT_POWER_UPDATE', 'player', 'COMBO_POINTS'); Advance(0.1)")
+    r.expect(f"{K}.marker.value == 500", "marker moves with combo points")
+    r.do("STATE.tHealth = 400; Fire('UNIT_HEALTH', 'target'); Advance(0.1)")
+    r.expect(f"GateShows({K}.exec) and GateShows({K}.zone) and GateShows({K}.sug) and GateShows({K}.sugName)", "health under 450: execute lit, Éviscération suggested")
+    r.expect(f"{K}.sug._level > RH.modules.RotationUI.layer._level and {K}.sug._level > RH.modules.Reminders.layers.shank._level and {K}.sugName.text.text == 'Sort11300'",
+             "the suggestion covers the rotation step and the reminders")
+    r.do("RH.db.killSuggest = false; Advance(0.6)")
+    r.expect(f"not GateShows({K}.sug) and GateShows({K}.exec)", "suggestion setting off")
+    r.do("RH.db.killSuggest = true; STATE.targetCP = 0; Fire('UNIT_POWER_UPDATE', 'player', 'COMBO_POINTS'); Advance(0.6)")
+    r.expect(f"not {K}.marker.shown and not GateShows({K}.exec)", "0 points: no marker")
+    r.do("RH.db.killSlice = false; RH.db.killSkull = false; Advance(0.6)")
+    r.expect(f"not {K}.slice.shown and not GateShows({K}.skull)", "slice and skull settings off")
+    r.expect("""(function() local t, e, b = false, false, false
+        for _, x in ipairs(RogueHUDDB.diag.kill) do
+            if x.ev == 'thresholds' then t = true end
+            if x.ev == 'evis read' and x.source == 'description' then e = true end
+            if x.ev == 'bleed cast' then b = true end
+        end return t and e and b end)()""", "diag: thresholds, Eviscerate source, bleed casts")
+    # Ambiguous Eviscerate description -> table for the known rank.
+    r2 = Run("mise à mort table")
+    r2.do("STATE.desc = { [11300] = 'Finisseur qui inflige des dégâts.' }" + LOGIN)
+    r2.lua.globals().RH = r2.ns
+    r2.expect(f"{K}.Evis(5) == 833 and {K}.read.evisSource:find('table')", "ambiguous description: base table, said so")
+    # DoesItDiePlus's DoT API first, fallback when it cannot track.
+    r3 = Run("mise à mort DoesItDie", dotApi=True)
+    r3.do(LOGIN)
+    r3.lua.globals().RH = r3.ns
+    r3.do("DOT.dmg = 750; STATE.target = true; STATE.tHealth = 600; inCombat = true; Fire('PLAYER_REGEN_DISABLED'); Fire('PLAYER_TARGET_CHANGED'); Advance(0.6)")
+    r3.expect(f"{K}.source == 'DoesItDiePlus' and {K}.state.bleed == 750 and GateShows({K}.skull) and DOT_CB.RogueHUD ~= nil", "API source first; callback registered")
+    r3.do("DOT.can = false; Advance(0.6)")
+    r3.expect(f"{K}.source == 'parité' and {K}.state.bleed == 0", "cannot track: our estimate")
+    r3.do("DOT.can = true; DOT.list = { { spellID = 11275, expiresAt = now + 10 } }")
+    r3.expect("RH.modules.Rotation.Cond('norup') == false", "rotation: Rupture known active from its DoT list")
+    r3.do("DOT.list = {}")
+    r3.expect("RH.modules.Rotation.Cond('norup') == true", "nothing listed and no timer: not active")
+    # Preview phases.
+    r3.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Slash('test')")
+    r3.expect(f"{K}.testPhase == 1 and not GateShows({K}.skull)", "preview 1: bleeds")
+    r3.do("Advance(3.4)"); r3.expect(f"{K}.testPhase == 2 and GateShows({K}.skull)", "preview 2: bleeds kill")
+    r3.do("Advance(3.4)"); r3.expect(f"{K}.testPhase == 3 and GateShows({K}.exec)", "preview 3: execute")
+    r3.do("Advance(4)"); r3.expect(f"not {K}.testing", "preview ends")
+    # Settings.
+    r3.do('Slash("")')
+    r3.expect("RH.modules.Options.ctl.killSize and RH.modules.Options.killSource.text:find('DoesItDiePlus')", "settings: section and active source shown")
+    r3.do("RH.modules.Options.ctl.killSize.plus.scripts.OnClick()")
+    r3.expect("RH.db.killSize == 25 and RH.modules.Console.foe.killSlot.width == 25 * 2 + 4", "size setting applied")
+
+    # Auto-label refreshed at once when the automatic choice is switched.
+    RO, A = "RH.modules.Rotation", "RH.modules.RotationAuto"
+    r4 = Run("auto label")
+    r4.do(LOGIN)
+    r4.lua.globals().RH = r4.ns
+    r4.do(f"{RO}.SetEnabled(true); {RO}.db.list[2].auto.MAGE = true; STATE.target = true; STATE.tPlayer = true; STATE.tClass = 'MAGE'; Fire('PLAYER_TARGET_CHANGED'); RogueHUD_RotationNext(); RogueHUD_RotationNext()")
+    r4.expect(f"{RO}.db.active == 1 and RogueHUDRotationLabel.text.text == 'FAIRE FONDRE'", "hand-picked rotation")
+    r4.do('Slash("rotation auto on")')
+    r4.expect(f"{RO}.db.active == 2 and RogueHUDRotationLabel.text.text == 'STUN LOCK · auto'", "switched on: applied at once to the current target")
+    r4.do('Slash("rotation auto off")')
+    r4.expect("RogueHUDRotationLabel.text.text == 'STUN LOCK'", "switched off: label refreshed at once")
+    r4.do("STATE.target = false; Fire('PLAYER_TARGET_CHANGED'); Slash('rotation auto on')")
+    r4.expect("RogueHUDRotationLabel.text.text == 'STUN LOCK'", "on with no target: plain name, no · auto")
+
+
+RUP_FR = "Finisseur. 1 point : 300 en 8 s 2 points : 450 en 10 s 3 points : 600 en 12 s 4 points : 750 en 14 s 5 points : 900 en 16 s"
+EVI_FR = "Finisseur. 1 point : 100-140 2 points : 200-240 3 points : 300-340 4 points : 400-440 5 points : 500-540"
+GAR_FR = "Garrotte la cible, infligeant 600 points de dégâts en 18 s. Vous gagnez 1 point de combo."
+DM_FR = "Finisseur. Marque la cible pendant 6 s. 1 point : 10 % stockés, 300 au plus 2 points : 20 % stockés, 600 au plus 3 points : 30 % stockés, 900 au plus 4 points : 40 % stockés, 1200 au plus 5 points : 50 % stockés, 1500 au plus"
+DESCS = ("STATE.desc = { [11275] = '" + RUP_FR + "', [11300] = '" + EVI_FR + "', [11290] = '" + GAR_FR
+         + "', [1325758] = '" + DM_FR + "' }\n")
+FIGHT = 'STATE.target = true; STATE.tHealth = 5000; inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Fire("PLAYER_TARGET_CHANGED"); STATE.targetCP = 5; Advance(0.2)\n'
+
+
+def near(a, b):
+    return f"math.abs(({a}) - ({b})) < 0.01"
+
+
+def parity_runs():
+    """0.9.0: our numbers with DoesItDiePlus's method. Every expected value is
+    worked out by hand from its method (Core.lua remainingDamage/housekeep,
+    Modifiers.lua amplifiers, DeathMark.lua, Execute.lua), see the report."""
+    K, M = "RH.modules.Kill", "RH.modules.Kill.Model"
+    TOT = f"(select(1, {M}.Total('Creature-0-1')))"
+
+    def run(name, pre="", **cfg):
+        r = Run(name, **cfg)
+        r.do(DESCS + pre + LOGIN)
+        r.lua.globals().RH = r.ns
+        r.do(FIGHT)
+        return r
+
+    def cast(r, sid, cp=None):
+        if cp is not None:
+            r.do(f"STATE.targetCP = {cp}; Advance(0.1)")
+        r.do(f'Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", {sid})')
+
+    # A. Rupture 5 points: 900 over 16 s, a tick every 2 s (8 x 112.5).
+    r = run("parité rupture")
+    cast(r, 11275)
+    r.do("T0 = now")
+    r.expect(near(TOT, 900), "A1 cast: 8 ticks x 112.5 = 900")
+    r.expect(f"(function() local d = {M}.dots['Creature-0-1'].rupture return d.totalTicks == 8 and d.interval == 2 and d.nextTickAt == T0 + 2 end)()",
+             "A1 tick count and interval")
+    r.do("Advance(2.3)")
+    r.expect(near(TOT, 900), "A2 t+2.3: the tick due at 2 s still counted (gone only 0.45 s after its time)")
+    r.do("Advance(0.2)")
+    r.expect(near(TOT, 787.5), "A3 t+2.5: 7 ticks = 787.5")
+    r.do("Advance(1.2)")
+    r.do('Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(118), 1)')
+    r.expect(near(TOT, 675), "A4 t+3.7, hidden-amount hit 0.3 s before the 4 s tick: counted as it, 6 ticks = 675")
+    r.expect(f"{M}.dots['Creature-0-1'].rupture.ticksSeen == 1", "A4 tick seen by timing only")
+    r.do('Advance(0.1); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(118), 1)')
+    r.expect(f"{M}.dots['Creature-0-1'].rupture.ticksSeen == 1", "A5 second hit in the same slot: not a tick")
+    cast(r, 17348)
+    r.expect(near(TOT, 945), "A6 Hemorrhage: remaining ticks x 1.40 = 945")
+    r.do("Advance(13)")
+    r.expect(near(TOT, 0) + f" and {M}.dots['Creature-0-1'] == nil", "A7 past expiry + 0.45 s: gone")
+    r.expect(f"select(2, {K}.Bleed()) == 'parité'", "source: our numbers")
+
+    # B. Garrote: 600 over 18 s, every 3 s (6 x 100); refresh resets.
+    r = run("parité garrot")
+    cast(r, 11290)
+    r.expect(near(TOT, 600) + f" and {M}.dots['Creature-0-1'].garrote.totalTicks == 6", "B1 Garrote 6 x 100 = 600")
+    r.do("Advance(3.5)")
+    r.expect(near(TOT, 500), "B2 t+3.5: 5 ticks = 500")
+    cast(r, 11290)
+    r.expect(near(TOT, 600), "B3 recast: a fresh 600 (no carry-over)")
+
+    # C. Improved Kidney Shot (+5 % rank 1, 1 + points seconds) on Rupture ticks.
+    r = run("parité aiguillon", pre="STATE.known[14174] = true\n")
+    cast(r, 11275)
+    cast(r, 8643, cp=3)
+    r.expect(f"{M}.amps['Creature-0-1'].kidney.factor == 1.05", "C1 amp read from the talent (rank 1 known)")
+    r.expect(near(TOT, 112.5 * 1.05 * 2 + 112.5 * 6), "C2 ticks at 2 and 4 s in the 4 s stun: 911.25")
+    r.expect(near(f"{K}.Execute(3)", 300 * 1.05), "C3 Eviscerate in the stun: low end 300 x 1.05")
+    r2 = run("parité aiguillon absent")
+    cast(r2, 11275)
+    cast(r2, 8643, cp=3)
+    r2.expect(f"{M}.amps['Creature-0-1'] == nil and " + near(TOT.replace("Creature", "Creature"), 900), "C4 talent not known: nothing added")
+
+    # D. Avoids.
+    r = run("parité esquive")
+    cast(r, 11275)
+    r.do('Advance(0.05); Fire("UNIT_COMBAT", "target", "DODGE", "", nil, 1)')
+    r.expect(near(TOT, 0), "D1 dodge right after the cast: dropped")
+    r.do("Advance(0.6)")
+    r.expect(near(TOT, 0), "D2 points not spent: it missed, stays dropped")
+    cast(r, 11275)
+    r.do('STATE.targetCP = 0; Advance(0.05); Fire("UNIT_COMBAT", "target", "PARRY", "", nil, 1)')
+    r.expect(near(TOT, 0), "D3 parry: dropped at first")
+    r.do("Advance(0.6)")
+    r.expect(near(TOT, 900), "D4 points were spent: it landed, put back")
+    r.do("STATE.targetCP = 5; Advance(0.2)")
+    cast(r, 11275)
+    r.do('Advance(0.05); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(50), 1); Fire("UNIT_COMBAT", "target", "MISS", "", nil, 1)')
+    r.expect(near(TOT, 900), "D5 a hit first: landed, a later miss is a white swing")
+    r.do('Advance(1); Fire("UNIT_COMBAT", "target", "DODGE", "", nil, 1); Advance(0.05)')
+    cast(r, 17348)
+    r.expect(f"{M}.amps['Creature-0-1'] == nil", "D6 Hemorrhage right after a dodge: not applied")
+
+    # E. Death Mark: 50 % of what the bleeds deal in 6 s (doubled), capped.
+    r = run("parité marque")
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.expect(f"{M}.marks['Creature-0-1'].pct == 50 and {M}.marks['Creature-0-1'].cap == 1500", "E1 description read: 5 points, 50 %, cap 1500")
+    r.expect(near(f"select(2, {M}.Total('Creature-0-1')).deathmark", 337.5), "E2 ticks at 2, 4, 6 s: 3 x 112.5 x 2 x 50 % = 337.5")
+    r.expect(near(TOT, 900 + 337.5), "E3 total 1237.5")
+    r.do("Advance(2.5)")
+    r.expect(near(TOT, 787.5 + 225), "E4 t+2.8, the 2 s tick not seen: only 4 and 6 s stored -> 787.5 + 225")
+    r = run("parité marque vue")
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.do('Advance(1.8); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(110), 1); Advance(0.7)')
+    r.expect(near(TOT, 787.5 + 337.5), "E5 the 2 s tick seen: its share stays stored -> 1125")
+    r.do("Advance(4)")
+    r.expect(f"select(2, {M}.Total('Creature-0-1')).deathmark == nil", "E6 after 6 s: the burst is no longer counted")
+
+    # F. Eviscerate: low end x ratio learned from the damage meter.
+    r = run("parité éviscération")
+    r.expect(f"{K}.Execute(3) == 300 and select(2, {K}.Execute(3)) == 'description'", "F1 3 points: low end 300, description")
+    cast(r, 11300, cp=3)
+    r.do("STATE.targetCP = 0; Advance(0.2)")
+    cast(r, 11300, cp=3)
+    r.do("STATE.targetCP = 0; Advance(0.2)")
+    r.expect(f"{M}.tally[11300].casts == 2 and {M}.tally[11300].expected == 640", "F2 tally: 2 x average 320")
+    r.do("METER.spells = { [11300] = 800 }; METER.hidden = true; STATE.crit = 10; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
+    r.expect(f"{M}.Store().execRatios[11300] == nil", "F3 meter still hidden: waiting")
+    r.do("METER.hidden = false; Advance(0.6)")
+    r.expect(f"{M}.Store().execRatios[11300].ratio == 1.136", "F4 800 / 1.1 crit / 640 = 1.136")
+    r.expect(near(f"{K}.Execute(3)", 300 * 1.136) + f" and select(2, {K}.Execute(3)) == 'mesuré'", "F5 3 points: 340.8, measured")
+    r.do(FIGHT)
+    cast(r, 11300, cp=5)
+    r.do("STATE.targetCP = 0; Advance(0.2); METER.spells = { [11300] = 600 }; STATE.crit = 0; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
+    r.expect(f"{M}.Store().execRatios[11300].ratio == 1.142 and {M}.Store().execRatios[11300].weight == 3", "F6 blended (1.136 x 2 + 600/520) / 3 = 1.142")
+    r.do(FIGHT)
+    cast(r, 11300, cp=3)
+    r.do("STATE.targetCP = 0; Advance(0.2); METER.spells = { [11300] = 50 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
+    r.expect(f"{M}.Store().execRatios[11300].ratio == 1.142", "F7 50 for 320 expected (0.16x): out of bounds, skipped")
+    r.do('Slash("")')
+    r.expect("RH.modules.Options.killSource.text:find('compteur de dégâts')", "F8 source line")
+    r.do("RH.modules.Options.killReset.scripts.OnClick()")
+    r.expect(f"select(2, {K}.Execute(3)) == 'description'", "F9 reset: back to the description")
+    r.do("STATE.unusable = { [11300] = true }; STATE.targetCP = 3; STATE.tHealth = 100; inCombat = true; Fire('UNIT_HEALTH', 'target'); Advance(0.6)")
+    r.expect(f"{K}.marker.shown and not GateShows({K}.exec) and not {K}.evisUsable", "F10 not enough energy: marker stays, not lit (its usable() rule)")
+
+    # G. Side-by-side journal, summary and the « own numbers » switch.
+    r = run("parité journal", dotApi=True)
+    r.do("DOT.can = true; DOT.dmg = 900; DOT.list = { { name = 'Rupture', spellID = 11275, damage = 900, appliedAt = now, expiresAt = now + 16 } }")
+    cast(r, 11275)
+    r.expect(f"{K}.source == 'DoesItDiePlus'", "G1 its numbers drawn while it is there")
+    r.do("Advance(0.4)")
+    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.parity) do
+        if e.why == 'lancer' and e.spell == 'Rupture' and e.ours == 900 and e.theirs == 900 and e.diff == 0 and e.cp == 5 then return true end end end)()""",
+             "G2 cast logged: spell, points, ours, theirs, difference")
+    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.parity) do if e.spell == 'Éviscération' and e.note then return true end end end)()""",
+             "G3 execute: said not comparable (not in its API)")
+    r.do("DOT.list[1].damage = 850; DOT.dmg = 850; Advance(3.2)")
+    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.parity) do if e.why == 'suivi' and e.spell == 'Rupture' and e.theirs == 850 then return true end end end)()""",
+             "G4 sampled while the bleed runs")
+    r.expect("RogueHUDDB.diag.parityStats.n >= 2 and RogueHUDDB.diag.parityStats.max > 0", "G5 running totals")
+    r.do('Slash("")')
+    r.expect("RH.modules.Options.killParity.text:match('^Écart avec DoesItDie : moyenne [%d%.]+ %%, max [%d%.]+ %% sur %d+ relevés$')",
+             "G6 summary line in « Mise à mort »")
+    r.do("for i = 1, 200 do RH.modules.Parity.Sample('test') end")
+    r.expect("#RogueHUDDB.diag.parity == RH.modules.Parity.CAP", "G7 journal capped")
+    r.expect("RH.db.killOwnNumbers == false and not RH.modules.Options.ctl.killOwn.checked", "G8 setting off by default")
+    r.do("RH.modules.Options.ctl.killOwn.scripts.OnClick(); Advance(0.6)")
+    r.expect(f"RH.db.killOwnNumbers == true and {K}.source == 'parité' and math.abs({K}.state.bleed - {TOT}) < 0.01",
+             "G9 switch on: our own numbers drawn although DoesItDie is there")
+    r.expect("RH.modules.Options.killSource.text:find('méthode de DoesItDie')", "G10 source line follows")
+    r.do("RH.modules.Options.ctl.killOwn.scripts.OnClick(); Advance(0.6)")
+    r.expect(f"{K}.source == 'DoesItDiePlus'", "G11 switch off: back to its numbers")
+    r = run("parité sans DoesItDie")
+    r.do('Slash("")')
+    r.expect("RH.modules.Options.killParity.text == 'Écart avec DoesItDie : DoesItDie n\\'est pas chargé.' and RogueHUDDB.diag.parity == nil",
+             "G12 without it: nothing logged, said so")
+
+
+def heal_shield_runs():
+    """0.9.0: native incoming heals (own / others, hidden) and absorb shields."""
+    H, S, C = "RH.modules.HealOverlay", "RH.modules.Shields", "RH.modules.Console"
+    r = Run("soins natifs")
+    r.do("HEAL.own = 40; HEAL.direct = 100" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do("inCombat = true; Fire('PLAYER_REGEN_DISABLED'); Fire('UNIT_HEAL_PREDICTION', 'player')")
+    r.expect(f"issecretvalue({H}.direct.value) and PlainOf({H}.direct.value) == 40 and issecretvalue({H}.others.value) and PlainOf({H}.others.value) == 100",
+             "own share (40) and everyone's (100) straight to the widgets, hidden")
+    r.expect(f"issecretvalue({H}.direct.max) == false and {H}.direct.max == 1000 and {H}.others.max == 1000", "on the player's readable maximum")
+    r.expect(f"{H}.last.ownSecret and {H}.last.totalSecret and {H}.source == 'UnitGetIncomingHeals'", "source and secrecy recorded")
+    r2 = Run("soins refusés", noIncoming=True)
+    r2.do(LOGIN)
+    r2.lua.globals().RH = r2.ns
+    r2.expect(f"{H}.direct.value == 0 and {H}.others.value == 0", "API refusing: nothing drawn, no error")
+
+    r = Run("boucliers")
+    r.do("STATE.absorb = { player = 200, target = 0 }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    P, T = f"{S}.parts.player", f"{S}.parts.target"
+    r.expect(f"{P}.line.shown and {P}.line.value == 200 and {P}.line.max == 1000 and {P}.line.reverse and {P}.line.height == 3",
+             "player: thin line, 200 of 1000, same fill direction as the bar")
+    r.expect(f"{P}.line.points[1][2] == {C}.me.hp and {P}.line.points[1][1] == 'TOPLEFT' and {P}.line._level < {C}.me.hp.text._level and {P}.line._level > {C}.me.hp._level",
+             "along the top of the bar, above the fill, under the texts")
+    r.expect(f"{P}.num.shown and {P}.num.text == '200'", "number in the middle")
+    r.expect(f"not {T}.line.shown", "no target: nothing")
+    r.do("STATE.target = true; inCombat = true; STATE.absorb.target = 300; Fire('PLAYER_REGEN_DISABLED'); Fire('PLAYER_TARGET_CHANGED')")
+    r.expect(f"{T}.line.shown and issecretvalue({T}.line.value) and issecretvalue({T}.line.max) and not {T}.line.reverse and {T}.num.shown",
+             "target in combat: hidden values straight to the widgets")
+    r.do("STATE.absorb.player = 0; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Fire('UNIT_ABSORB_AMOUNT_CHANGED', 'player')")
+    r.expect(f"not {P}.line.shown and not {P}.num.shown", "plain zero: hidden")
+    r.do('Slash(""); RH.modules.Options.ctl.shieldsNumber.scripts.OnClick()')
+    r.expect(f"RH.db.shieldsNumber == false and not {T}.num.shown and {T}.line.shown", "number setting off")
+    r.do("RH.modules.Options.ctl.shields.scripts.OnClick()")
+    r.expect(f"RH.db.shields == false and not {T}.line.shown", "shields setting off")
+    r.do("RH.modules.Options.ctl.shields.scripts.OnClick(); RH.modules.Options.ctl.shieldsNumber.scripts.OnClick()")
+    r.do("STATE.target = false; Fire('PLAYER_TARGET_CHANGED'); Slash('test')")
+    r.expect(f"{P}.line.shown and {P}.line.value == 25 and {T}.line.value == 15 and {P}.num.text == '250'", "preview: sample shields")
+    r.do("Advance(11)")
+    r.expect(f"not {S}.testing and not {P}.line.shown", "preview ends")
+    r3 = Run("boucliers absents", noAbsorbs=True)
+    r3.do(LOGIN)
+    r3.lua.globals().RH = r3.ns
+    r3.expect(f"not {S}.parts.player.line.shown", "no absorb API: nothing, no error")
+
+
+def bagguard_runs():
+    """0.9.1: in the gamepad interface the game's combined bag frame opens the
+    bags while a spell waits for an item; our own clicks pause that rule."""
+    G = "RH.modules.BagGuard"
+    LB = "RogueHUDLockpick"
+    GAME = ("BAG_OPENS = 0; ContainerFrameCombinedBags = CreateFrame('Frame', 'ContainerFrameCombinedBags') "
+            "ContainerFrameCombinedBags:RegisterEvent('CURRENT_SPELL_CAST_CHANGED') "
+            "ContainerFrameCombinedBags:SetScript('OnEvent', function() if SpellCanTargetItem() then BAG_OPENS = BAG_OPENS + 1 end end) ")
+    r = Run("sacs : pas de flash")
+    r.do("STATE.bags = { [0] = { [3] = { id = 4633, locked = true } } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do(GAME)
+    r.do("ITEM_TARGETING = true; Fire('CURRENT_SPELL_CAST_CHANGED'); ITEM_TARGETING = false")
+    r.expect("BAG_OPENS == 1", "without us, the game's rule opens the bags (control)")
+    r.do(f"BAG_OPENS = 0; {LB}.scripts.PreClick({LB})")
+    r.expect(f"{G}.Paused() == 1 and ContainerFrameCombinedBags:IsEventRegistered('CURRENT_SPELL_CAST_CHANGED') == false",
+             "lockpick click: the game's bag frame stops listening")
+    r.do("ITEM_TARGETING = true; Fire('CURRENT_SPELL_CAST_CHANGED'); ITEM_TARGETING = false; Fire('CURRENT_SPELL_CAST_CHANGED')")
+    r.expect("BAG_OPENS == 0", "the spell waiting for its item during our click opens nothing")
+    r.do("Advance(0.4)")
+    r.expect(f"{G}.Paused() == 0 and ContainerFrameCombinedBags:IsEventRegistered('CURRENT_SPELL_CAST_CHANGED') == true",
+             "0.3 s later the game's rule is back")
+    r.do("ITEM_TARGETING = true; Fire('CURRENT_SPELL_CAST_CHANGED'); ITEM_TARGETING = false")
+    r.expect("BAG_OPENS == 1", "an item used by hand afterwards still opens the bags")
+    r.expect("(function() local n, seen = 0, false for _, e in ipairs(RogueHUDDB.diag.bagGuard) do "
+             "if e.ev == 'cast changed' and e.waitsForItem == true and e.paused == 1 then seen = true end end return seen end)()",
+             "journal: what the rule would have seen during the click")
+    # Two clicks in a row: one pause, one resume, never left unregistered.
+    r.do(f"{G}.Begin('poison'); Advance(0.1); {G}.Begin('poison'); Advance(0.2)")
+    r.expect(f"{G}.Paused() == 1", "second click inside the hold: still paused, timer restarted")
+    r.do("Advance(0.2)")
+    r.expect(f"{G}.Paused() == 0 and ContainerFrameCombinedBags:IsEventRegistered('CURRENT_SPELL_CAST_CHANGED') == true",
+             "resumed once after the last click")
+    # Setting off, combat, no such frame.
+    r.do(f"RH.db.bagGuard = false; {G}.Begin('poison')")
+    r.expect(f"{G}.Paused() == 0", "setting off: the rule is left alone")
+    r.do(f"RH.db.bagGuard = true; inCombat = true; {G}.Begin('poison')")
+    r.expect(f"{G}.Paused() == 0", "in combat: nothing touched")
+    r.do(f"inCombat = false; ContainerFrameCombinedBags = nil; {G}.Begin('poison'); Advance(0.4)")
+    r.expect(f"{G}.Paused() == 0", "no gamepad bag frame: harmless")
+    r.expect("RH.modules.Options ~= nil", "options still load")
+    r.check()
+
+
+def licence_runs():
+    """0.9.0: GPL-3.0-or-later, credits, adapted-file header."""
+    def read(name):
+        return open(os.path.join(ADDON, name), encoding="utf-8").read()
+    errors = []
+    lic = read("LICENSE")
+    if "GNU GENERAL PUBLIC LICENSE" not in lic.splitlines()[0] or "Version 3, 29 June 2007" not in lic:
+        errors.append("LICENSE is not the GPL v3 text")
+    if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
+        errors.append("toc: X-License missing")
+    if "## Version: 0.9.2" not in read("RogueHUD.toc"):
+        errors.append("toc: version")
+    cr = read("CREDITS.md")
+    for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):
+        if need not in cr:
+            errors.append("CREDITS.md: " + need)
+    head = read("KillModel.lua")[:3000]
+    for need in ("0.9.155", "Ironship", "GPL-3.0-or-later", "Modules/DoTInfo/Core.lua", "Modules/DoTInfo/Execute.lua",
+                 "Modules/DoTInfo/DeathMark.lua", "Modules/DoTInfo/Modifiers.lua", "Core/Meter.lua"):
+        if need not in head:
+            errors.append("KillModel.lua header: " + need)
+    if os.path.exists(os.path.join(ADDON, "KillLearn.lua")) or "KillLearn" in read("RogueHUD.toc"):
+        errors.append("KillLearn.lua should be gone")
+    if errors:
+        print("[licence] FAILED:", errors)
+        sys.exit(1)
+
+
+def static_review():
+    """Flags lines worth a second look: a plain truth test or nil comparison on
+    a name that was just read from the game without IsSecret/Num/Str/Bool."""
+    suspicious = []
+    raw = re.compile(r"=\s*(Call\((Unit\w+|C_Spell\.\w+|GetComboPoints|IsStealthed)|UnitCastingInfo|UnitChannelInfo)")
+    for f in toc_files():
+        for i, line in enumerate(open(os.path.join(ADDON, f), encoding="utf-8"), 1):
+            if raw.search(line) and re.search(r"\b(if|and|or|not)\b", line) and not re.search(r"IsSecret|Num\(|Str\(|Bool\(|Present\(", line):
+                suspicious.append(f"{f}:{i}: {line.strip()}")
+    return suspicious
+
+
+if __name__ == "__main__":
+    self_test()
+    main_run()
+    other_runs()
+    cooldown_and_aura_runs()
+    cast_runs()
+    batch2_runs()
+    combo_runs()
+    batch3_runs()
+    batch4_runs()
+    colour_runs()
+    batch5_runs()
+    batch51_runs()
+    garrote_runs()
+    rotation_runs()
+    readings_runs()
+    editor061_runs()
+    auto_runs()
+    kill_runs()
+    parity_runs()
+    heal_shield_runs()
+    bagguard_runs()
+    licence_runs()
+    s = static_review()
+    print("static review, lines to inspect by hand:", len(s))
+    for x in s:
+        print("  ", x)
+    print("ALL SCENARIOS PASSED")

@@ -1,0 +1,9 @@
+<Bindings>
+	<Binding name="CLICK RogueHUDPoisonNext:LeftButton" header="ROGUEHUD" category="ADDONS"/>
+	<Binding name="CLICK RogueHUDPoisonMH:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK RogueHUDPoisonOH:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK RogueHUDLockpick:LeftButton" category="ADDONS"/>
+	<Binding name="ROGUEHUD_ROTATION_TOGGLE" category="ADDONS">RogueHUD_RotationToggle()</Binding>
+	<Binding name="ROGUEHUD_ROTATION_NEXT" category="ADDONS">RogueHUD_RotationNext()</Binding>
+	<Binding name="ROGUEHUD_ROTATION_AUTO" category="ADDONS">RogueHUD_RotationAuto()</Binding>
+</Bindings>
