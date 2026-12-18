@@ -341,7 +341,9 @@ Fire("UNIT_AURA", "target"); Advance(2); Fire("UNIT_AURA", "target")
 PlayerCast(1329549, true)
 Advance(0.3)
 """)
-    r.expect("RH.cd.shank.cooling == true and not RH.modules.Reminders.layers.shank.shown", "shank used: slot empty")
+    r.expect("RH.cd.shank.cooling == true and not RH.modules.Reminders.layers.shank.shown and RH.modules.Reminders.layers.ghostly.shown",
+             "shank used: Ghostly Strike, next in the order, takes the slot")
+    r.do("RH.db.reminders.ghostly = 'savoir'; RH.modules.Reminders.UpdateSlot()")
     r.expect("RH.modules.Console.core.slot.alpha == 0", "nothing suggested: slot invisible in combat")
     r.do("Advance(5)")
     r.expect("RH.cd.shank.cooling == true and RH.cd.shank.why == 'isActive'", "still cooling while isActive (no isOnGCD field)")
@@ -761,7 +763,7 @@ def batch4_runs():
     r = Run("ornement")
     r.do("RogueHUDDB = { reminders = { gouge = 'off' } }" + LOGIN)
     r.lua.globals().RH = r.ns
-    r.expect("RH.db.reminders.gouge == 'savoir' and RH.db.migrated.gouge04 == true and RH.db.reminders.ghostly == 'savoir'",
+    r.expect("RH.db.reminders.gouge == 'savoir' and RH.db.migrated.gouge04 == true and RH.db.reminders.ghostly == 'lancer'",
              "Gouge 'off' migrated once to 'savoir'; Ghostly Strike default")
     r.do("RH.db.reminders.gouge = 'off'; RH.Migrate(RH.db)")
     r.expect("RH.db.reminders.gouge == 'off'", "migration not repeated")
@@ -2073,6 +2075,25 @@ STATE.desc = { [20577] = "Lorsqu'il est activé, régénère 7% du total des poi
     r.expect(f"select(1, {H}.CannibalNumbers(20577, 10)) == 500 and select(2, {H}.CannibalNumbers(20577, 10)) == 2", "another share is followed (decimal comma: the whole part is kept)")
     r.check()
 
+def ghostly_runs():
+    """0.9.11: Ghostly Strike is a slot suggestion, after Shank."""
+    R = "RH.modules.Reminders"
+    r = Run("frappe fantomatique à lancer")
+    r.do("RogueHUDDB = { reminders = { ghostly = 'savoir', shank = 'lancer' } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.db.reminders.ghostly == 'lancer' and RH.db.migrated.ghostly0911 == true", "old 'savoir' follows the new default, once")
+    r.do('RH.modules.Rotation.db.enabled = false; STATE.target = true; STATE.hostile = true; Fire("PLAYER_TARGET_CHANGED"); inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.3)')
+    r.expect(f"{R}.layers.shank.shown and not {R}.layers.ghostly.shown", "Shank ready: Shank first")
+    r.do("STATE.cooldowns[RH.SPELLS.shank.known] = true; Advance(0.3)")
+    r.expect(f"not {R}.layers.shank.shown and {R}.layers.ghostly.shown and {R}.layers.ghostly.name.shown", "Shank cooling: Ghostly Strike takes the slot")
+    r.do("STATE.cooldowns[14278] = true; Advance(0.3)")
+    r.expect(f"not {R}.layers.ghostly.shown", "both cooling: nothing")
+    r.do("STATE.cooldowns[RH.SPELLS.shank.known] = nil; STATE.cooldowns[14278] = nil; Advance(0.3)")
+    r.expect(f"{R}.layers.shank.shown and not {R}.layers.ghostly.shown", "both back: Shank again")
+    r.do("RH.db.reminders.ghostly = 'savoir'; RH.Migrate(RH.db)")
+    r.expect("RH.db.reminders.ghostly == 'savoir'", "a later choice is kept")
+    r.check()
+
 def licence_runs():
     """0.9.0: GPL-3.0-or-later, credits, adapted-file header."""
     def read(name):
@@ -2083,7 +2104,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.9.10" not in read("RogueHUD.toc"):
+    if "## Version: 0.9.11" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):
@@ -2137,6 +2158,7 @@ if __name__ == "__main__":
     bagguard_runs()
     interrupt_runs()
     cannibal_runs()
+    ghostly_runs()
     licence_runs()
     s = static_review()
     print("static review, lines to inspect by hand:", len(s))

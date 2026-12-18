@@ -1,6 +1,6 @@
 -- RogueHUD core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "0.9.10"
+ns.VERSION = "0.9.11"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 BINDING_HEADER_ROGUEHUD = "RogueHUD"
@@ -156,7 +156,7 @@ ns.DEFAULTS = {
         kidney = "savoir",
         shank = "lancer",
         gouge = "savoir",
-        ghostly = "savoir",
+        ghostly = "lancer",  -- after Shank in the slot's order (ns.COOLDOWN_ORDER)
         garrote = "lancer",  -- Garrote in the window opened by Ghostly Strike
         evasion = "savoir",
         sprint = "off",
@@ -509,6 +509,12 @@ function ns.Migrate(db)
     if not db.migrated.gouge04 then
         db.migrated.gouge04 = true
         if type(db.reminders) == "table" and db.reminders.gouge == "off" then db.reminders.gouge = "savoir" end
+    end
+    -- 0.9.11: Ghostly Strike becomes a slot suggestion (asked for in game);
+    -- an old "savoir" follows, once.
+    if not db.migrated.ghostly0911 then
+        db.migrated.ghostly0911 = true
+        if type(db.reminders) == "table" and db.reminders.ghostly == "savoir" then db.reminders.ghostly = "lancer" end
     end
     local h = tonumber(db.barHeight)
     if not h then h = ns.DEFAULTS.barHeight end
