@@ -673,6 +673,12 @@ end
 ---------------------------------------------------------------------------
 -- hooksecurefunc: post-hook on a table's method (or a global function).
 HOOKS = {}
+-- Hooks other than the cast bar watch (PlayerCast.lua), for the Pad's "nothing hooked" check.
+function PadHooks()
+    local n = 0
+    for _, h in ipairs(HOOKS) do if h ~= "SetAndUpdateShowCastbar" then n = n + 1 end end
+    return n
+end
 function hooksecurefunc(t, name, fn)
     if type(t) == "string" then t, name, fn = _G, t, name end
     local orig = t[name]

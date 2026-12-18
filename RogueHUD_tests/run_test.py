@@ -500,6 +500,11 @@ def batch2_runs():
     r.expect("RH.modules.Console.me.hp.height == 28", "default 28 px")
     r.expect("PlayerCastingBarFrame.showCastbar == false and RH.modules.PlayerCast.blizzard == 'off'",
              "Blizzard player cast bar switched off out of combat")
+    # The game turns it back on (a profession window closing): off again next frame, journaled.
+    r.do("PlayerCastingBarFrame:SetAndUpdateShowCastbar(true); Advance(0.1)")
+    r.expect("PlayerCastingBarFrame.showCastbar == false and RH.modules.PlayerCast.blizzard == 'off' "
+             "and RH.modules.PlayerCast.reenabled == 1 and #RogueHUDDB.diag.castBar == 1",
+             "game's own re-enable undone on the next frame")
     r.expect(f"{C}.me.hp.fill.gradient == 'VERTICAL' and {C}.me.hp.hiLine.shown and not {C}.me.hp.spark.shown",
              "satin: vertical gradient, highlight line, no white edge glow")
     r.expect(f"{C}.me.hp.pct.width == nil and {C}.me.hp.pts.width == nil", "no fixed-width text boxes")
@@ -2108,7 +2113,7 @@ def pad_runs():
     r.lua.globals().RH = r.ns
     r.expect("RH.db.gp.sections == false and RH.db.gp.paddles == false and RH.db.gp.style == 'filet' "
              "and RH.db.gp.inactive == 0.6 and RH.db.gp.quiet == true", "defaults")
-    r.expect(f"{P}.mode == 'off' and RogueHUDPadBar == nil and #HOOKS == 0", "off: nothing built, nothing hooked")
+    r.expect(f"{P}.mode == 'off' and RogueHUDPadBar == nil and PadHooks() == 0", "off: nothing built, nothing hooked")
     r.expect(all_anchors(1) + " and " + visuals(1), "off: Blizzard and Backhand art untouched")
     r.expect("RogueHUDDB.diag.gp.login.found.complete == true and RogueHUDDB.diag.gp.login.addons.Backhand == true "
              "and RogueHUDDB.diag.gp.login.cvars.GamepadStanceBarOverride == '0'", "login record: frames, addons, CVars")
@@ -2430,7 +2435,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.0" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.1" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

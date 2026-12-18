@@ -157,7 +157,34 @@ function PC.ApplyBlizzard()
     end)
 end
 
+-- The game turns its bar back on by itself: OverlayPlayerCastingBarMixin:
+-- EndReplacingPlayerBar (Blizzard_UIPanels_Game/Shared/CastingBarFrame.lua,
+-- forever branch) calls SetAndUpdateShowCastbar(true) when a window that
+-- borrowed the player's cast (professions) closes. Seen in game: the game's
+-- bar came back over the gamepad bar while crafting. Switch it off again,
+-- from our own code on the next frame, never from inside the game's call.
+PC.reenabled = 0
+local watched = false
+local function watchBlizzard(f)
+    if watched or type(hooksecurefunc) ~= "function" or type(f.SetAndUpdateShowCastbar) ~= "function" then return end
+    watched = true
+    hooksecurefunc(f, "SetAndUpdateShowCastbar", function(_, show)
+        if show ~= true or PC.blizzard ~= "off" or ns.db.playerCast == false then return end
+        PC.blizzard = "untouched"
+        PC.reenabled = PC.reenabled + 1
+        local D = ns.Diag
+        local root = D and D.Root and D.Root()
+        if root then
+            root.castBar = root.castBar or {}
+            D.Push(root.castBar, 20, { t = D.Since and D.Since() or 0, ev = "game turned its cast bar back on", combat = D.InCombat and D.InCombat() })
+        end
+        C_Timer.After(0, PC.ApplyBlizzard)
+    end)
+end
+
 ns.Listen("BUILT", function()
+    local f = blizzardBar()
+    if f then watchBlizzard(f) end
     PC.ApplyBlizzard()
     PC.Update()
 end)
