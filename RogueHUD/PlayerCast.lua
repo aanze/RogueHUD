@@ -15,6 +15,27 @@ local startMS, endMS      -- readable timestamps (fallback)
 local channel = false
 PC.active = false
 PC.timing = "none"
+PC.series = nil           -- crafting several in a row: { n = crafts left, finishAt = GetTime() of the last one's end }
+
+-- How many crafts are left, this one included, when the game repeats a
+-- recipe (Create All, or a number in the box). Forever names it
+-- C_TradeSkillUI.GetRemainingRecasts; older clients GetTradeskillRepeatCount.
+-- Every name present is asked, the biggest readable answer counts.
+PC.REPEAT_APIS = { "GetRemainingRecasts", "GetRecipeRepeatCount" }
+function PC.RepeatCount()
+    local n = 0
+    local function take(fn)
+        if type(fn) ~= "function" then return end
+        local v = Num(Call(fn))
+        if v and v > n then n = v end
+    end
+    local T = _G.C_TradeSkillUI
+    if type(T) == "table" then
+        for _, name in ipairs(PC.REPEAT_APIS) do take(T[name]) end
+    end
+    take(_G.GetTradeskillRepeatCount)
+    return n
+end
 
 local function build()
     local row = C.me.castRow
@@ -26,6 +47,11 @@ local function build()
     label:SetPoint("RIGHT", bar, "RIGHT", -40, 0)
     timeText = C.Font(bar, 10, COL.bone, "RIGHT", "OUTLINE")
     timeText:SetPoint("RIGHT", bar, "RIGHT", -6, 0)
+    -- Crafting in a row: "60 restants", gold, left of the time (which then
+    -- counts down the whole series).
+    PC.count = C.Font(bar, 10, COL.gold or COL.bone, "RIGHT", "OUTLINE")
+    PC.count:SetPoint("RIGHT", timeText, "LEFT", -8, 0)
+    PC.count:SetText("")
     row:SetAlpha(0)            -- shown only while casting (alpha, safe in combat)
     PC.bar, PC.label, PC.time = bar, label, timeText
 end
@@ -34,8 +60,23 @@ table.insert(ns.builders, build)
 local function index(t, k) return t[k] end
 
 -- Remaining time text, from the duration object (secret allowed) or readable numbers.
+local function seriesText()
+    local sr = PC.series
+    if not sr then return false end
+    local left = sr.finishAt - GetTime()
+    if left < 0 then left = 0 end
+    PC.count:SetFormattedText("%d restants", sr.n)
+    timeText:SetFormattedText("%d:%02d", math.floor(left / 60), math.floor(left % 60))
+    return true
+end
+
 local function tick()
     if not PC.active then return end
+    if PC.series then
+        if not channel and startMS and endMS then bar:SetValue(GetTime() * 1000 - startMS) end
+        seriesText()
+        return
+    end
     if dur then
         local okI, fn = pcall(index, dur, "GetRemainingDuration")
         if okI and type(fn) == "function" then
@@ -55,7 +96,9 @@ end
 
 local function hide()
     PC.active, dur, startMS, endMS = false, nil, nil, nil
+    PC.series = nil
     if not bar then return end
+    PC.count:SetText("")
     Call(bar.ClearTimerDuration, bar)
     C.me.castRow:SetAlpha(0)
     timeText:SetText("")
@@ -101,6 +144,17 @@ function PC.Update()
             PC.timing = "name"
         end
     end
+    -- A series of crafts: worked out again at the start of every craft
+    -- (crafts left x this craft's time). Out of combat, so readable.
+    PC.series = nil
+    PC.count:SetText("")
+    if not isChannel then
+        local n = PC.RepeatCount()
+        local ns_, ne_ = Num(s), Num(e)
+        if n >= 2 and ns_ and ne_ and ne_ > ns_ then
+            PC.series = { n = n, finishAt = GetTime() + n * (ne_ - ns_) / 1000 }
+        end
+    end
     tick()
     C.me.castRow:SetAlpha(1)
 end
@@ -112,6 +166,7 @@ function PC.SetTest(on)
     if on then
         label:SetText("Cannibalisme")
         timeText:SetText("6.2")
+        PC.count:SetText("")
         bar:SetMinMaxValues(0, 1) bar:SetValue(0.6)
         C.me.castRow:SetAlpha(1)
     else

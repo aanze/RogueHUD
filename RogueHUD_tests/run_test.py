@@ -556,6 +556,18 @@ GHOST_LATE = rawequal(bar.ghost.value, V1)
     r.expect("PlayerCastingBarFrame.showCastbar == false", "Blizzard bar untouched in combat")
     r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); Advance(0.1)')
     r.expect("PlayerCastingBarFrame.showCastbar == true", "Blizzard bar back after combat")
+    # Crafting several in a row (0.11.2): "60 restants" and the whole series' time left.
+    r.do('Slash("incantation"); Advance(0.1)')
+    r.do('C_TradeSkillUI = C_TradeSkillUI or {}; C_TradeSkillUI.GetRemainingRecasts = function() return 60 end; '
+         'STATE.playerCasting = true; Fire("UNIT_SPELLCAST_START", "player"); Advance(1)')
+    r.expect("RH.modules.PlayerCast.count.text == '60 restants' and RH.modules.PlayerCast.time.text == '2:59'",
+             "craft series: count and time left for all of them")
+    r.do('STATE.playerCasting = false; Fire("UNIT_SPELLCAST_STOP", "player"); Advance(0.1)')
+    r.expect("RH.modules.PlayerCast.count.text == '' and RH.modules.PlayerCast.series == nil", "series cleared when the cast ends")
+    r.do('C_TradeSkillUI.GetRemainingRecasts = function() return 1 end; STATE.playerCasting = true; '
+         'Fire("UNIT_SPELLCAST_START", "player"); Advance(0.2)')
+    r.expect("RH.modules.PlayerCast.count.text == '' and RH.modules.PlayerCast.series == nil", "a single craft: no count")
+    r.do('C_TradeSkillUI.GetRemainingRecasts = nil; STATE.playerCasting = false; Fire("UNIT_SPELLCAST_STOP", "player"); Advance(0.1)')
 
     # Interrupt choice.
     R = "RH.modules.Reminders"
@@ -2435,7 +2447,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.1" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.2" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
