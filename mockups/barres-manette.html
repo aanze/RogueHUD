@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Barres manette : maquette</title>
+<meta name="claude:search" content="Maquette statique des barres d'action manette d'une interface de jeu : une barre de gâchettes en quatre sections et quatre panneaux de palettes arrière, dans un style sombre et minimaliste. On choisit une variante de style, un état (repos, gâchette tenue, palette tenue, camouflage) et on compare avec l'affichage actuel.">
+<style>
+:root {
+  /* Same product as the HUD mockup: ink, bone, one gold accent, 1 px lines.
+     The scene is drawn in game UI units (3440 x 1440 at the default UI scale
+     = 1835 x 768 units), so every size and offset below is the addon's own. */
+  color-scheme: dark;
+  --ink: #0d0f13;
+  --bone: #ebe6dc;
+  --mute: #8d919b;
+  --gold: #e3bd5b;
+  --blood: #c9473d;
+  --steel: #7ea6d6;
+  --green: #6fb089;
+  --line: rgba(235, 230, 220, .18);
+  --back: rgba(9, 11, 15, .78);
+  --font-hud: "Barlow Condensed", "Bahnschrift SemiCondensed", "Bahnschrift", "Arial Narrow", sans-serif;
+  --font-body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--ink); color: var(--bone); font: 16px/1.5 var(--font-body); }
+.page { padding: 24px 20px 56px; display: flex; flex-direction: column; gap: 16px; max-width: 2400px; margin: 0 auto; }
+header h1 { font: 600 30px/1.1 var(--font-hud); letter-spacing: .05em; text-transform: uppercase; margin: 0; }
+header p { margin: 6px 0 0; color: var(--mute); max-width: 80ch; }
+
+/* ---------- controls (above the scene) ---------- */
+.controls { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+.group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.group > span { color: var(--mute); font-size: 14px; }
+.seg { display: flex; flex-wrap: wrap; border: 1px solid var(--line); }
+button { font: 500 14px/1 var(--font-body); color: var(--bone); background: transparent; border: 0; padding: 9px 13px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+button:hover { background: rgba(235, 230, 220, .07); }
+button[aria-pressed="true"] { background: var(--bone); color: var(--ink); }
+button.solo { border: 1px solid var(--line); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* ---------- views ---------- */
+.views { display: flex; flex-direction: column; gap: 18px; }
+.view { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.view[hidden] { display: none; }
+.view figcaption { font: 600 14px/1.2 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; color: var(--mute); }
+.view figcaption b { color: var(--bone); font-weight: 600; }
+.stage { position: relative; width: 100%; aspect-ratio: var(--ar, 3440 / 1440); border: 1px solid var(--line); overflow: hidden; background: #000; }
+.scene { position: absolute; left: 0; top: 0; width: 1835px; height: 768px; transform-origin: 0 0; overflow: hidden;
+  font-family: var(--font-hud); font-variant-numeric: tabular-nums; }
+.sky { position: absolute; inset: 0; background:
+  radial-gradient(40% 18% at 50% 49%, rgba(150, 140, 125, .10), transparent 70%),
+  linear-gradient(#11141b 0%, #1a1e27 40%, #23262e 49.4%, #121418 49.6%, #0b0c0f 100%); }
+.ground { position: absolute; left: 0; right: 0; top: 49.6%; bottom: 0;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .012) 0 2px, transparent 2px 120px); }
+.veil { position: absolute; inset: 0; background: radial-gradient(70% 70% at 50% 60%, transparent 40%, rgba(20, 28, 48, .72)); opacity: 0; pointer-events: none; }
+.scene.stealth .veil { opacity: 1; }
+.fig { position: absolute; transform: translateX(-50%); }
+.fig i { position: absolute; inset: 0; border-radius: 44% 44% 30% 30% / 30% 30% 12% 12%; background: linear-gradient(#1b1e26, #090a0d); box-shadow: inset 0 2px 0 rgba(255, 220, 180, .06); }
+.fig::after { content: ""; position: absolute; left: -30%; right: -30%; bottom: -8px; height: 16px; border-radius: 50%; background: rgba(0, 0, 0, .6); filter: blur(3px); z-index: -1; }
+.fig.mob i { background: linear-gradient(#2c303b, #12141a); border-radius: 46% 46% 18% 18% / 38% 38% 10% 10%; }
+.fig .ring { position: absolute; left: -46%; right: -46%; bottom: -13px; height: 24px; border: 1.5px solid var(--blood); border-radius: 50%; opacity: .85; }
+.scene.stealth .fig.hero { opacity: .45; }
+.scene.ooc .fig.mob { display: none; }
+
+/* ---------- HUD block (simplified copy of hud-voleur.html, satin dressing) ---------- */
+.console { position: absolute; left: 917.5px; top: 440px; transform: translateX(-50%); display: grid; grid-template-columns: 300px 140px 300px; }
+.side { display: grid; grid-template-rows: 16px 28px 16px 44px; row-gap: 6px; min-width: 0; }
+.side.me { grid-template-rows: 16px 28px 16px 44px; }
+.head { display: flex; align-items: baseline; gap: 10px; font-size: 14px; line-height: 16px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.who small { color: var(--mute); font-size: 13px; font-weight: 500; margin-left: 6px; }
+.state { color: var(--mute); font-size: 12px; letter-spacing: .12em; }
+.me .head { flex-direction: row-reverse; }
+.me .state { margin-right: auto; }
+.foe .state { margin-left: auto; }
+.bar { position: relative; background: linear-gradient(#07080b, #13161d); overflow: hidden; }
+.bar::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); pointer-events: none; }
+.bar > b { position: absolute; top: 0; bottom: 0; left: 0; }
+.bar.rev > b { left: auto; right: 0; }
+.bar > b::before { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(255, 255, 255, .22), rgba(0, 0, 0, .30)); }
+.bar > b::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: rgba(255, 255, 255, .35); }
+.me .hp > b { background: #6fb089; }
+.foe .hp > b { background: #d64d42; }
+.energy > b { background: #e3bd5b; }
+.bar > span { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; font-weight: 600; font-size: 14px; text-shadow: 0 1px 2px #000; z-index: 1; }
+.me .hp > span { right: 10px; }
+.foe .hp > span { left: 10px; }
+.energy > span { right: 8px; font-size: 12px; }
+.castline { background: transparent; }
+.castline::after { display: none; }
+.icons { display: flex; gap: 5px; align-items: flex-start; }
+.me .icons { flex-direction: row-reverse; }
+.ico { position: relative; flex: none; width: 30px; height: 30px; display: grid; place-items: center; background: var(--back); overflow: hidden; color: var(--bone); }
+.ico::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); pointer-events: none; }
+.ico svg { width: 19px; height: 19px; }
+.ico.big44 { width: 44px; height: 44px; }
+.ico.big44 svg { width: 28px; height: 28px; }
+.ico > u { position: absolute; inset: 0; background: conic-gradient(rgba(4, 5, 7, .84) calc(var(--p) * 1turn), transparent 0); }
+.ico > em { position: absolute; right: 3px; bottom: 0; font: 600 13px/1.25 var(--font-hud); font-style: normal; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+.ico.bleed { color: #f08277; background: rgba(60, 14, 12, .82); }
+.ico.bleed::after { border-color: rgba(201, 71, 61, .75); }
+.ico.buff { color: var(--gold); }
+.ico.buff::after { border-color: rgba(227, 189, 91, .6); }
+.core { position: relative; }
+.core-name { position: absolute; left: 50%; top: -27px; transform: translateX(-50%); font-weight: 600; font-size: 19px; line-height: 1; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 3px #000; }
+.big { position: absolute; left: 36px; top: 0; width: 68px; height: 68px; display: grid; place-items: center; background: var(--back); box-shadow: inset 0 0 0 1.5px var(--bone); }
+.big svg { width: 42px; height: 42px; stroke-width: 1.5; }
+.num { position: absolute; width: 32px; font-weight: 600; font-size: 16px; line-height: 20px; text-shadow: 0 1px 2px #000; }
+.num.l { left: 0; text-align: right; } .num.r { right: 0; text-align: left; }
+.num.h { top: 22px; } .num.e { top: 45px; font-size: 14px; color: var(--gold); }
+.pips { position: absolute; left: 10px; right: 10px; top: 76px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.pips i { height: 9px; background: var(--back); box-shadow: inset 0 0 0 1px rgba(235, 230, 220, .3); }
+.pips i.on { background: var(--gold); box-shadow: none; }
+.console.rest .big { box-shadow: inset 0 0 0 1.5px var(--line); color: var(--mute); }
+.console.rest .foe > :not(.head) { visibility: hidden; }
+.console.rest .core-name { color: var(--mute); }
+
+/* every pictogram: 24 x 24, stroked */
+svg.g { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- shared bar pieces ---------- */
+.sec, .pan { position: absolute; }
+.btn { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; display: grid; place-items: center; color: var(--bone); }
+.btn > svg.g { width: 19px; height: 19px; position: relative; }
+.btn > u { position: absolute; inset: 0; border-radius: inherit; }
+.btn > em { position: absolute; inset: 0; display: grid; place-items: center; font: 600 13px/1 var(--font-hud); font-style: normal; color: var(--bone); text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+.btn > b { position: absolute; right: 2px; bottom: 0; font: 600 11px/1.2 var(--font-hud); color: var(--bone); text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+
+/* ---------- proposal (data-look="new") ---------- */
+.n .btn { background: var(--back); }
+.n .btn::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: inherit; pointer-events: none; }
+.n .btn > .bd { position: absolute; left: 2px; top: 2px; width: 8px; height: 8px; color: var(--bone); opacity: .7; }
+.n .btn > .bd svg { display: block; width: 8px; height: 8px; }
+.n .btn > .pd { position: absolute; left: 2px; top: 1px; font: 600 8px/1 var(--font-hud); letter-spacing: .04em; color: var(--bone); opacity: .7; }
+.n .btn.cd > svg.g { color: var(--mute); }
+.n .btn.cd > u { background: conic-gradient(transparent calc((1 - var(--p)) * 1turn), rgba(4, 5, 7, .78) 0); }
+.n .btn.nrj > svg.g { color: var(--steel); opacity: .6; }
+.n .btn.nrj::after { border-color: rgba(126, 166, 214, .35); }
+.n .btn.rng > svg.g { color: #e0675c; }
+.n .btn.rng::after { border-color: rgba(201, 71, 61, .6); }
+.n .btn.off > svg.g { opacity: .28; }
+.n .btn.sys { background: rgba(9, 11, 15, .5); }
+.n .btn.sys > svg.g { color: var(--mute); width: 16px; height: 16px; }
+.n .btn.empty { background: transparent; }
+.n .btn.empty::after { border-color: rgba(235, 230, 220, .1); }
+.n .btn.empty > .bd, .n .btn.empty > .pd { left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: .3; }
+.n .btn.empty > .bd svg { width: 10px; height: 10px; }
+.n .btn.empty > .bd { width: 10px; height: 10px; }
+.n .btn.press { transform: translateY(1px); background: rgba(40, 42, 48, .92); box-shadow: 0 0 0 1.5px var(--bone), 0 0 12px rgba(235, 230, 220, .35); }
+.n .row, .n .grid { position: absolute; transition: opacity .2s, transform .2s; }
+.n .lab { position: absolute; left: 0; top: 4px; height: 14px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--mute); white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.n .lab svg { width: 15px; height: 9px; flex: none; }
+.n .sec.on .lab { color: var(--bone); }
+.n .pgind { position: absolute; right: 0; top: 4px; height: 14px; display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; letter-spacing: .1em; color: var(--mute); text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.n .pgind i { font-style: normal; opacity: .6; }
+.n .pgind i.cur { color: var(--bone); opacity: 1; }
+.n .acc { position: absolute; height: 2px; background: var(--gold); display: none; }
+.n .on > .acc { display: block; }
+.n .div { position: absolute; width: 1px; background: var(--line); }
+.n .tray { position: absolute; display: none; }
+
+/* Filet: hairlines only, a gold rule over what is in use */
+.n[data-v="filet"] .sec:not(.on) .row, .n[data-v="filet"] .pan:not(.on) .grid { opacity: .42; }
+.n[data-v="filet"] .sec:not(.on) .lab { opacity: .75; }
+
+/* Ecrin: each section and panel in a satin case; the case in use is outlined */
+.n[data-v="ecrin"] .tray { display: block; background: linear-gradient(rgba(20, 23, 30, .72), rgba(7, 8, 11, .72)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), inset 0 0 0 1px var(--line); }
+.n[data-v="ecrin"] .on > .tray { background: linear-gradient(rgba(30, 33, 41, .85), rgba(9, 11, 15, .85)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), inset 0 0 0 1px rgba(235, 230, 220, .55); }
+.n[data-v="ecrin"] .acc { height: 1.5px; }
+.n[data-v="ecrin"] .btn { background: linear-gradient(#171a22, #0a0c10); }
+.n[data-v="ecrin"] .btn::before { content: ""; position: absolute; left: 1px; right: 1px; top: 1px; height: 1px; background: rgba(255, 255, 255, .1); }
+.n[data-v="ecrin"] .btn.empty { background: transparent; }
+.n[data-v="ecrin"] .btn.empty::before { display: none; }
+.n[data-v="ecrin"] .sec:not(.on) .row, .n[data-v="ecrin"] .pan:not(.on) .grid { opacity: .5; }
+.n[data-v="ecrin"] .div { top: 23px !important; height: 34px !important; }
+
+/* Galet: rounded keys, no frame at rest; the set in use lifts and gets a ring */
+.n[data-v="galet"] .btn { border-radius: 8px; background: rgba(16, 18, 24, .8); }
+.n[data-v="galet"] .btn.face { border-radius: 50%; }
+.n[data-v="galet"] .btn::after { border-color: transparent; }
+.n[data-v="galet"] .on .btn:not(.empty)::after { border-color: rgba(235, 230, 220, .4); }
+.n[data-v="galet"] .btn.empty::after { border-color: rgba(235, 230, 220, .08); }
+.n[data-v="galet"] .btn.face > .bd { left: 4px; top: 4px; }
+.n[data-v="galet"] .btn.empty > .bd { left: 50%; top: 50%; }
+.n[data-v="galet"] .div { display: none; }
+.n[data-v="galet"] .acc { display: none !important; }
+.n[data-v="galet"] .pill { position: absolute; height: 3px; border-radius: 2px; background: var(--bone); display: none; }
+.n[data-v="galet"] .on > .pill { display: block; }
+.n[data-v="galet"] .sec:not(.on) .row, .n[data-v="galet"] .pan:not(.on) .grid { opacity: .4; }
+.n[data-v="galet"] .sec.on .row, .n[data-v="galet"] .pan.on .grid { transform: scale(1.08); }
+.n[data-v="galet"] .sec:not(.on) .lab { opacity: .6; }
+.n .pill { display: none; }
+
+/* out of combat: the proposal steps back */
+.n.ooc .sec, .n.ooc .pan { opacity: .3; }
+.n.ooc .acc, .n.ooc .pill { display: none !important; }
+.n.ooc .sec .row, .n.ooc .pan .grid { opacity: 1 !important; transform: none !important; }
+.n.ooc .on > .tray { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), inset 0 0 0 1px var(--line) !important; }
+.n.ooc .on .btn::after { border-color: var(--line) !important; }
+.n.ooc .sec.on .lab { color: var(--mute); }
+
+/* ---------- today (data-look="old"): plain approximation of TriggerBar + Backhand ---------- */
+.o .plate { position: absolute; background: rgba(14, 14, 16, .92); border: 3px solid #3b3731; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #6b5a3e; }
+.o .well { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; background: rgba(255, 255, 255, .045); }
+.o .odiv { position: absolute; width: 2px; background: linear-gradient(#2b2822, #5a4f3c, #2b2822); }
+.o .oacc { position: absolute; height: 2px; background: #ffd100; }
+.o .olab { position: absolute; font: 700 10px/1 Arial, sans-serif; letter-spacing: .02em; color: #a6a6a6; text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000; white-space: nowrap; }
+.o .sec.on .olab { color: #ffd100; }
+.o .otray { position: absolute; background: rgba(0, 0, 0, .35); border-top: 1px solid rgba(255, 255, 255, .08); border-bottom: 1px solid rgba(0, 0, 0, .6); }
+.o .sec:not(.on) .orow { opacity: .4; }
+.o .orow, .o .ogrid { position: absolute; }
+.o .btn { background: #0b0b0c; box-shadow: inset 0 0 0 2px #6d6556, 0 1px 2px #000; }
+.o .btn.face { width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; box-shadow: inset 0 0 0 2px #8b816f, 0 1px 2px #000; }
+.o .btn > svg.g { width: 18px; height: 18px; color: #d9d2c3; }
+.o .btn.cd > u { background: conic-gradient(transparent calc((1 - var(--p)) * 1turn), rgba(0, 0, 0, .64) 0); }
+.o .btn > em { font: 700 13px/1 Arial, sans-serif; color: #fff; }
+.o .btn > b { font: 700 11px/1.2 Arial, sans-serif; color: #fff; right: 3px; }
+.o .btn.nrj > svg.g { color: #5a6fb0; }
+.o .btn.off > svg.g { opacity: .35; }
+.o .btn.sys > svg.g { color: #b9b2a3; width: 16px; height: 16px; }
+.o .btn.empty > svg.g { display: none; }
+.o .rdot { position: absolute; right: 3px; top: 1px; font: 700 9px/1 Arial, sans-serif; color: #ff1a1a; }
+.o .og { position: absolute; left: -3px; top: -3px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font: 700 11px/1 Arial, sans-serif; color: #111; box-shadow: 0 0 0 1px rgba(0, 0, 0, .7); z-index: 1; }
+.o .og.dp { border-radius: 4px; background: #2d2d30; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #5d5d63; }
+.o .og.dp svg { width: 10px; height: 10px; fill: #e8e8e8; }
+.o .og.fa { background: var(--c); }
+.o .otools { position: absolute; font: 700 10px/1 Arial, sans-serif; color: #ffd100; text-shadow: 0 0 2px #000; white-space: nowrap; display: flex; gap: 5px; align-items: center; }
+.o .otools i { font-style: normal; color: #e6e6e6; }
+.o .otools i.cur { color: #ffd100; }
+.o .otools s { text-decoration: none; display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 3px dotted #b5ab96; margin-left: 4px; }
+.o .focusbg { position: absolute; width: 190px; height: 176px; margin: -88px 0 0 -95px; border-radius: 40%; background: radial-gradient(closest-side, rgba(214, 150, 40, .375), rgba(214, 150, 40, .16) 60%, transparent); }
+.o .pan .btn { border-radius: 50%; box-shadow: inset 0 0 0 2px #9a8f7b, 0 0 0 1px #000, 0 2px 4px rgba(0, 0, 0, .7); }
+.o .pan .btn.big40 { width: 40px; height: 40px; margin: -20px 0 0 -20px; }
+.o .pan .btn.big40 > svg.g { width: 23px; height: 23px; }
+.o .pan .btn.press { transform: scale(.9) translateY(2px); box-shadow: inset 0 0 0 2px #e8d9a8, 0 0 0 1px #000; }
+.o .badge { position: absolute; right: 1px; top: 1px; width: 15px; height: 11px; border-radius: 3px; background: #1d1d20; box-shadow: 0 0 0 1px #777; font: 700 7px/11px Arial, sans-serif; color: #eee; text-align: center; z-index: 1; }
+.o .pglyph { font: 700 11px/1 Arial, sans-serif; color: rgba(230, 230, 230, .55); }
+
+/* ---------- legend ---------- */
+h2 { font: 600 17px/1.2 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; margin: 8px 0 10px; }
+.legend { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 6px; max-width: 110ch; }
+.legend li { color: var(--mute); }
+.legend b { color: var(--bone); font-weight: 500; }
+.note { color: var(--mute); font-size: 14px; margin: 10px 0 0; max-width: 110ch; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>Barres manette : maquette</h1>
+    <p>La barre des gâchettes et les quatre panneaux de palettes, redessinés dans le style du HUD. L'écran 3440 × 1440 est réduit à la largeur de la page ; tailles et positions sont celles du jeu.</p>
+  </header>
+
+  <div class="controls">
+    <div class="group"><span>Variante</span><div class="seg" id="segV"><button data-v="filet">Filet</button><button data-v="ecrin">Écrin</button><button data-v="galet">Galet</button></div></div>
+    <div class="group"><span>État</span><div class="seg" id="segS">
+      <button data-v="idle">Au repos</button><button data-v="lt">Gâchette gauche tenue</button><button data-v="rt">Gâchette droite tenue</button><button data-v="both">Les deux gâchettes</button><button data-v="paddle">Palette tenue</button><button data-v="stealth">En camouflage</button><button data-v="ooc">Hors combat (discret)</button>
+    </div></div>
+    <div class="group"><span>Cadrage</span><div class="seg" id="segC"><button data-v="full">Écran entier</button><button data-v="bottom">Bas de l'écran</button></div></div>
+    <div class="group"><button class="solo" id="btnCmp" aria-pressed="false">Comparer avec l'actuel</button></div>
+  </div>
+
+  <div class="views">
+    <figure class="view" id="viewNew"><figcaption id="capNew"></figcaption><div class="stage"><div class="scene n" id="sceneNew"></div></div></figure>
+    <figure class="view" id="viewOld" hidden><figcaption><b>Aujourd'hui</b> : TriggerBar et Backhand, réglages actuels (approximation)</figcaption><div class="stage"><div class="scene o" id="sceneOld"></div></div></figure>
+  </div>
+
+  <section>
+    <h2>Ce que montre la maquette</h2>
+    <ol class="legend">
+      <li><b>Au repos</b> : la section sans gâchette et le panneau de palettes de base sont en service ; les trois autres sections et panneaux restent lisibles mais s'effacent.</li>
+      <li><b>Gâchette gauche, droite ou les deux</b> : la section de cette gâchette et le panneau de palettes juste en dessous passent au premier plan, ensemble.</li>
+      <li><b>Palette tenue</b> : la case de la palette (ici P1, Coup de pied) s'enfonce dans le panneau en service. Tenir une palette ne change pas de couche : ce sont les gâchettes qui choisissent le panneau.</li>
+      <li><b>En camouflage</b> : les quatre directions de la section sans gâchette passent aux ouvertures (Embuscade, Garrot, Coup bas, Assommer). Les palettes ne changent pas, le réglage par posture étant désactivé.</li>
+      <li><b>Hors combat (discret)</b> : proposition nouvelle, les barres descendent à 30 % d'opacité et plus rien n'est souligné. Aujourd'hui, rien ne change hors combat.</li>
+      <li><b>Les cases</b> : balayage sombre et secondes pour une recharge, icône bleutée quand l'énergie manque, rouge hors de portée, très pâle quand le sort est inutilisable (hors camouflage), chiffre en bas à droite pour une quantité, cadre vide pour une case libre. En haut à gauche, la touche : croix directionnelle, losange des boutons de façade, ou P1 à P4.</li>
+      <li><b>Filet</b> : aucun fond, des cadres d'un pixel, un trait doré au-dessus de la section et du panneau en service. <b>Écrin</b> : chaque section et chaque panneau dans un étui sombre, l'étui en service cerné de clair et souligné d'or. <b>Galet</b> : touches arrondies sans cadre au repos ; la section en service grossit un peu, prend un liseré et une barre claire en dessous, le reste tombe à 40 %.</li>
+      <li><b>Comparer avec l'actuel</b> : affiche sous la proposition une reproduction simple de TriggerBar et Backhand tels qu'ils sont réglés : plaques à bordure, glyphes de manette en couleur, panneau actif agrandi avec halo ambré.</li>
+    </ol>
+    <p class="note">Les pictogrammes sont provisoires, comme dans la maquette du HUD : les barres afficheront les icônes du jeu. Les sorts placés dans les cases sont un exemple ; tes attributions actuelles seront reprises telles quelles. La hauteur de la barre des gâchettes est estimée, celle des panneaux de palettes reprend tes réglages.</p>
+  </section>
+</div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+
+  // ---------- pictograms (24 x 24, stroked) ----------
+  const G = {
+    hem: '<path d="M12 3c3 4.5 5.5 7.5 5.5 11a5.5 5.5 0 0 1-11 0C6.5 10.5 9 7.5 12 3Z"/><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5"/>',
+    rup: '<path d="M6.5 4.5 10 19.5M11.5 3.5l4 17M16.5 5l2.5 12"/>',
+    gar: '<circle cx="12" cy="14" r="5.5"/><path d="M8.5 9.5 5.5 3.5M15.5 9.5l3-6"/>',
+    deb: '<path d="M5 19 18.5 5.5l.5 3M19 19 5.5 5.5 5 8.5M8 13l-2.5 2.5M16 13l2.5 2.5"/>',
+    evi: '<path d="M4.5 6.5c7 0 14 5 15 13M4.5 6.5l5.5.5M4.5 6.5l1.5 5"/><path d="M9 15.5c2 0 4 1.5 4.5 4"/>',
+    pied: '<path d="M9 4v9.5L5.5 17v2.5h13V17c0-2-2-3-5.5-3.5V4Z"/>',
+    aig: '<path d="M12 3v12.5M8.5 6.5h7M12 15.5 9.5 18.5l2.5 2.5 2.5-2.5Z"/>',
+    att: '<path d="M4.5 19.5 8 16l9.5-11.5 2 2L8 16M6 14.5l3.5 3.5"/>',
+    sur: '<path d="M3.5 12c4-5.5 13-5.5 17 0-4 5.5-13 5.5-17 0Z"/><path d="M5 19 19 5"/>',
+    eva: '<path d="M4.5 15.5c2-7 13-7 15 0M8 18.5c1.5-3.5 6.5-3.5 8 0M12 5v3"/>',
+    spr: '<path d="M5 6l6 6-6 6M12.5 6l6 6-6 6"/>',
+    dis: '<circle cx="12" cy="12" r="7.5" stroke-dasharray="3.2 3.2"/>',
+    bas: '<path d="M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4M6 6l2.8 2.8M15.2 15.2 18 18M18 6l-2.8 2.8M8.8 15.2 6 18"/>',
+    fan: '<path d="M7 20V10a5 5 0 0 1 10 0v10l-2.5-2-2.5 2-2.5-2Z"/><path d="M10 10.5h.01M14 10.5h.01"/>',
+    cec: '<path d="M4 11c4 4.5 12 4.5 16 0"/><path d="M7 14l-1.5 2.5M12 15.5V18M17 14l1.5 2.5"/>',
+    cam: '<path d="M5 20c0-8 3-14 7-15.5C16 6 19 12 19 20"/><path d="M9 13.5c1.8 1.2 4.2 1.2 6 0"/>',
+    emb: '<path d="M5.5 4 12 19 18.5 4M8.5 11h7"/>',
+    exp: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6Z"/><path d="M12 3l-1.5 6 3 3-1.5 9"/>',
+    fei: '<path d="M5 18c1.5-8 9.5-10.5 14-5.5"/><path d="M19 12.5V7.5M19 12.5h-5"/>',
+    ass: '<path d="M5 19l7.5-7.5"/><path d="M11 9.5a4 4 0 1 1 3.5 3.5L12 11.5Z"/>',
+    lan: '<path d="M13 11l6.5-6.5M13 11l-1.5 4.5 4.5-1.5Z"/><path d="M4 13h5M5.5 17h5M7 9h3"/>',
+    dst: '<path d="M12 12h.01M9 9a4.2 4.2 0 0 0 0 6M15 9a4.2 4.2 0 0 1 0 6M6 6a8.5 8.5 0 0 0 0 12M18 6a8.5 8.5 0 0 1 0 12"/>',
+    pins: '<path d="M10 3h4M10.5 3v5L6 17a2.5 2.5 0 0 0 2.2 3.5h7.6A2.5 2.5 0 0 0 18 17l-4.5-9V3"/><path d="M8 15h8"/>',
+    pmor: '<path d="M10 3h4M10.5 3v5L6 17a2.5 2.5 0 0 0 2.2 3.5h7.6A2.5 2.5 0 0 0 18 17l-4.5-9V3"/><path d="M10 14.5l4 3.5M14 14.5l-4 3.5"/>',
+    cro: '<circle cx="8" cy="15.5" r="3.5"/><path d="M10.5 13l8-8M15.5 8l2 2M13.5 10l1.5 1.5"/>',
+    foy: '<path d="M7 20h10l2.5-8L12 4.5 4.5 12Z"/><path d="M10 13a2 2 0 1 0 4 0"/>',
+    band: '<path d="M6.5 14.5l8-8a2.8 2.8 0 0 1 4 4l-8 8a2.8 2.8 0 0 1-4-4Z"/><path d="M11 11h.01M13 13h.01M11 13h.01M13 11h.01"/>',
+    pot: '<path d="M10 3h4M10.5 3v5a6.5 6.5 0 1 0 3 0V3"/><path d="M6.5 14.5h11"/>',
+    soin: '<circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/>',
+    mont: '<path d="M7 20V11a5 5 0 0 1 10 0v9M4.5 20h4.5M15 20h4.5"/>',
+    dpi: '<path d="M3.5 15l2-4 2 4 2-4 2 4 2-4 2 4 2-4 2 4M3.5 15h17"/>',
+    int: '<path d="M8.5 13V6.5a1.5 1.5 0 0 1 3 0V11M11.5 10.5v-5a1.5 1.5 0 0 1 3 0V11M14.5 10.5V7.5a1.5 1.5 0 0 1 3 0v5.5c0 4-2.5 7-6 7-2.5 0-4-1.5-5.5-4L4.5 13a1.5 1.5 0 0 1 2.5-1.5l1.5 1.5"/>',
+    menu: '<path d="M5 7h14M5 12h14M5 17h14"/>',
+    ann: '<path d="M7 7l10 10M17 7 7 17"/>',
+    saut: '<path d="M5 19.5c2-8.5 12-8.5 14 0"/><path d="M12 4v8M9 7l3-3 3 3"/>',
+  };
+  const ic = (id) => '<svg class="g" viewBox="0 0 24 24" aria-hidden="true">' + (G[id] || '') + '</svg>';
+
+  // Binding glyphs, drawn as shapes: the D-pad cross with one arm lit, the
+  // face-button diamond with one dot lit.
+  const DIRS = ['l', 'u', 'd', 'r'];          // TriggerBar row order: left, up, down, right (Layout.lua:117-119)
+  const FACES = ['x', 'y', 'a', 'b'];         // and X, Y, A, B
+  function dpadGlyph(d) {
+    const arms = { l: [0, 4, 4, 4], u: [4, 0, 4, 4], r: [8, 4, 4, 4], d: [4, 8, 4, 4] };
+    let s = '<rect x="4" y="4" width="4" height="4" fill="currentColor" opacity=".3"/>';
+    for (const k of Object.keys(arms)) { const a = arms[k]; s += '<rect x="' + a[0] + '" y="' + a[1] + '" width="' + a[2] + '" height="' + a[3] + '" fill="currentColor" opacity="' + (k === d ? 1 : .3) + '"/>'; }
+    return '<svg viewBox="0 0 12 12" aria-hidden="true">' + s + '</svg>';
+  }
+  function faceGlyph(f) {
+    const at = { x: [2.2, 6], y: [6, 2.2], b: [9.8, 6], a: [6, 9.8] };
+    let s = '';
+    for (const k of Object.keys(at)) s += '<circle cx="' + at[k][0] + '" cy="' + at[k][1] + '" r="2" fill="currentColor" opacity="' + (k === f ? 1 : .3) + '"/>';
+    return '<svg viewBox="0 0 12 12" aria-hidden="true">' + s + '</svg>';
+  }
+  const trigGlyph = (l, r) => '<svg viewBox="0 0 15 9" aria-hidden="true">'
+    + '<rect x=".6" y=".6" width="6" height="7.8" rx="2" fill="' + (l ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.2"/>'
+    + '<rect x="8.4" y=".6" width="6" height="7.8" rx="2" fill="' + (r ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.2"/></svg>';
+
+  // ---------- kit (illustrative) ----------
+  const S = (g, n, o) => Object.assign({ g, n }, o || {});
+  const E = () => ({ empty: true });
+  const SECTIONS = [
+    { label: 'Sans gâchette', old: 'NO TRIGGER', tr: [0, 0],
+      d: [S('hem', 'Hémorragie'), S('evi', 'Éviscération'), S('deb', 'Débiter'), S('rup', 'Rupture')],
+      dStealth: [S('emb', 'Embuscade'), S('gar', 'Garrot'), S('bas', 'Coup bas'), S('ass', 'Assommer')],
+      f: [S('int', 'Interagir', { sys: 1 }), S('menu', 'Menu', { sys: 1 }), S('ann', 'Annuler', { sys: 1 }), S('saut', 'Sauter', { sys: 1 })] },
+    { label: 'LT', old: 'LT', tr: [1, 0],
+      d: [S('att', 'Attaque pernicieuse'), S('fan', 'Frappe fantomatique'), S('exp', "Exposer l'armure"), S('fei', 'Feinte')],
+      f: [S('lan', 'Lancer', { st: 'rng' }), S('bas', 'Coup bas', { st: 'nrj' }), S('gar', 'Garrot', { st: 'off' }), S('emb', 'Embuscade', { st: 'off' })] },
+    { label: 'RT', old: 'RT', tr: [0, 1],
+      d: [S('dpi', 'Désarmer un piège'), S('dis', 'Disparition', { cd: '4m', p: .82 }), S('cam', 'Camouflage'), S('dst', 'Distraction')],
+      f: [S('pins', 'Poison instantané', { c: 8 }), S('pmor', 'Poison mortel', { c: 5 }), S('cro', 'Crochetage'), S('mont', 'Monture')] },
+    { label: 'LT + RT', old: 'LT + RT', tr: [1, 1],
+      d: [S('band', 'Bandage', { c: 14 }), S('pot', 'Potion de soins', { c: 3, cd: '38', p: .35 }), S('soin', 'Premiers soins'), E()],
+      f: [E(), E(), E(), E()] },
+  ];
+  // Paddles, panels BASE, LT, RT, LT + RT; slots P1-P4 in a 2 x 2 grid (Buttons.lua:31-36).
+  const PANELS = [
+    [S('pied', 'Coup de pied'), S('sur', 'Suriner'), S('aig', 'Aiguillon perfide', { cd: '14', p: .55 }), S('cec', 'Cécité')],
+    [S('spr', 'Sprint'), S('eva', 'Évasion'), E(), E()],
+    [S('foy', 'Pierre de foyer'), E(), E(), E()],
+    [E(), E(), E(), E()],
+  ];
+
+  // ---------- geometry, in game UI units ----------
+  const CX = 917.5, SH = 768;
+  const SEC_W = 282, SEC_PITCH = 312;                      // Layout.lua:54-56, 111, 140
+  const secX = (i) => CX + (i - 1.5) * SEC_PITCH;
+  const slotDX = (side, p) => side === 'd' ? -6 - (4.5 - p) * 34 : 6 + (p - .5) * 34;   // Layout.lua:121-127
+  const HB_TOP = SH - 188;                                 // estimated: just under the HUD block
+  const BTN_Y = 24 + 16;                                   // label row 24, then the 32 buttons
+  const PAN_X = [-515, -208, 102, 413].map((x) => CX + x); // saved Backhand positions
+  const PAN_Y = SH - 88;                                   // panel bottom on the screen edge, grid 76 + 12 up
+  const CELLS = [[0, 0], [1, 0], [0, 1], [1, 1]];
+  const CROPS = { full: { x: 0, y: 0, w: 1835, h: 768 }, bottom: { x: CX - 720, y: SH - 390, w: 1440, h: 390 } };
+  const LAYER = { idle: 0, lt: 1, rt: 2, both: 3, paddle: 0, stealth: 0, ooc: 0 };
+  const VNAMES = { filet: 'Filet', ecrin: 'Écrin', galet: 'Galet' };
+  const SNAMES = { idle: 'au repos', lt: 'gâchette gauche tenue', rt: 'gâchette droite tenue', both: 'les deux gâchettes', paddle: 'palette tenue', stealth: 'en camouflage', ooc: 'hors combat' };
+
+  const cfg = { v: 'filet', s: 'idle', c: 'full', cmp: false };
+
+  // ---------- shared scene pieces ----------
+  function backdrop(st) {
+    return '<div class="sky"></div><div class="ground"></div>'
+      + '<div class="fig mob" style="left:' + (CX + 170) + 'px;top:300px;width:50px;height:88px"><i></i><div class="ring"></div></div>'
+      + '<div class="fig hero" style="left:' + CX + 'px;top:286px;width:62px;height:110px"><i></i></div>'
+      + '<div class="veil"></div>' + hud(st);
+  }
+  function hud(st) {
+    const ooc = st === 'ooc', stealth = st === 'stealth';
+    const sug = ooc ? null : stealth ? ['gar', 'Garrot'] : ['hem', 'Hémorragie'];
+    const cp = ooc || stealth ? 0 : 3;
+    const pips = [0, 1, 2, 3, 4].map((i) => '<i' + (i < cp ? ' class="on"' : '') + '></i>').join('');
+    const mine = ooc ? '' : stealth ? '' : '<div class="ico buff">' + ic('deb') + '<u style="--p:.4"></u><em>9</em></div>';
+    const foeIcons = ooc || stealth ? '' : '<div class="ico big44 bleed">' + ic('hem') + '<u style="--p:.3"></u><em>11</em></div><div class="ico big44 bleed">' + ic('rup') + '<u style="--p:.55"></u><em>6,2</em></div>';
+    return '<div class="console' + (ooc ? ' rest' : '') + '">'
+      + '<div class="side me"><div class="head"><span class="who">Voleuse</span><span class="state">' + (ooc ? 'Hors combat' : stealth ? 'Camouflage' : 'En combat') + '</span></div>'
+      + '<div class="bar hp rev"><b style="width:' + (ooc ? 100 : 82) + '%"></b></div>'
+      + '<div class="bar energy rev"><b style="width:' + (ooc || stealth ? 100 : 40) + '%"></b><span>' + (ooc || stealth ? 100 : 40) + '</span></div>'
+      + '<div class="icons">' + mine + '</div></div>'
+      + '<div class="core"><div class="core-name">' + (sug ? sug[1] : 'Hors combat') + '</div><div class="big">' + (sug ? ic(sug[0]) : '') + '</div>'
+      + '<div class="num l h">' + (ooc ? 100 : 82) + '</div><div class="num l e">' + (ooc || stealth ? 100 : 40) + '</div>'
+      + '<div class="num r h">' + (ooc ? '' : stealth ? 100 : 64) + '</div>'
+      + '<div class="pips">' + pips + '</div></div>'
+      + '<div class="side foe"><div class="head"><span class="who">' + (ooc ? 'Aucune cible' : 'Bandit<small>24</small>') + '</span><span class="state"></span></div>'
+      + '<div class="bar hp"><b style="width:' + (stealth ? 100 : 64) + '%"></b></div>'
+      + '<div class="bar castline"></div>'
+      + '<div class="icons">' + foeIcons + '</div></div></div>';
+  }
+
+  // ---------- proposal ----------
+  function nBtn(it, x, y, bind, extra) {
+    if (it.empty) return '<div class="btn empty ' + (extra || '') + '" style="left:' + x + 'px;top:' + y + 'px">' + bind + '</div>';
+    let cls = 'btn ' + (extra || '');
+    if (it.sys) cls += ' sys';
+    if (it.st) cls += ' ' + it.st;
+    if (it.cd) cls += ' cd';
+    let h = '<div class="' + cls + '" style="left:' + x + 'px;top:' + y + 'px" title="' + it.n + '">' + ic(it.g);
+    if (it.cd) h += '<u style="--p:' + it.p + '"></u><em>' + it.cd + '</em>';
+    if (typeof it.c === 'number') h += '<b>' + it.c + '</b>';
+    return h + bind + '</div>';
+  }
+  function proposal(st) {
+    const layer = LAYER[st];
+    let h = backdrop(st);
+    SECTIONS.forEach((sec, i) => {
+      const on = i === layer, left = secX(i) - SEC_W / 2;
+      const d = st === 'stealth' && i === 0 ? sec.dStealth : sec.d;
+      let row = '';
+      d.forEach((it, k) => { row += nBtn(it, SEC_W / 2 + slotDX('d', k + 1), 16, '<i class="bd">' + dpadGlyph(DIRS[k]) + '</i>'); });
+      sec.f.forEach((it, k) => { row += nBtn(it, SEC_W / 2 + slotDX('f', k + 1), 16, '<i class="bd">' + faceGlyph(FACES[k]) + '</i>', 'face'); });
+      h += '<div class="sec' + (on ? ' on' : '') + '" style="left:' + left + 'px;top:' + HB_TOP + 'px;width:' + SEC_W + 'px;height:56px">'
+        + '<div class="tray" style="left:-5px;right:-5px;top:19px;bottom:-5px"></div>'
+        + '<div class="acc" style="left:0;right:0;top:19px"></div>'
+        + '<div class="lab">' + trigGlyph(sec.tr[0], sec.tr[1]) + '<span>' + sec.label + '</span></div>'
+        + (i === 3 ? '<div class="pgind">page <i class="cur">1</i><i>2</i><i>3</i></div>' : '')
+        + '<div class="div" style="left:' + (SEC_W / 2 - .5) + 'px;top:' + (24 + 8) + 'px;height:16px"></div>'
+        + '<div class="row" style="left:0;top:24px;width:' + SEC_W + 'px;height:32px;transform-origin:50% 100%">' + row + '</div>'
+        + '<div class="pill" style="left:' + (SEC_W / 2 - 40) + 'px;top:63px;width:80px"></div>'
+        + '</div>';
+    });
+    PANELS.forEach((pan, i) => {
+      const on = i === layer;
+      let grid = '';
+      pan.forEach((it, k) => {
+        const c = CELLS[k];
+        grid += nBtn(it, 34 + (c[0] - .5) * 36, 34 + (c[1] - .5) * 36, '<i class="pd">P' + (k + 1) + '</i>', st === 'paddle' && on && k === 0 ? 'press' : '');
+      });
+      h += '<div class="pan' + (on ? ' on' : '') + '" style="left:' + (PAN_X[i] - 34) + 'px;top:' + (PAN_Y - 34) + 'px;width:68px;height:68px">'
+        + '<div class="tray" style="left:-5px;right:-5px;top:-5px;bottom:-5px"></div>'
+        + '<div class="acc" style="left:0;right:0;top:-7px"></div>'
+        + '<div class="grid" style="left:0;top:0;width:68px;height:68px;transform-origin:50% 50%">' + grid + '</div>'
+        + '<div class="pill" style="left:14px;top:76px;width:40px"></div>'
+        + '</div>';
+    });
+    return h;
+  }
+
+  // ---------- today ----------
+  const FACE_COL = { a: '#5fae3c', b: '#d2473a', x: '#3f7fd6', y: '#e2b33c' };
+  const ARROW = { l: '<path d="M2 6 8 2v8Z"/>', r: '<path d="M10 6 4 2v8Z"/>', u: '<path d="M6 2 2 8h8Z"/>', d: '<path d="M6 10 2 4h8Z"/>' };
+  function oBtn(it, x, y, glyph, face, extra) {
+    let cls = 'btn' + (face ? ' face' : '') + (extra ? ' ' + extra : '');
+    if (it.empty) cls += ' empty';
+    if (it.sys) cls += ' sys';
+    if (it.st) cls += ' ' + it.st;
+    if (it.cd) cls += ' cd';
+    let h = '<div class="' + cls + '" style="left:' + x + 'px;top:' + y + 'px">' + (it.empty ? '' : ic(it.g));
+    if (it.cd) h += '<u style="--p:' + it.p + '"></u><em>' + it.cd + '</em>';
+    if (typeof it.c === 'number') h += '<b>' + it.c + '</b>';
+    if (it.st === 'rng') h += '<span class="rdot">●</span>';
+    return h + glyph + '</div>';
+  }
+  function today(st) {
+    const layer = st === 'ooc' ? 0 : LAYER[st];
+    let h = backdrop(st);
+    const right = secX(3) + SEC_W / 2;
+    SECTIONS.forEach((sec, i) => {
+      const on = i === layer, left = secX(i) - SEC_W / 2;
+      const d = st === 'stealth' && i === 0 ? sec.dStealth : sec.d;
+      // plate: Style.lua:212-223 and PLATE_INSETS (Layout.lua:61)
+      let wells = '', row = '';
+      d.forEach((it, k) => {
+        const x = SEC_W / 2 + slotDX('d', k + 1);
+        wells += '<div class="well" style="left:' + x + 'px;top:' + BTN_Y + 'px"></div>';
+        row += oBtn(it, x, 16, '<i class="og dp"><svg viewBox="0 0 12 12">' + ARROW[DIRS[k]] + '</svg></i>', false);
+      });
+      sec.f.forEach((it, k) => {
+        const x = SEC_W / 2 + slotDX('f', k + 1);
+        wells += '<div class="well" style="left:' + x + 'px;top:' + BTN_Y + 'px"></div>';
+        row += oBtn(it, x, 16, '<i class="og fa" style="--c:' + FACE_COL[FACES[k]] + '">' + FACES[k].toUpperCase() + '</i>', true);
+      });
+      const trayL = SEC_W / 2 + slotDX('f', 1) - 19, trayR = SEC_W / 2 + slotDX('f', 4) + 19;
+      h += '<div class="sec' + (on ? ' on' : '') + '" style="left:' + left + 'px;top:' + HB_TOP + 'px;width:' + SEC_W + 'px;height:56px">'
+        + '<div class="plate" style="left:-6px;top:18px;width:' + (SEC_W + 10) + 'px;height:43px"></div>'
+        + wells
+        + '<div class="odiv" style="left:' + (SEC_W / 2 - 1) + 'px;top:24px;height:32px"></div>'
+        + (on ? '<div class="oacc" style="left:0;right:0;top:19px"></div>' : '')
+        + '<div class="olab" style="left:2px;top:7px">' + sec.old + '</div>'
+        + (i === 0 ? '<div class="otray" style="left:' + trayL + 'px;top:21px;width:' + (trayR - trayL) + 'px;height:38px"></div>' : '')
+        + '<div class="orow" style="left:0;top:24px;width:' + SEC_W + 'px;height:32px">' + row + '</div></div>';
+    });
+    h += '<div class="otools" style="left:' + (right - 130) + 'px;top:' + (HB_TOP + 6) + 'px">PAGE <i class="cur">1</i><i>2</i><i>3</i><s></s></div>';
+    PANELS.forEach((pan, i) => {
+      const on = i === layer, sp = on ? 56 : 46, big = on ? ' big40' : '';
+      let grid = on ? '<div class="focusbg" style="left:0;top:0"></div>' : '';
+      pan.forEach((it, k) => {
+        const c = CELLS[k], x = (c[0] - .5) * sp, y = (c[1] - .5) * sp;
+        const glyph = it.empty ? '' : (on ? '<i class="badge">P' + (k + 1) + '</i>' : '');
+        let b = oBtn(it, x, y, glyph, false, (big + (st === 'paddle' && on && k === 0 ? ' press' : '')).trim());
+        if (it.empty) b = b.replace('</div>', '<span class="pglyph">P' + (k + 1) + '</span></div>');
+        grid += b;
+      });
+      h += '<div class="pan' + (on ? ' on' : '') + '" style="left:' + PAN_X[i] + 'px;top:' + PAN_Y + 'px;width:0;height:0">' + grid + '</div>';
+    });
+    return h;
+  }
+
+  // ---------- render and controls ----------
+  const sceneNew = $('#sceneNew'), sceneOld = $('#sceneOld');
+  function render() {
+    sceneNew.dataset.v = cfg.v;
+    sceneNew.className = 'scene n' + (cfg.s === 'stealth' ? ' stealth' : '') + (cfg.s === 'ooc' ? ' ooc' : '');
+    sceneNew.innerHTML = proposal(cfg.s);
+    sceneOld.className = 'scene o' + (cfg.s === 'stealth' ? ' stealth' : '') + (cfg.s === 'ooc' ? ' ooc' : '');
+    sceneOld.innerHTML = today(cfg.s);
+    $('#viewOld').hidden = !cfg.cmp;
+    $('#capNew').innerHTML = '<b>Proposition</b> : variante ' + VNAMES[cfg.v] + ', ' + SNAMES[cfg.s];
+    for (const [id, key] of [['#segV', 'v'], ['#segS', 's'], ['#segC', 'c']]) {
+      for (const b of $(id).children) b.setAttribute('aria-pressed', String(b.dataset.v === cfg[key]));
+    }
+    $('#btnCmp').setAttribute('aria-pressed', String(cfg.cmp));
+    fit();
+  }
+  function fit() {
+    const cr = CROPS[cfg.c];
+    for (const sc of [sceneNew, sceneOld]) {
+      const stage = sc.parentElement;
+      stage.style.setProperty('--ar', cr.w + ' / ' + cr.h);
+      const k = stage.clientWidth / cr.w;
+      sc.style.transform = 'scale(' + k + ') translate(' + (-cr.x) + 'px, ' + (-cr.y) + 'px)';
+    }
+  }
+  for (const [id, key] of [['#segV', 'v'], ['#segS', 's'], ['#segC', 'c']]) {
+    $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; cfg[key] = b.dataset.v; render(); });
+  }
+  $('#btnCmp').addEventListener('click', () => { cfg.cmp = !cfg.cmp; render(); });
+  new ResizeObserver(fit).observe($('.views'));
+
+  // state from the address, for screenshots: #v=ecrin&s=lt&c=bottom&cmp=1
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (VNAMES[q.get('v')]) cfg.v = q.get('v');
+  if (SNAMES[q.get('s')]) cfg.s = q.get('s');
+  if (CROPS[q.get('c')]) cfg.c = q.get('c');
+  if (q.get('cmp') === '1') cfg.cmp = true;
+  render();
+})();
+</script>
+</body>
+</html>
