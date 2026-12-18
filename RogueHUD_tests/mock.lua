@@ -375,7 +375,8 @@ function methods:SetWidth(w) self.width = w end
 function methods:SetSize(w, h) self.width, self.height = w, h end
 function methods:SetHeight(h) self.height = h end
 function methods:SetPoint(...) self.points = self.points or {} self.points[#self.points + 1] = { ... } end
-function methods:ClearAllPoints() self.points = {} end
+function methods:ClearAllPoints() self.points = {} self.allPoints = nil end
+function methods:SetAllPoints(to) self.allPoints = to or self.parent end
 -- y offset of the first anchor (row position checks).
 function PointY(o) local p = o.points and o.points[1] return p and p[5] end
 function methods:SetFont() return true end

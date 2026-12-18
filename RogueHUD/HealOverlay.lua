@@ -74,7 +74,8 @@ local function start(kind, spellID, duration)
     local interval = kind == "bandage" and H.BANDAGE_TICK or H.FOOD_TICK
     local now = GetTime()
     own = { kind = kind, spellID = spellID, total = total, interval = interval,
-            ticks = math.max(1, math.floor(duration / interval + 0.5)), startAt = now, endsAt = now + duration, lastTick = now }
+            ticks = math.max(1, math.floor(duration / interval + 0.5)), startAt = now, endsAt = now + duration, lastTick = now,
+            done = 0 }
     C.me.hp.noEase = true
     H.Note("start " .. kind)
     H.Update()
@@ -90,14 +91,38 @@ end
 H.Stop = stop
 
 -- What the own heal still has to restore (plain), and one tick's share.
+-- Ticks are counted when the health really moves (H.OnHealth), so the
+-- watermark gives up one tick in the very frame the bar gains it: its far
+-- end stays where it is instead of jumping back and forth (seen in game as a
+-- flash at each tick when the count followed a timer). The timer only
+-- catches up a tick whose health change never came (health already full).
+H.TICK_WINDOW = 0.3        -- seconds either side of a tick's expected time
+H.TICK_GRACE = 0.35        -- a tick not seen this long after its time is counted anyway
 function H.OwnRemaining(now)
     if not own then return 0, 0 end
     now = now or GetTime()
-    if now >= own.endsAt then stop("ended") return 0, 0 end
+    if now >= own.endsAt + H.TICK_GRACE then stop("ended") return 0, 0 end
     local per = own.total / own.ticks
-    local done = math.floor((now - own.startAt) / own.interval + 0.05)
-    local left = math.max(0, own.ticks - done)
+    local late = math.floor((now - own.startAt - H.TICK_GRACE) / own.interval)
+    -- (lastTick is left alone: it only follows ticks really seen, so the
+    -- leading piece stops promising when the health no longer moves.)
+    if late > own.done then own.done = math.min(late, own.ticks) end
+    local left = math.max(0, own.ticks - own.done)
     return per * left, per
+end
+
+-- The player's health moved: is it a tick of the own heal? Only when it
+-- falls on the heal's own rhythm (natural regeneration also moves the
+-- health, every 2 s, between the ticks: it restarted the leading piece).
+function H.OnHealth(now)
+    if not own then return false end
+    now = now or GetTime()
+    local n = math.floor((now - own.startAt) / own.interval + 0.5)
+    if n < 1 or n <= own.done or n > own.ticks then return false end
+    if math.abs(now - (own.startAt + n * own.interval)) > H.TICK_WINDOW then return false end
+    own.done = n
+    own.lastTick = now
+    return true
 end
 function H.Own() return own end
 
@@ -130,14 +155,14 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
         stop("other spell")                  -- eating stops when the player does something else
     end
 end, "player")
--- A tick landed: the leading piece starts again from the fill's edge.
+-- A tick landed: the watermark gives it up and the leading piece starts
+-- again from the fill's new edge, all in this same frame.
 ns.On("UNIT_HEALTH", function()
-    if own then
-        local now = GetTime()
-        if now - own.lastTick >= own.interval * 0.5 then
-            own.lastTick = now
-            H.Note("tick " .. own.kind)
-        end
+    if own and H.OnHealth() then
+        H.lastLeft = (H.OwnRemaining())
+        H.Update()
+        H.Lead()
+        H.Note("tick " .. own.kind)
     end
 end, "player")
 
@@ -176,17 +201,21 @@ local function build()
     clip:EnableMouse(false)
     Call(clip.SetClipsChildren, clip, true)
     clip:SetFrameLevel(base + 1)                    -- above fill and trail, below the text layer
-    clip:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
-    clip:SetPoint("BOTTOMRIGHT", bar.fill, "BOTTOMLEFT", 0, 0)
-    direct = layer(clip, bar.fill, H.DIRECT)
-    -- The other healers' share: the total, from the same edge, seen only
-    -- beyond our own heals.
+    -- The window is the health bar itself (a fixed rectangle): every layer
+    -- starts at the fill's free edge and grows outward, so it only has to cut
+    -- what would pass the bar's end. No window may end on the fill or on
+    -- another layer's fill: those rectangles depend on hidden values, and in
+    -- combat such a window drew nothing (seen with the bleed slice).
+    clip:SetAllPoints(bar)
+    -- Everyone's heals from the fill's edge, our own drawn over their first
+    -- part: what shows beyond ours is the other healers' share.
     othersClip = CreateFrame("Frame", nil, clip)
     othersClip:EnableMouse(false)
-    Call(othersClip.SetClipsChildren, othersClip, true)
-    othersClip:SetPoint("TOPLEFT", clip, "TOPLEFT", 0, 0)
-    othersClip:SetPoint("BOTTOMRIGHT", direct:GetStatusBarTexture(), "BOTTOMLEFT", 0, 0)
+    othersClip:SetAllPoints(clip)
     others = layer(othersClip, bar.fill, H.OTHERS)
+    direct = layer(clip, bar.fill, H.DIRECT)
+    others:SetFrameLevel(base + 2)
+    direct:SetFrameLevel(base + 3)                  -- over the first part of everyone's heals
     hot = layer(clip, others:GetStatusBarTexture(), H.HOT)
     -- Leading piece: the fill's own colour at its free edge, growing from 0 to
     -- one tick's width between two ticks of an own heal, so the bar rises

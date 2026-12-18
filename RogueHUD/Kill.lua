@@ -251,6 +251,14 @@ K.SKULL = C.MEDIA .. "kill-skull"
 K.EXEC = C.MEDIA .. "kill-exec"
 K.HATCH = C.MEDIA .. "hatch"
 
+-- The target health bar's width: the setting (what the layout uses), or the
+-- frame's own answer when it is a real size.
+function K.BarWidth()
+    local w = Num(Call(C.foe.hp.GetWidth, C.foe.hp))
+    if not w or w < 10 then w = tonumber(ns.db and ns.db.width) or 300 end
+    return w
+end
+
 local function sizeNow()
     local s = tonumber(ns.db.killSize) or 24
     if s < 14 then s = 14 elseif s > 40 then s = 40 end
@@ -266,8 +274,13 @@ local function build()
     slice:EnableMouse(false)
     Call(slice.SetClipsChildren, slice, true)
     slice:SetFrameLevel(base + 1)
-    slice:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
-    slice:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
+    -- The window is the health bar itself (a fixed rectangle). The slice
+    -- starts at the fill's edge and grows back into the fill, so nothing can
+    -- pass that edge; the window only cuts what would pass the bar's start
+    -- (bleeds larger than the health left). Up to 0.9.3 the window ended ON
+    -- the fill's edge, a rectangle that depends on the hidden health: in
+    -- combat nothing was drawn.
+    slice:SetAllPoints(bar)
     slice.bar = CreateFrame("StatusBar", nil, slice)
     slice.bar:EnableMouse(false)
     slice.bar:SetStatusBarTexture(C.WHITE)
@@ -277,7 +290,7 @@ local function build()
     -- Two right-hand anchors give it no width of its own: without one it is
     -- zero pixels wide and nothing is drawn (0.8.0 - 0.9.1 in game). The
     -- real width (the health bar's) is set in K.Layout.
-    slice.bar:SetWidth(Num(Call(bar.GetWidth, bar)) or 300)
+    slice.bar:SetWidth(K.BarWidth())
     slice.bar:SetMinMaxValues(0, 1)
     slice.bar:SetValue(0)
     slice.edge = slice.bar:CreateTexture(nil, "OVERLAY")
@@ -379,7 +392,7 @@ function K.Layout()
     local s = sizeNow()
     local slot = C.foe.killSlot
     slot:SetSize(s * 2 + 4, s)
-    slice.bar:SetWidth(Num(Call(C.foe.hp.GetWidth, C.foe.hp)) or 300)
+    slice.bar:SetWidth(K.BarWidth())
     skull:ClearAllPoints() skull:SetPoint("LEFT", slot, "LEFT", 0, 0) skull:SetSize(s, s)
     skull.content:SetWidth(s)
     execBox:ClearAllPoints() execBox:SetPoint("LEFT", skull, "RIGHT", 4, 0) execBox:SetSize(s, s)
@@ -427,8 +440,20 @@ function K.Update()
         pcall(slice.bar.SetMinMaxValues, slice.bar, 0, max)
         slice.bar:SetValue(bleed)
         slice:Show()
+        if not K.sliceNoted then
+            K.sliceNoted = true
+            -- Once per fight, for the journal: what the client says it draws.
+            local function n(o, m) local v = o and Call(o[m], o) if v == nil then return "nil" end return IsSecret(v) and "secret" or v end
+            local sf = slice.bar:GetStatusBarTexture()
+            K.Diag("slice drawn", { bleed = math.floor(bleed), combat = ns.InCombat(), maxSecret = IsSecret(max),
+                shown = n(slice, "IsShown"), visible = n(slice, "IsVisible"), alpha = n(slice, "GetEffectiveAlpha"),
+                windowW = n(slice, "GetWidth"), barW = n(slice.bar, "GetWidth"), fillW = n(sf, "GetWidth"),
+                level = n(slice, "GetFrameLevel"), hpLevel = n(C.foe.hp, "GetFrameLevel"), hatch = n(slice.hatch, "GetTexture"),
+                hatchShown = n(slice.hatch, "IsVisible") })
+        end
     else
         slice:Hide()
+        if not ns.InCombat() then K.sliceNoted = nil end
     end
     -- 2. skull
     local bleedKill = (hostile and db.killSkull ~= false and bleed > 0) and bleed * (1 - margin) or nil

@@ -948,12 +948,12 @@ def batch5_runs():
     H = "RH.modules.HealOverlay"
     r.expect(f"{C}.me.hp.text._level >= {C}.me.hp._level + 10", "text layer well above any overlay")
     r.expect(f"{H}.clip._level > {C}.me.hp._level and {H}.clip._level < {C}.me.hp.text._level", "watermark above the fill, below the text")
-    r.expect(f"{H}.clip.points[1][2] == {C}.me.hp and {H}.clip.points[1][1] == 'TOPLEFT' and {H}.clip.points[2][2] == {C}.me.hp.fill and {H}.clip.points[2][3] == 'BOTTOMLEFT'",
-             "clip covers outer edge -> fill's free edge")
+    r.expect(f"{H}.clip.allPoints == {C}.me.hp",
+             "window = the health bar itself (fixed rectangle; a window ending on the hidden fill drew nothing in combat)")
     r.expect(f"{H}.direct.points[1][1] == 'TOPRIGHT' and {H}.direct.points[1][2] == {C}.me.hp.fill and {H}.direct.reverse and {H}.direct.width == 250",
              "direct layer: full bar wide, at the free edge, filling outward")
-    r.expect(f"{H}.othersClip.points[2][2] == {H}.direct.barTexture and {H}.others.points[1][2] == {C}.me.hp.fill and {H}.others.reverse",
-             "others layer: from the same edge, in a clip that starts where our own heals end")
+    r.expect(f"{H}.othersClip.allPoints == {H}.clip and {H}.others.points[1][2] == {C}.me.hp.fill and {H}.others.reverse and {H}.direct._level > {H}.others._level",
+             "others layer: everyone's heals from the same edge, our own drawn over their first part")
     r.expect(f"{H}.hot.points[1][2] == {H}.others.barTexture", "hot layer continues after everyone's heals")
     r.expect(f"issecretvalue({H}.direct.value) and {H}.direct.max == 1000 and issecretvalue({H}.others.value) and {H}.hot.value == 0 and {H}.source == 'UnitGetIncomingHeals'",
              "native incoming heals (hidden) passed straight to the widgets")
@@ -1084,13 +1084,22 @@ STATE.desc = { [18610] = 'Rend 2 000 points de vie en 8 s.', [10256] = 'Restaure
     r.expect(f"{H}.Own().kind == 'bandage' and {H}.Own().total == 2000 and {H}.Own().ticks == 10 and {H}.hot.value == 2000",
              "bandage: total from the description, duration from the channel (10 s), 1 s ticks")
     r.expect(f"{H}.source:find('own') and {C}.me.hp.noEase == true", "own bandage in the hot layer, bar steps")
-    r.do("Advance(1.05)")
-    r.expect(f"{H}.hot.value == 1800", "one tick later: 1 800 left")
-    r.do('Fire("UNIT_HEALTH", "player"); Advance(0.5)')
+    # Ticks are counted on the real health change, on the heal's own rhythm.
+    r.do('Advance(0.6); Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{H}.hot.value == 2000 and {H}.leadWidth > 30",
+             "health moving between two ticks (natural regeneration): not a tick, the piece keeps growing")
+    r.do('Advance(0.4); Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{H}.hot.value == 1800 and {H}.leadWidth < 2",
+             "the tick's own health change: 1 800 left and the piece restarted, in the same frame (no flash)")
+    r.do("Advance(0.5)")
     r.expect(f"{C}.me.hp.interp == nil and math.abs({H}.leadWidth - 300 * 200 / 1000 * 0.5) < 2 and {H}.lead.shown",
              "leading piece: half a tick's width half-way to the next tick")
     r.do('Fire("UNIT_HEALTH", "player")')
-    r.expect(f"{H}.leadWidth > 25", "piece keeps growing between two ticks (a second event within half a period is ignored)")
+    r.expect(f"{H}.leadWidth > 25 and {H}.hot.value == 1800", "an off-rhythm health change is ignored")
+    r.do("Advance(0.7)")
+    r.expect(f"{H}.hot.value == 1800", "second tick 0.2 s late and not seen yet: still waiting for it")
+    r.do("Advance(0.25)")
+    r.expect(f"{H}.hot.value == 1600", "a tick whose health change never came (health full) is counted 0.35 s late")
     r.do('STATE.playerChannel = false; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player"); Advance(0.1)')
     r.expect(f"{H}.Own() == nil and {H}.hot.value == 0 and not {H}.lead.shown and {C}.me.hp.noEase == nil",
              "channel stopped (or broken): own heal dropped")
@@ -1593,7 +1602,7 @@ def kill_runs():
     r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11275); Advance(0.1)')
     r.expect(f"{K}.source == 'parité' and math.abs({K}.state.bleed - 900) < 20", "own estimate: Rupture 5 points = 900 over 16 s")
     sl = f"{K}.slice"
-    r.expect(f"{sl}.shown and {sl}.points[2][2] == RH.modules.Console.foe.hp.fill and {sl}.points[2][1] == 'BOTTOMRIGHT' and {sl}.bar.reverse and {sl}.bar.points[1][2] == RH.modules.Console.foe.hp.fill and issecretvalue({sl}.bar.max)",
+    r.expect(f"{sl}.shown and {sl}.allPoints == RH.modules.Console.foe.hp and {sl}.bar.reverse and {sl}.bar.points[1][2] == RH.modules.Console.foe.hp.fill and issecretvalue({sl}.bar.max)",
              "slice: inside the fill, at its leading edge, on the secret max")
     r.expect(f"{K}.slice.bar.width == RH.modules.Console.foe.hp:GetWidth() and {K}.slice.bar.width > 0",
              "slice bar has the health bar's width (two right anchors alone drew nothing in game)")
@@ -1948,7 +1957,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.9.2" not in read("RogueHUD.toc"):
+    if "## Version: 0.9.4" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):
