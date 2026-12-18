@@ -106,7 +106,7 @@ local function start(kind, spellID, duration)
     own = { kind = kind, spellID = spellID, total = total, interval = interval,
             ticks = math.max(1, math.floor(duration / interval + 0.5)), startAt = now, endsAt = now + duration, lastTick = now,
             done = 0, channel = kind ~= "food" }
-    C.me.hp.noEase = true
+    C.me.hp.noFlash = true
     H.Note("start " .. kind)
     H.Update()
 end
@@ -115,7 +115,7 @@ local function stop(why)
     if not own then return end
     H.Note("stop " .. own.kind .. " (" .. why .. ")")
     own = nil
-    if C.me and C.me.hp then C.me.hp.noEase = nil end
+    if C.me and C.me.hp then C.me.hp.noFlash = nil end
     H.Update()
 end
 H.Stop = stop
@@ -327,7 +327,11 @@ function H.Update()
     for _, b in ipairs({ direct, others, hot }) do pcall(b.SetMinMaxValues, b, 0, max) end
     pcall(direct.SetValue, direct, d)
     pcall(others.SetValue, others, t)
-    pcall(hot.SetValue, hot, h)
+    -- Eased like the health bar itself: when a tick lands the fill gains a
+    -- share and this layer gives one up at the same pace, so its far end
+    -- stays where it is instead of stepping back and forth.
+    local B = ns.modules.Bars
+    if not (B and B.Smooth and B.Smooth(hot, h)) then pcall(hot.SetValue, hot, h) end
     H.last = { ownSecret = IsSecret(d), totalSecret = IsSecret(t), hot = h }
 end
 
@@ -340,17 +344,11 @@ function H.Lead()
     local now = GetTime()
     local left, per = H.OwnRemaining(now)
     if left ~= H.lastLeft then H.lastLeft = left H.Update() end    -- the watermark drops tick by tick
-    local max = Num(Call(UnitHealthMax, "player"))
-    if not own or not max or max <= 0 or per <= 0 then lead:Hide() return end
-    local p = (now - own.lastTick) / own.interval
-    -- No tick seen for 1.5 periods: health is full (no UNIT_HEALTH any more),
-    -- the piece stops promising; the watermark keeps decaying on the timer.
-    if p > 1.5 then lead:Hide() H.leadWidth = 0 return end
-    if p > 1 then p = 1 elseif p < 0 then p = 0 end
-    local w = ns.db.width * per / max * p
-    lead:SetWidth(math.max(w, 0.001))
-    lead:Show()
-    H.leadWidth = w
+    -- No predicted piece in front of the fill any more (0.9.10): it fell
+    -- back by a notch whenever a tick did not come as predicted. The bar and
+    -- the watermark are eased by the client instead.
+    lead:Hide()
+    H.leadWidth = 0
     checkFood()
 end
 

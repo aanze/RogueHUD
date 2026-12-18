@@ -1083,25 +1083,25 @@ STATE.desc = { [18610] = 'Rend 2 000 points de vie en 8 s.', [10256] = 'Restaure
     r.do('STATE.playerChannel = true; Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "c", 18610)')
     r.expect(f"{H}.Own().kind == 'bandage' and {H}.Own().total == 2000 and {H}.Own().ticks == 10 and {H}.hot.value == 2000",
              "bandage: total from the description, duration from the channel (10 s), 1 s ticks")
-    r.expect(f"{H}.source:find('own') and {C}.me.hp.noEase == true", "own bandage in the hot layer, bar steps")
+    r.expect(f"{H}.source:find('own') and {C}.me.hp.noFlash == true and {C}.me.hp.noEase == nil and {H}.hot.interp ~= nil",
+             "own bandage in the hot layer; the bar stays eased, the layer too")
     # Ticks are counted on the real health change, on the heal's own rhythm.
     r.do('Advance(0.6); Fire("UNIT_HEALTH", "player")')
-    r.expect(f"{H}.hot.value == 2000 and {H}.leadWidth > 30",
-             "health moving between two ticks (natural regeneration): not a tick, the piece keeps growing")
+    r.expect(f"{H}.hot.value == 2000 and not {H}.lead.shown and {C}.me.hp.interp ~= nil",
+             "health moving between two ticks (natural regeneration): not a tick; the bar is eased, nothing predicted in front of it")
     r.do('Advance(0.4); Fire("UNIT_HEALTH", "player")')
-    r.expect(f"{H}.hot.value == 1800 and {H}.leadWidth < 2",
-             "the tick's own health change: 1 800 left and the piece restarted, in the same frame (no flash)")
+    r.expect(f"{H}.hot.value == 1800 and {H}.hot.interp ~= nil and {C}.me.hp.interp ~= nil",
+             "the tick's own health change: 1 800 left; fill and watermark eased together (far end steady)")
     r.do("Advance(0.5)")
-    r.expect(f"{C}.me.hp.interp == nil and math.abs({H}.leadWidth - 300 * 200 / 1000 * 0.5) < 2 and {H}.lead.shown",
-             "leading piece: half a tick's width half-way to the next tick")
+    r.expect(f"not {H}.lead.shown and {H}.leadWidth == 0", "between two ticks: no predicted piece")
     r.do('Fire("UNIT_HEALTH", "player")')
-    r.expect(f"{H}.leadWidth > 25 and {H}.hot.value == 1800", "an off-rhythm health change is ignored")
+    r.expect(f"{H}.hot.value == 1800", "an off-rhythm health change is ignored")
     r.do("Advance(0.7)")
     r.expect(f"{H}.hot.value == 1800", "second tick 0.2 s late and not seen yet: still waiting for it")
     r.do("Advance(0.25)")
     r.expect(f"{H}.hot.value == 1600", "a tick whose health change never came (health full) is counted 0.35 s late")
     r.do('STATE.playerChannel = false; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player"); Advance(0.1)')
-    r.expect(f"{H}.Own() == nil and {H}.hot.value == 0 and not {H}.lead.shown and {C}.me.hp.noEase == nil",
+    r.expect(f"{H}.Own() == nil and {H}.hot.value == 0 and not {H}.lead.shown and {C}.me.hp.noFlash == nil",
              "channel stopped (or broken): own heal dropped")
     r.expect("""(function() local s, t, e = false, false, false
         for _, x in ipairs(RogueHUDDB.diag.healEvents) do
@@ -1394,7 +1394,7 @@ STATE.items = { [2892] = 3 }; STATE.enchant = { mh = { left = 900000, id = 7 } }
     r.expect("""(function() local n = 0 for _, e in ipairs(RogueHUDDB.diag.healEvents) do if e.what == 'start bandage' then n = n + 1 end end return n == 1 end)()""",
              "channel start seen twice: one bandage")
     r.do('Advance(0.5); Fire("UNIT_HEALTH", "player"); Advance(0.6)')
-    r.expect(f"{H}.lead.shown", "lead piece growing between ticks")
+    r.expect(f"not {H}.lead.shown", "no lead piece between ticks")
     r.do("Advance(2)")
     r.expect(f"not {H}.lead.shown and {H}.hot.value < 2504", "no tick for 1.5 periods (full health): no lead piece; watermark decays on the timer")
 
@@ -2083,7 +2083,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.9.9" not in read("RogueHUD.toc"):
+    if "## Version: 0.9.10" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):

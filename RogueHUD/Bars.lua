@@ -408,8 +408,12 @@ end)
 -- movement short on every health event (the "par à-coups" rise). The range
 -- is now only set when it changes: a readable maximum when its value
 -- differs, a hidden one on a snap or after UNIT_MAXHEALTH (bar.maxDirty).
--- bar.noEase: a known heal over time is drawn by the heal overlay's leading
--- piece, so the bar itself steps exactly (no second easing on top).
+-- 0.9.10: every change of health is eased by the client, heals over time
+-- included (as SmoothAnimatedBars does). Up to 0.9.9 a known heal over time
+-- made the bar step exactly while a predicted "leading piece" grew in front
+-- of it: when a tick came late, early or smaller than predicted, the piece
+-- fell back by a notch before rising again (seen in game while eating).
+B.Smooth = smoothSet
 function B.SetRange(bar, max, force)
     local plain = ns.Num(max)
     if not force and not bar.maxDirty then
@@ -425,7 +429,7 @@ end
 function B.SetValue(bar, value, max, snap)
     if not B.SetRange(bar, max, snap) then return false end
     local ghost = bar.ghost
-    if snap or not bar.animated or bar.noEase then
+    if snap or not bar.animated then
         pcall(bar.SetValue, bar, value)
         pcall(ghost.SetValue, ghost, value)
         pending[ghost] = nil
@@ -445,7 +449,7 @@ function B.SetValue(bar, value, max, snap)
 end
 
 function B.Flash(bar)
-    if not bar or bar.skin == "aplat" or bar.noEase then return end   -- no flash on every bandage / food tick
+    if not bar or bar.skin == "aplat" or bar.noFlash then return end   -- no flash on every bandage / food tick
     bar.flashAt = GetTime()
     bar.flash:SetAlpha(0.5)
     driver:Show()
