@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Barres manette : maquette</title>
-<meta name="claude:search" content="Maquette statique des barres d'action manette d'une interface de jeu : une barre de gâchettes en quatre sections et quatre panneaux de palettes arrière, dans un style sombre et minimaliste. On choisit une variante de style, un état (repos, gâchette tenue, palette tenue, camouflage) et on compare avec l'affichage actuel.">
+<meta name="claude:search" content="Maquette statique des barres d'action manette d'une interface de jeu : une barre de gâchettes en quatre sections et quatre groupes de palettes arrière, dans un style sombre et minimaliste. On choisit une variante de style, une disposition (actuelle, en ligne, deux étages, section en service), un état (repos, gâchette tenue, palette tenue, camouflage, hors combat), on peut afficher des repères d'alignement et comparer avec l'affichage actuel.">
 <style>
 :root {
   /* Same product as the HUD mockup: ink, bone, one gold accent, 1 px lines.
@@ -240,6 +240,23 @@ svg.g { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: rou
 .o .badge { position: absolute; right: 1px; top: 1px; width: 15px; height: 11px; border-radius: 3px; background: #1d1d20; box-shadow: 0 0 0 1px #777; font: 700 7px/11px Arial, sans-serif; color: #eee; text-align: center; z-index: 1; }
 .o .pglyph { font: 700 11px/1 Arial, sans-serif; color: rgba(230, 230, 230, .55); }
 
+/* aligned layouts: group markers, mini strips, guides */
+.n .gm { position: absolute; width: 8px; height: 8px; margin-left: -4px; color: var(--mute); opacity: .8; display: grid; place-items: center; }
+.n .gm svg { width: 8px; height: 8px; display: block; }
+.n .gm b { font: 600 9px/8px var(--font-hud); }
+.n .mini { position: absolute; width: 10px; height: 10px; background: rgba(235, 230, 220, .45); }
+.n .mini.cdm { background: rgba(235, 230, 220, .18); }
+.n .mini.empty { background: transparent; box-shadow: inset 0 0 0 1px rgba(235, 230, 220, .22); }
+.n .strip.on .mini:not(.empty):not(.cdm) { background: var(--bone); }
+.n[data-v="galet"] .mini { border-radius: 3px; }
+.n[data-v="galet"] .strip.on .row { transform: none; }
+.guides { position: absolute; inset: 0; pointer-events: none; z-index: 20; }
+.gl { position: absolute; background: rgba(90, 200, 255, .75); }
+.gl.v { width: 1px; margin-left: -.5px; }
+.gl.h { height: 1px; margin-top: -.5px; }
+.gl.axis { background: rgba(255, 110, 200, .85); }
+.gl.c { background: rgba(90, 200, 255, .35); }
+
 /* ---------- legend ---------- */
 h2 { font: 600 17px/1.2 var(--font-hud); letter-spacing: .1em; text-transform: uppercase; margin: 8px 0 10px; }
 .legend { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 6px; max-width: 110ch; }
@@ -263,6 +280,10 @@ h2 { font: 600 17px/1.2 var(--font-hud); letter-spacing: .1em; text-transform: u
     <div class="group"><span>Cadrage</span><div class="seg" id="segC"><button data-v="full">Écran entier</button><button data-v="bottom">Bas de l'écran</button></div></div>
     <div class="group"><button class="solo" id="btnCmp" aria-pressed="false">Comparer avec l'actuel</button></div>
   </div>
+  <div class="controls">
+    <div class="group"><span>Disposition</span><div class="seg" id="segL"><button data-v="actuelle">Actuelle</button><button data-v="ligne">En ligne</button><button data-v="etages">Deux étages</button><button data-v="service">Section en service</button></div></div>
+    <div class="group"><button class="solo" id="btnGuides" aria-pressed="false">Repères d'alignement</button></div>
+  </div>
 
   <div class="views">
     <figure class="view" id="viewNew"><figcaption id="capNew"></figcaption><div class="stage"><div class="scene n" id="sceneNew"></div></div></figure>
@@ -279,6 +300,8 @@ h2 { font: 600 17px/1.2 var(--font-hud); letter-spacing: .1em; text-transform: u
       <li><b>Hors combat (discret)</b> : proposition nouvelle, les barres descendent à 30 % d'opacité et plus rien n'est souligné. Aujourd'hui, rien ne change hors combat.</li>
       <li><b>Les cases</b> : balayage sombre et secondes pour une recharge, icône bleutée quand l'énergie manque, rouge hors de portée, très pâle quand le sort est inutilisable (hors camouflage), chiffre en bas à droite pour une quantité, cadre vide pour une case libre. En haut à gauche, la touche : croix directionnelle, losange des boutons de façade, ou P1 à P4.</li>
       <li><b>Filet</b> : aucun fond, des cadres d'un pixel, un trait doré au-dessus de la section et du panneau en service. <b>Écrin</b> : chaque section et chaque panneau dans un étui sombre, l'étui en service cerné de clair et souligné d'or. <b>Galet</b> : touches arrondies sans cadre au repos ; la section en service grossit un peu, prend un liseré et une barre claire en dessous, le reste tombe à 40 %.</li>
+      <li><b>Dispositions</b> : « En ligne » met les douze touches d'une gâchette (croix, boutons, palettes) sur une seule rangée, les quatre gâchettes côte à côte : tout est visible, mais la barre occupe presque toute la largeur. « Deux étages » garde la rangée de huit et place les quatre palettes juste dessous, sous les deux touches intérieures de chaque groupe : plus compact, chaque palette reste sous sa gâchette. « Section en service » n'affiche en grand que la gâchette tenue, au centre sous le bloc ; les autres restent en petites bandes à place fixe, deux à gauche, deux à droite.</li>
+      <li><b>Repères d'alignement</b> : axe de l'écran en rose, bords de sections, colonnes et lignes de base en bleu. Dans les dispositions alignées, une seule taille de case et un seul pas partout.</li>
       <li><b>Comparer avec l'actuel</b> : affiche sous la proposition une reproduction simple de TriggerBar et Backhand tels qu'ils sont réglés : plaques à bordure, glyphes de manette en couleur, panneau actif agrandi avec halo ambré.</li>
     </ol>
     <p class="note">Les pictogrammes sont provisoires, comme dans la maquette du HUD : les barres afficheront les icônes du jeu. Les sorts placés dans les cases sont un exemple ; tes attributions actuelles seront reprises telles quelles. La hauteur de la barre des gâchettes est estimée, celle des panneaux de palettes reprend tes réglages.</p>
@@ -390,7 +413,10 @@ h2 { font: 600 17px/1.2 var(--font-hud); letter-spacing: .1em; text-transform: u
   const VNAMES = { filet: 'Filet', ecrin: 'Écrin', galet: 'Galet' };
   const SNAMES = { idle: 'au repos', lt: 'gâchette gauche tenue', rt: 'gâchette droite tenue', both: 'les deux gâchettes', paddle: 'palette tenue', stealth: 'en camouflage', ooc: 'hors combat' };
 
-  const cfg = { v: 'filet', s: 'idle', c: 'full', cmp: false };
+  const LNAMES = { actuelle: 'Actuelle', ligne: 'En ligne', etages: 'Deux étages', service: 'Section en service' };
+  CROPS.bottomWide = { x: 0, y: SH - 390, w: 1835, h: 390 };
+  const cfg = { v: 'filet', s: 'idle', c: 'full', cmp: false, l: 'etages', g: false };
+  const SEGS = [['#segV', 'v'], ['#segS', 's'], ['#segC', 'c'], ['#segL', 'l']];
 
   // ---------- shared scene pieces ----------
   function backdrop(st) {
@@ -433,9 +459,101 @@ h2 { font: 600 17px/1.2 var(--font-hud); letter-spacing: .1em; text-transform: u
     if (typeof it.c === 'number') h += '<b>' + it.c + '</b>';
     return h + bind + '</div>';
   }
+  // ---------- aligned layouts ----------
+  // One slot size (32), one pitch (34), one gap between groups (12) in every
+  // aligned layout. Guides are collected while a layout is built.
+  const P = 34, SL = 32, GG = 12, GW = 4 * P - 2;   // a group of 4 is 134 wide
+  let guides = [];
+  const gv = (x, y0, y1, k) => guides.push('<i class="gl v ' + (k || '') + '" style="left:' + x + 'px;top:' + y0 + 'px;height:' + (y1 - y0) + 'px"></i>');
+  const gh = (y, x0, x1, k) => guides.push('<i class="gl h ' + (k || '') + '" style="left:' + x0 + 'px;top:' + y + 'px;width:' + (x1 - x0) + 'px"></i>');
+  function group(items, x0, y, kind, pressFirst, cols) {
+    let s = '';
+    items.forEach((it, k) => {
+      const cx = (cols ? cols[k] : x0 + k * P) + SL / 2;
+      if (kind === 'd') s += nBtn(it, cx, y, '<i class="bd">' + dpadGlyph(DIRS[k]) + '</i>');
+      else if (kind === 'f') s += nBtn(it, cx, y, '<i class="bd">' + faceGlyph(FACES[k]) + '</i>', 'face');
+      else s += nBtn(it, cx, y, '<i class="pd">P' + (k + 1) + '</i>', pressFirst && k === 0 ? 'press' : '');
+    });
+    return s;
+  }
+  function block(i, on, left, w, rowsH, inner, divs, extra, cls) {
+    const sec = SECTIONS[i];
+    let dv = '';
+    for (const x of divs) dv += '<div class="div" style="left:' + (x - .5) + 'px;top:32px;height:16px"></div>';
+    return '<div class="sec ' + (cls || '') + (on ? ' on' : '') + '" style="left:' + left + 'px;top:' + HB_TOP + 'px;width:' + w + 'px;height:' + (24 + rowsH) + 'px">'
+      + '<div class="tray" style="left:-5px;right:-5px;top:19px;bottom:-5px"></div>'
+      + '<div class="acc" style="left:0;right:0;top:19px"></div>'
+      + '<div class="lab">' + trigGlyph(sec.tr[0], sec.tr[1]) + '<span>' + sec.label + '</span></div>'
+      + (extra || '') + dv
+      + '<div class="row" style="left:0;top:24px;width:' + w + 'px;height:' + rowsH + 'px;transform-origin:50% 100%">' + inner + '</div>'
+      + '<div class="pill" style="left:' + (w / 2 - 40) + 'px;top:' + (24 + rowsH + 8) + 'px;width:80px"></div></div>';
+  }
+  const PAGE = '<div class="pgind">page <i class="cur">1</i><i>2</i><i>3</i></div>';
+  const dItems = (st, i) => st === 'stealth' && i === 0 ? SECTIONS[i].dStealth : SECTIONS[i].d;
+  // A 12-slot unit: D-pad, face, paddles, with a group marker under each group.
+  const UW = 3 * GW + 2 * GG;                         // 426
+  function unit(st, i, on) {
+    let s = group(dItems(st, i), 0, 16, 'd') + group(SECTIONS[i].f, GW + GG, 16, 'f') + group(PANELS[i], 2 * (GW + GG), 16, 'p', st === 'paddle' && on);
+    const marks = [dpadGlyph(''), faceGlyph(''), '<b>P</b>'];
+    marks.forEach((m, g) => { s += '<i class="gm" style="left:' + (g * (GW + GG) + GW / 2) + 'px;top:37px">' + m + '</i>'; });
+    return s;
+  }
+  function aligned(st, layer) {
+    let h = '';
+    const rowTop = HB_TOP + 24, rowBot = rowTop + SL;
+    gv(CX, 300, SH, 'axis');
+    if (cfg.l === 'ligne') {
+      const SG = 24, total = 4 * UW + 3 * SG, x0 = CX - total / 2;
+      SECTIONS.forEach((sec, i) => {
+        const left = x0 + i * (UW + SG);
+        h += block(i, i === layer, left, UW, 44, unit(st, i, i === layer), [GW + GG / 2, 2 * GW + 1.5 * GG], i === 3 ? PAGE : '');
+        gv(left, HB_TOP, rowBot + 14); gv(left + UW, HB_TOP, rowBot + 14);
+      });
+      gh(HB_TOP + 18, x0, x0 + total); gh(rowTop, x0, x0 + total); gh(rowBot, x0, x0 + total);
+    } else if (cfg.l === 'etages') {
+      // Row of 8, then the 4 paddles on the same columns: under the two inner
+      // slots of each group, so the paddle row is centred on the section axis.
+      const SW = 2 * GW + GG, SG = 32, total = 4 * SW + 3 * SG, x0 = CX - total / 2;
+      const cols = [2 * P, 3 * P, GW + GG, GW + GG + P];
+      SECTIONS.forEach((sec, i) => {
+        const on = i === layer, left = x0 + i * (SW + SG);
+        const inner = group(dItems(st, i), 0, 16, 'd') + group(sec.f, GW + GG, 16, 'f') + group(PANELS[i], 0, 16 + P, 'p', st === 'paddle' && on, cols);
+        h += block(i, on, left, SW, SL + P, inner, [GW + GG / 2], i === 3 ? PAGE : '');
+        gv(left, HB_TOP, rowBot + P); gv(left + SW, HB_TOP, rowBot + P);
+        gv(left + SW / 2, rowTop, rowBot + P, 'c');
+        for (const c of cols) gv(left + c + SL / 2, rowTop, rowBot + P, 'c');
+      });
+      gh(HB_TOP + 18, x0, x0 + total); gh(rowTop, x0, x0 + total); gh(rowBot, x0, x0 + total); gh(rowBot + P, x0, x0 + total);
+    } else {
+      // Only the section in use at full size, centred; the four triggers keep a
+      // fixed small strip each (two left, two right), the one in use outlined.
+      const left = CX - UW / 2;
+      h += block(layer, true, left, UW, 44, unit(st, layer, true), [GW + GG / 2, 2 * GW + 1.5 * GG], PAGE);
+      gv(left, HB_TOP, rowBot + 14); gv(left + UW, HB_TOP, rowBot + 14);
+      const MP = 12, MS = 10, MG = 4, MGW = 4 * MP - 2, MW = 3 * MGW + 2 * MG;   // 146
+      const SPOTS = [CX - UW / 2 - 40 - MW - 40 - MW, CX - UW / 2 - 40 - MW, CX + UW / 2 + 40, CX + UW / 2 + 40 + MW + 40];
+      SECTIONS.forEach((sec, i) => {
+        const items = [...dItems(st, i), ...sec.f, ...PANELS[i]];
+        let m = '';
+        items.forEach((it, k) => {
+          const g = Math.floor(k / 4), x = g * (MGW + MG) + (k % 4) * MP;
+          m += '<i class="mini' + (it.empty ? ' empty' : it.cd ? ' cdm' : '') + '" style="left:' + x + 'px;top:' + (SL - MS) / 2 + 'px"></i>';
+        });
+        h += block(i, i === layer, SPOTS[i], MW, SL, m, [], '', 'strip');
+        gv(SPOTS[i], HB_TOP, rowBot); gv(SPOTS[i] + MW, HB_TOP, rowBot);
+      });
+      gh(HB_TOP + 18, SPOTS[0], SPOTS[3] + MW); gh(rowTop, left, left + UW); gh(rowTop + SL / 2, SPOTS[0], SPOTS[3] + MW); gh(rowBot, left, left + UW);
+    }
+    return h;
+  }
+
   function proposal(st) {
     const layer = LAYER[st];
     let h = backdrop(st);
+    if (cfg.l !== 'actuelle') return h + aligned(st, layer);
+    gv(CX, 300, SH, 'axis');
+    SECTIONS.forEach((s, i) => { gv(secX(i) - SEC_W / 2, HB_TOP, HB_TOP + 56); gv(secX(i) + SEC_W / 2, HB_TOP, HB_TOP + 56); gv(PAN_X[i], PAN_Y - 40, PAN_Y + 40, 'c'); });
+    gh(HB_TOP + 24, secX(0) - SEC_W / 2, secX(3) + SEC_W / 2); gh(HB_TOP + 56, secX(0) - SEC_W / 2, secX(3) + SEC_W / 2);
     SECTIONS.forEach((sec, i) => {
       const on = i === layer, left = secX(i) - SEC_W / 2;
       const d = st === 'stealth' && i === 0 ? sec.dStealth : sec.d;
@@ -534,19 +652,22 @@ h2 { font: 600 17px/1.2 var(--font-hud); letter-spacing: .1em; text-transform: u
   function render() {
     sceneNew.dataset.v = cfg.v;
     sceneNew.className = 'scene n' + (cfg.s === 'stealth' ? ' stealth' : '') + (cfg.s === 'ooc' ? ' ooc' : '');
-    sceneNew.innerHTML = proposal(cfg.s);
+    guides = [];
+    sceneNew.innerHTML = proposal(cfg.s) + (cfg.g ? '<div class="guides">' + guides.join('') + '</div>' : '');
     sceneOld.className = 'scene o' + (cfg.s === 'stealth' ? ' stealth' : '') + (cfg.s === 'ooc' ? ' ooc' : '');
     sceneOld.innerHTML = today(cfg.s);
     $('#viewOld').hidden = !cfg.cmp;
-    $('#capNew').innerHTML = '<b>Proposition</b> : variante ' + VNAMES[cfg.v] + ', ' + SNAMES[cfg.s];
-    for (const [id, key] of [['#segV', 'v'], ['#segS', 's'], ['#segC', 'c']]) {
+    $('#capNew').innerHTML = '<b>Proposition</b> : variante ' + VNAMES[cfg.v] + ', disposition « ' + LNAMES[cfg.l] + ' », ' + SNAMES[cfg.s];
+    for (const [id, key] of SEGS) {
       for (const b of $(id).children) b.setAttribute('aria-pressed', String(b.dataset.v === cfg[key]));
     }
     $('#btnCmp').setAttribute('aria-pressed', String(cfg.cmp));
+    $('#btnGuides').setAttribute('aria-pressed', String(cfg.g));
     fit();
   }
   function fit() {
-    const cr = CROPS[cfg.c];
+    // The bottom framing keeps the whole width for the 12-slot row, which spans almost the screen.
+    const cr = cfg.c === 'bottom' && cfg.l === 'ligne' ? CROPS.bottomWide : CROPS[cfg.c];
     for (const sc of [sceneNew, sceneOld]) {
       const stage = sc.parentElement;
       stage.style.setProperty('--ar', cr.w + ' / ' + cr.h);
@@ -554,10 +675,11 @@ h2 { font: 600 17px/1.2 var(--font-hud); letter-spacing: .1em; text-transform: u
       sc.style.transform = 'scale(' + k + ') translate(' + (-cr.x) + 'px, ' + (-cr.y) + 'px)';
     }
   }
-  for (const [id, key] of [['#segV', 'v'], ['#segS', 's'], ['#segC', 'c']]) {
+  for (const [id, key] of SEGS) {
     $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; cfg[key] = b.dataset.v; render(); });
   }
   $('#btnCmp').addEventListener('click', () => { cfg.cmp = !cfg.cmp; render(); });
+  $('#btnGuides').addEventListener('click', () => { cfg.g = !cfg.g; render(); });
   new ResizeObserver(fit).observe($('.views'));
 
   // state from the address, for screenshots: #v=ecrin&s=lt&c=bottom&cmp=1
@@ -566,6 +688,8 @@ h2 { font: 600 17px/1.2 var(--font-hud); letter-spacing: .1em; text-transform: u
   if (SNAMES[q.get('s')]) cfg.s = q.get('s');
   if (CROPS[q.get('c')]) cfg.c = q.get('c');
   if (q.get('cmp') === '1') cfg.cmp = true;
+  if (LNAMES[q.get('l')]) cfg.l = q.get('l');
+  if (q.get('g') === '1') cfg.g = true;
   render();
 })();
 </script>
