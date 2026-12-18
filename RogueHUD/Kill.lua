@@ -37,7 +37,7 @@ local COL = C.COLORS
 -- the content is anchored to the fill's end: visible exactly then.
 ---------------------------------------------------------------------------
 ns.GATE_LENGTH = 10000
-function ns.SecretGate(parent, contentWidth)
+function ns.SecretGate(parent, contentWidth, length)
     local g = CreateFrame("Frame", nil, parent)
     g:EnableMouse(false)
     Call(g.SetClipsChildren, g, true)
@@ -47,7 +47,7 @@ function ns.SecretGate(parent, contentWidth)
     g.bar:SetStatusBarColor(0, 0, 0, 0)
     g.bar:SetPoint("TOPRIGHT", g, "TOPRIGHT", 0, 0)
     g.bar:SetPoint("BOTTOMRIGHT", g, "BOTTOMRIGHT", 0, 0)
-    g.bar:SetWidth(ns.GATE_LENGTH)
+    g.bar:SetWidth(length or ns.GATE_LENGTH)       -- a wider window needs a longer bar to stay as sharp
     g.bar:SetMinMaxValues(0, 1)
     g.bar:SetValue(0)
     g.content = CreateFrame("Frame", nil, g.bar)
@@ -202,6 +202,20 @@ function K.Bleed(now)
     return (K.Model.Total(targetGuid(), now)), "parité"
 end
 
+-- The name shown in the bar, and the window sized to it.
+function K.TagText()
+    local tag = K.tag
+    if not tag then return end
+    local id = ns.SPELLS.evis and ns.SPELLS.evis.known
+    local name = (id and ns.SpellName(id)) or "Éviscération"
+    if name == tag.label then return end
+    tag.label = name
+    tag.text:SetText(name)
+    local w = (Num(Call(tag.text.GetStringWidth, tag.text)) or 94) + K.TAG_PAD
+    tag:SetWidth(w)
+    tag.content:SetWidth(w)
+end
+
 -- Rupture known active: DoesItDiePlus's list when it is there, else our
 -- own model (nil when neither can tell).
 function K.RuptureActive(now)
@@ -246,7 +260,11 @@ end)
 ---------------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------------
-local slice, skull, execBox, marker, zone, sug, sugName
+local slice, skull, execBox, marker, zone, tag, sug, sugName
+-- The spell's name in the bar when Eviscerate kills: a window as wide as the
+-- text, so a longer gate (the content slides in over window / length of the
+-- health: 0.3 % here, like the 24 px marks on the standard length).
+K.TAG_GATE, K.TAG_PAD = 40000, 16
 K.SKULL = C.MEDIA .. "kill-skull"
 K.EXEC = C.MEDIA .. "kill-exec"
 K.HATCH = C.MEDIA .. "hatch-wide"
@@ -354,7 +372,27 @@ local function build()
     zone.line:SetWidth(2)
     zone.line:SetPoint("TOPRIGHT") zone.line:SetPoint("BOTTOMRIGHT")
     zone.line:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3])
-    K.marker, K.zone = marker, zone
+    -- In the bar itself, at its centre (percent on one side, points on the
+    -- other): the spell's name in gold, pulsing, on a soft shadow. Same
+    -- condition as the lit zone; a fixed window, so nothing here depends on
+    -- a rectangle tied to the hidden health.
+    tag = ns.SecretGate(marker, 110, K.TAG_GATE)
+    tag:SetFrameLevel(base + 4)
+    tag:SetPoint("TOP", bar, "TOP", 0, 0)
+    tag:SetPoint("BOTTOM", bar, "BOTTOM", 0, 0)
+    tag:SetWidth(110)
+    tag.shade = tag.content:CreateTexture(nil, "BACKGROUND")
+    tag.shade:SetTexture(C.MEDIA .. "glow-soft")
+    tag.shade:SetVertexColor(0, 0, 0)
+    tag.shade:SetAlpha(0.8)
+    tag.shade:SetPoint("TOPLEFT", tag.content, "TOPLEFT", -6, 8)
+    tag.shade:SetPoint("BOTTOMRIGHT", tag.content, "BOTTOMRIGHT", 6, -8)
+    tag.text = C.Font(tag.content, 14, COL.gold, "CENTER", "OUTLINE")
+    tag.text:SetPoint("CENTER", tag.content, "CENTER", 0, 0)
+    tag.content:SetScript("OnUpdate", function(self)
+        self:SetAlpha(0.72 + 0.28 * math.sin(GetTime() * 6))
+    end)
+    K.marker, K.zone, K.tag = marker, zone, tag
 
     -- 2. Kill slot: the skull (bleeds) and the « exécution » mark, side by side.
     local slot = foe.killSlot
@@ -495,6 +533,8 @@ function K.Update()
     K.evisUsable = not (not IsSecret(usable) and usable == false)
     local execThreshold = (evis and K.evisUsable) and evis * (1 - margin) or nil
     zone:Update(hp, execThreshold)
+    if execThreshold then K.TagText() end
+    tag:Update(hp, execThreshold)
     execBox:Update(hp, execThreshold)
     -- Suggestion over the centre slot (in combat, setting on, advice on).
     local suggest = execThreshold and db.killSuggest ~= false and db.advice ~= "aucun" and ns.InCombat() and execThreshold or nil
@@ -545,6 +585,8 @@ function K.SetTest(on, phase)
     skull:Update(hp, phase == 2 and 60 or 10)
     marker:SetMinMaxValues(0, 100) marker:SetValue(phase == 3 and 55 or 35) marker:Show()
     zone:Update(hp, phase == 3 and 55 or 35)
+    K.TagText()
+    tag:Update(hp, phase == 3 and 55 or 35)
     execBox:Update(hp, phase == 3 and 55 or 35)
     K.testPhase = phase
     -- Proof for the journal, with the preview's plain numbers: where the real

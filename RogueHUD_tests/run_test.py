@@ -1628,6 +1628,12 @@ def kill_runs():
              "marker: gold line inside the bar under a chevron (no pale overflowing line)")
     r.do("STATE.tHealth = 400; Fire('UNIT_HEALTH', 'target'); Advance(0.1)")
     r.expect(f"GateShows({K}.exec) and GateShows({K}.zone) and GateShows({K}.sug) and GateShows({K}.sugName)", "health under 450: execute lit, Éviscération suggested")
+    r.expect(f"GateShows({K}.tag) and {K}.tag.text.text == 'Sort11300' and {K}.tag.points[1][2] == RH.modules.Console.foe.hp and {K}.tag.points[1][1] == 'TOP' "
+             f"and {K}.tag.bar.width == 40000 and {K}.tag.width == {K}.tag.content.width and {K}.tag.width > 16",
+             "health under the threshold: the spell's name lit at the centre of the bar (fixed window, sized to the text)")
+    r.do("STATE.tHealth = 452; Fire('UNIT_HEALTH', 'target'); Advance(0.1)")
+    r.expect(f"not GateShows({K}.tag) and not GateShows({K}.exec)", "0.5 % above the threshold: the name is not shown (as sharp as the small marks)")
+    r.do("STATE.tHealth = 400; Fire('UNIT_HEALTH', 'target'); Advance(0.1)")
     r.expect(f"{K}.sug._level > RH.modules.RotationUI.layer._level and {K}.sug._level > RH.modules.Reminders.layers.shank._level and {K}.sugName.text.text == 'Sort11300'",
              "the suggestion covers the rotation step and the reminders")
     r.do("RH.db.killSuggest = false; Advance(0.6)")
@@ -2052,7 +2058,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.9.7" not in read("RogueHUD.toc"):
+    if "## Version: 0.9.8" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):

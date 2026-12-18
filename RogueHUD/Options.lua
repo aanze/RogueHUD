@@ -336,7 +336,7 @@ local function build()
     local kills = {
         { "killSlice", "Tranche des saignements sur la barre de la cible" },
         { "killSkull", "Tête de mort quand les saignements vont tuer" },
-        { "killExec", "Repère d'exécution d'Éviscération" },
+        { "killExec", "Repère d'Éviscération sur la barre (trait, et son nom quand elle tue)" },
         { "killSuggest", "Suggérer Éviscération quand elle tue" },
     }
     for _, k in ipairs(kills) do
