@@ -48,6 +48,12 @@ local clip, direct, others, othersClip, hot, lead
 ---------------------------------------------------------------------------
 H.BANDAGE_REF, H.FOOD_REF = 746, 433       -- "First Aid" / "Food": names in the client's language
 H.BANDAGE_TICK, H.FOOD_TICK = 1, 3
+-- Cannibalize (Undead): a channel restoring a share of the maximum health at
+-- each tick. Share and rhythm are read from the description ("7% ... every
+-- 2 sec"); these are the fallback.
+H.CANNIBAL_REF = 20577
+H.CANNIBAL = { pct = 7, interval = 2, duration = 10 }
+local INTERVAL = { bandage = H.BANDAGE_TICK, food = H.FOOD_TICK }
 local own                                   -- { kind, spellID, total, ticks, interval, startAt, endsAt, lastTick }
 
 local function spellName(id) return ns.Str(Call(C_Spell and C_Spell.GetSpellName, id)) end
@@ -64,18 +70,42 @@ local function numbers(id)
 end
 H.Numbers = numbers
 
+-- Cannibalize: (total, interval, duration) from the description's percent
+-- and the player's maximum health (plain out of combat, where it is used).
+function H.CannibalNumbers(spellID, duration)
+    local fn = (C_Spell and C_Spell.GetSpellDescription) or GetSpellDescription
+    local d = ns.Str(Call(fn, spellID)) or ""
+    d = d:gsub("\194\160", " "):gsub("\226\128\175", " ")
+    local pct = tonumber(d:match("(%d+%.?%d*)%s*%%"))
+    local interval
+    if pct then interval = tonumber(d:match("%%.-(%d+%.?%d*)")) end   -- the first number after the percent
+    if not (pct and pct > 0 and pct <= 50) then pct = H.CANNIBAL.pct end
+    if not (interval and interval >= 1 and interval <= 5) then interval = H.CANNIBAL.interval end
+    duration = duration or H.CANNIBAL.duration
+    local max = Num(Call(UnitHealthMax, "player"))
+    if not (max and max > 0) then return nil end
+    local ticks = math.max(1, math.floor(duration / interval + 0.5))
+    return max * pct / 100 * ticks, interval, duration, pct
+end
+
 local function start(kind, spellID, duration)
     -- The channel start was seen twice at the same moment in game: idempotent.
     if own and own.kind == kind and own.spellID == spellID and GetTime() - own.startAt < 0.5 then return end
-    local n = numbers(spellID)
-    local total = n[1]
-    duration = duration or n[2]
+    local total, interval
+    if kind == "cannibal" then
+        total, interval, duration = H.CannibalNumbers(spellID, duration)
+        if not total then H.Note("cannibal: maximum health hidden") return end
+    else
+        local n = numbers(spellID)
+        total = n[1]
+        duration = duration or n[2]
+        interval = INTERVAL[kind]
+    end
     if not (total and total > 0 and duration and duration > 0) then return end
-    local interval = kind == "bandage" and H.BANDAGE_TICK or H.FOOD_TICK
     local now = GetTime()
     own = { kind = kind, spellID = spellID, total = total, interval = interval,
             ticks = math.max(1, math.floor(duration / interval + 0.5)), startAt = now, endsAt = now + duration, lastTick = now,
-            done = 0 }
+            done = 0, channel = kind ~= "food" }
     C.me.hp.noEase = true
     H.Note("start " .. kind)
     H.Update()
@@ -130,19 +160,24 @@ ns.On("UNIT_SPELLCAST_CHANNEL_START", function(_, unit, _, spellID)
     local id = Num(spellID)
     if not id then return end
     local name = spellName(id)
-    if not (name and name == spellName(H.BANDAGE_REF)) then return end
+    local kind = name and ((name == spellName(H.BANDAGE_REF) and "bandage")
+        or ((id == H.CANNIBAL_REF or name == spellName(H.CANNIBAL_REF)) and "cannibal")) or nil
+    if not kind then
+        H.Note("channel not a heal: " .. id .. " " .. tostring(name))    -- for the journal: a heal we do not know yet
+        return
+    end
     local _, _, _, s, e = Call(UnitChannelInfo, "player")
     s, e = Num(s), Num(e)
-    start("bandage", id, (s and e and e > s) and (e - s) / 1000 or nil)
+    start(kind, id, (s and e and e > s) and (e - s) / 1000 or nil)
 end, "player")
 ns.On("UNIT_SPELLCAST_CHANNEL_UPDATE", function()
-    if own and own.kind == "bandage" then
+    if own and own.channel then
         local _, _, _, s, e = Call(UnitChannelInfo, "player")
         e = Num(e)
         if e then own.endsAt = e / 1000 end                -- same clock as GetTime, in ms
     end
 end, "player")
-ns.On("UNIT_SPELLCAST_CHANNEL_STOP", function() if own and own.kind == "bandage" then stop("channel stop") end end, "player")
+ns.On("UNIT_SPELLCAST_CHANNEL_STOP", function() if own and own.channel then stop("channel stop") end end, "player")
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     local id = Num(spellID)
     if not id then return end

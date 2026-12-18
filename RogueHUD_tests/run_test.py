@@ -2048,6 +2048,31 @@ def interrupt_runs():
     r.expect("RH.db.interruptAlert == true and RH.db.reminders.kick == 'savoir' and RH.db.interruptPlace == 'dessus'", "fresh install: alert on, above")
     r.check()
 
+def cannibal_runs():
+    """0.9.9: Cannibalize (a channel healing a share of the maximum health per
+    tick) draws in the watermark like a bandage."""
+    H = "RH.modules.HealOverlay"
+    r = Run("cannibalisme", healApi=True)
+    r.do("""STATE.spellNames = { [746] = 'Premiers soins', [20577] = 'Cannibalisme', [433] = 'Nourriture' }
+STATE.desc = { [20577] = "Lorsqu'il est activé, régénère 7% du total des points de vie toutes les 2 sec pendant 10 sec. Ne fonctionne que sur les cadavres à moins de 5 mètres." }""" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do('STATE.playerChannel = true; Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "c", 20577)')
+    r.expect(f"{H}.Own().kind == 'cannibal' and {H}.Own().total == 350 and {H}.Own().ticks == 5 and {H}.Own().interval == 2 and {H}.hot.value == 350",
+             "7 % of 1000 every 2 s for the channel's 10 s: 350 to come")
+    r.do('Advance(2.0); Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{H}.Own().done == 1 and {H}.hot.value == 280", "a tick lands: one share given up")
+    r.do('Advance(1.0); Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{H}.Own().done == 1 and {H}.hot.value == 280", "health moving between the ticks is not a tick")
+    r.do('STATE.playerChannel = false; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "c", 20577)')
+    r.expect(f"{H}.Own() == nil and {H}.hot.value == 0", "channel stopped (moved, hit): nothing left to come")
+    # Description without the numbers: the usual 7 % / 2 s.
+    r.do("STATE.desc[20577] = 'Dévore un cadavre.'; STATE.playerChannel = true; Fire('UNIT_SPELLCAST_CHANNEL_START', 'player', 'c', 20577)")
+    r.expect(f"{H}.Own().total == 350 and {H}.Own().interval == 2", "unreadable description: usual values")
+    r.do('STATE.playerChannel = false; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "c", 20577)')
+    r.do("STATE.desc[20577] = 'Restaure 10 % de la vie maximale toutes les 2,5 s.'")
+    r.expect(f"select(1, {H}.CannibalNumbers(20577, 10)) == 500 and select(2, {H}.CannibalNumbers(20577, 10)) == 2", "another share is followed (decimal comma: the whole part is kept)")
+    r.check()
+
 def licence_runs():
     """0.9.0: GPL-3.0-or-later, credits, adapted-file header."""
     def read(name):
@@ -2058,7 +2083,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.9.8" not in read("RogueHUD.toc"):
+    if "## Version: 0.9.9" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):
@@ -2111,6 +2136,7 @@ if __name__ == "__main__":
     heal_shield_runs()
     bagguard_runs()
     interrupt_runs()
+    cannibal_runs()
     licence_runs()
     s = static_review()
     print("static review, lines to inspect by hand:", len(s))
