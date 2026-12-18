@@ -385,7 +385,8 @@ function D.CastEvent(event)
         castDuration = UnitCastingDuration and Field(Call(UnitCastingDuration, "target")) or "absent",
         channelDuration = UnitChannelDuration and Field(Call(UnitChannelDuration, "target")) or "absent",
         kick = { known = ns.SPELLS.kick.known, cooling = Enc(st.cooling), why = Enc(st.why),
-                 level = ns.db and ns.db.reminders and ns.db.reminders.kick },
+                 level = ns.db and ns.db.reminders and ns.db.reminders.kick,
+                 alert = ns.db and Enc(ns.db.interruptAlert), place = ns.db and ns.db.interruptPlace },
         before = { active = Enc(ns.cast and ns.cast.active), layerShown = kickLayer and Enc(kickLayer:IsShown()) or "none" },
     })
     -- How the event was handled, a moment later.

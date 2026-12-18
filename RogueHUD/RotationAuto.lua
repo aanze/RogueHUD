@@ -118,7 +118,7 @@ function A.OnTarget()
     if changed then Rot().SetActive(i, true, "auto") end
     A.chosen = { i = i, kind = kind }
     if changed and ns.modules.RotationUI then
-        ns.modules.RotationUI.Toast(R.list[i].name .. " (" .. A.KindName(kind) .. ")")
+        ns.modules.RotationUI.Toast(R.list[i].name .. " (" .. A.KindName(kind) .. ")", "ROTATION AUTO")
     end
     if ns.modules.RotationUI then ns.modules.RotationUI.Label() end
 end

@@ -4,11 +4,14 @@
 --             until a rotation exists);
 --   "savoir": a small icon pops above the centre for 3 s when it comes back;
 --   "off".
--- Interrupts (Kick's level "lancer"): while a hostile target casts something
--- not known to be uninterruptible, the slot shows Kick if ready, else Gouge,
--- else Kidney Shot (with at least one combo point); none ready: a dimmed
--- triple icon until one comes back before the cast ends. This outranks the
--- other reminders.
+-- Interrupt alert (its own setting, db.interruptAlert, independent of the
+-- reminders and of the centre slot's mode): while a hostile target casts
+-- something not known to be uninterruptible, a bubble shows Kick if ready,
+-- else Gouge, else Kidney Shot (with at least one combo point); none ready: a
+-- dimmed triple icon until one comes back before the cast ends.
+-- db.interruptPlace: "dessus" = above the slot (its own component);
+-- "case" = in the slot, in place of the suggestion (the triple icon stays
+-- above: nothing to cast, so the suggestion keeps the slot).
 local ADDON, ns = ...
 local R = {}
 ns.modules.Reminders = R
@@ -91,17 +94,22 @@ local function build()
     Bub.halo:SetTexture(C.MEDIA .. "glow-soft")
     Call(Bub.halo.SetBlendMode, Bub.halo, "ADD")
     Bub.halo:SetSize(76, 76)
-    Bub.halo:SetPoint("CENTER", core.intr, "BOTTOM", 0, 20)
     Bub.box = C.Icon(Bub, 40, false)
     Bub.box:SetPoint("BOTTOM", core.intr, "BOTTOM", 0, 0)
+    Bub.halo:SetPoint("CENTER", Bub.box, "CENTER", 0, 0)
+    Bub.baseLevel = Bub:GetFrameLevel()
     Bub.edge = {}
     for i = 1, 4 do Bub.edge[i] = C.Fill(Bub.box, "OVERLAY", COL.gold, 6) end
     Bub.edge[1]:SetPoint("TOPLEFT", Bub.box, "TOPLEFT") Bub.edge[1]:SetPoint("TOPRIGHT", Bub.box, "TOPRIGHT") Bub.edge[1]:SetHeight(2)
     Bub.edge[2]:SetPoint("BOTTOMLEFT", Bub.box, "BOTTOMLEFT") Bub.edge[2]:SetPoint("BOTTOMRIGHT", Bub.box, "BOTTOMRIGHT") Bub.edge[2]:SetHeight(2)
     Bub.edge[3]:SetPoint("TOPLEFT", Bub.box, "TOPLEFT") Bub.edge[3]:SetPoint("BOTTOMLEFT", Bub.box, "BOTTOMLEFT") Bub.edge[3]:SetWidth(2)
     Bub.edge[4]:SetPoint("TOPRIGHT", Bub.box, "TOPRIGHT") Bub.edge[4]:SetPoint("BOTTOMRIGHT", Bub.box, "BOTTOMRIGHT") Bub.edge[4]:SetWidth(2)
-    Bub.name = C.Font(Bub, 12, COL.gold, "CENTER", "OUTLINE")
-    Bub.name:SetPoint("BOTTOM", Bub.box, "TOP", 0, 5)
+    Bub.nameSmall = C.Font(Bub, 12, COL.gold, "CENTER", "OUTLINE")
+    Bub.nameSmall:SetPoint("BOTTOM", Bub.box, "TOP", 0, 5)
+    Bub.nameBig = C.Font(Bub, 19, COL.gold, "CENTER")        -- in the slot: where the suggestions' names sit
+    Bub.nameBig:SetPoint("BOTTOM", core, "TOP", 0, 8)
+    Bub.nameBig:Hide()
+    Bub.name = Bub.nameSmall
     Bub.trio = CreateFrame("Frame", nil, Bub)
     Bub.trio:SetSize(68, 24)
     Bub.trio:SetPoint("BOTTOM", core.intr, "BOTTOM", 0, 8)
@@ -230,7 +238,7 @@ R.Available = available
 -- interrupted: a spell key, "none" (nothing ready: triple icon), or nil (no
 -- interrupt situation). Also read by the cast bar's tag.
 function R.InterruptChoice()
-    if level("kick") ~= "lancer" then return nil end
+    if ns.db.interruptAlert == false then return nil end
     if not (ns.cast and ns.cast.active) then return nil end
     local n = ns.cast.notInt
     if not IsSecret(n) and n then return nil end
@@ -256,14 +264,71 @@ local function gate(L)
     return true
 end
 
+-- Where the bubble is drawn: above the slot (core.intr, 40 px) or in the
+-- slot itself (slot-sized, over the rotation and reminder layers, under the
+-- "Eviscerate kills" suggestion).
+function R.PlaceBubble(inSlot)
+    local b, core = R.bubble, C.core
+    inSlot = inSlot and true or false
+    b.inSlot = inSlot
+    b.box:ClearAllPoints()
+    if inSlot then
+        local s = C.SlotSize()
+        b.box:SetSize(s, s)
+        b.box:SetPoint("CENTER", core.slot, "CENTER", 0, 0)
+        b.halo:SetSize(s * 1.9, s * 1.9)
+        b:SetFrameLevel(core.slot:GetFrameLevel() + 50)
+    else
+        b.box:SetSize(40, 40)
+        b.box:SetPoint("BOTTOM", core.intr, "BOTTOM", 0, 0)
+        b.halo:SetSize(76, 76)
+        b:SetFrameLevel(b.baseLevel)
+    end
+    local name = inSlot and b.nameBig or b.nameSmall
+    if b.name ~= name then b.name:SetText("") b.name:Hide() end
+    b.name = name
+    name:Show()
+end
+
+-- The "PRÊT" pops step aside while the bubble stands above the slot.
+local function bubbleState(shown, inSlot)
+    R.bubbleShown = shown or nil
+    R.bubbleInSlot = (shown and inSlot) and true or false
+    local aside = (shown and not inSlot) and true or false
+    if aside ~= R.popsAside then
+        R.popsAside = aside
+        C.PlacePops(aside)
+    end
+end
+
+-- The names of the slot's suggestions give way to a bubble standing above.
+local function namesFree()
+    return not (R.bubbleShown and not R.bubbleInSlot)
+end
+
+-- The slot with a suggestion in it. While the bubble is drawn in the slot
+-- the two take turns on the cast's "cannot be interrupted" flag: the game
+-- sets the opacity when that flag is hidden.
+local function slotAlpha(visible)
+    local slot = C.core.slot
+    if visible and R.bubbleInSlot then
+        local n = ns.cast and ns.cast.notInt
+        if IsSecret(n) and slot.SetAlphaFromBoolean and pcall(slot.SetAlphaFromBoolean, slot, n, 1, 0) then return end
+        slot:SetAlpha(0)
+        return
+    end
+    slot:SetAlpha(visible and 1 or 0)
+end
+
 -- The interrupt bubble: a spell key, "none" (dimmed trio) or nil (hidden).
--- The "PRÊT" pops step aside while it is shown.
 function R.ShowBubble(choice)
     local b = R.bubble
     if not b then return end
     local id = choice and choice ~= "none" and ns.SPELLS[choice].known
+    local inSlot = id and ns.db.interruptPlace == "case"
     local shown = false
     if id and gate(b) then
+        R.PlaceBubble(inSlot)
         b.key = choice
         b.box.icon:SetTexture(ns.SpellTexture(id) or 134400)
         Call(b.box.icon.SetDesaturated, b.box.icon, false)
@@ -276,6 +341,8 @@ function R.ShowBubble(choice)
         R.Pulse(b)
         shown = true
     elseif choice == "none" and b.trio.count and b.trio.count > 0 and gate(b) then
+        R.PlaceBubble(false)
+        inSlot = false
         b.key = "none"
         b.box:Hide()
         b.name:SetText("")
@@ -285,10 +352,7 @@ function R.ShowBubble(choice)
         shown = true
     end
     if shown then b:Show() else b.key = nil b.urgent = false b:Hide() end
-    if shown ~= R.bubbleShown then
-        R.bubbleShown = shown
-        C.PlacePops(shown)
-    end
+    bubbleState(shown, inSlot)
 end
 
 -- Preview / edit mode: a sample Kick bubble.
@@ -297,6 +361,8 @@ function R.SetBubbleTest(on)
     if not b then return end
     if on then
         local id = ns.SPELLS.kick.known or ns.SPELLS.kick.ids[1]
+        local inSlot = ns.db.interruptPlace == "case"
+        R.PlaceBubble(inSlot)
         b.key = "kick"
         b.box.icon:SetTexture(ns.SpellTexture(id) or 134400)
         b.box:Show() b.halo:Show() b.trio:Hide()
@@ -305,25 +371,26 @@ function R.SetBubbleTest(on)
         b:SetAlpha(1)
         b.urgent = true
         b:Show()
-        R.bubbleShown = true
-        C.PlacePops(true)
+        bubbleState(true, inSlot)
+        if inSlot then C.core.slot:SetAlpha(0) end       -- the sample stands in for the suggestion
     else
-        R.bubbleShown = nil
         R.ShowBubble(nil)
-        C.PlacePops(false)
+        if not testUntil then R.UpdateSlot() end         -- the slot gets its suggestion back
     end
 end
 
--- The slot keeps the attack suggestion; the interrupt is in the bubble above.
+-- The slot keeps the attack suggestion; the interrupt is in its bubble
+-- (above the slot, or in it: db.interruptPlace), whatever the slot's mode.
 function R.UpdateSlot()
     if not layers.kick then return end
     if ns.db.advice == "aucun" then
         for _, key in ipairs(ORDER) do layers[key]:Hide() end
         R.garrote:Hide()
         if ns.modules.RotationUI then ns.modules.RotationUI.Show(nil) end
-        R.ShowBubble(nil)
-        R.interrupt = nil
         C.core.slot:SetAlpha(0)
+        if testUntil then return end
+        R.interrupt = R.InterruptChoice()
+        R.ShowBubble(R.interrupt)
         return
     end
     if testUntil then return end
@@ -338,9 +405,9 @@ function R.UpdateSlot()
         if Rot.Owns() then
             for _, key in ipairs(ORDER) do layers[key]:Hide() end
             R.garrote:Hide()
-            local on = RU.Show(cur, not covered and not R.bubbleShown)
+            local on = RU.Show(cur, not covered and namesFree())
             R.rotationShown = on
-            C.core.slot:SetAlpha((covered or on) and 1 or 0)
+            slotAlpha(covered or on)
             return
         end
         RU.Show(nil)
@@ -355,7 +422,7 @@ function R.UpdateSlot()
         local L = R.garrote
         L:SetAlpha(1)
         usableAlpha(L, gid)
-        L.name:SetShown(not covered and not R.bubbleShown)
+        L.name:SetShown(not covered and namesFree())
         L:Show()
         shown = true
     else
@@ -368,7 +435,7 @@ function R.UpdateSlot()
         if show then
             L:SetAlpha(1)
             usableAlpha(L, id)
-            L.name:SetShown(not covered and not R.bubbleShown)   -- the bubble's name sits there
+            L.name:SetShown(not covered and namesFree())   -- a bubble above: its name sits there
             L:Show()
             shown = true
         else
@@ -377,7 +444,7 @@ function R.UpdateSlot()
     end
     -- No suggestion: the slot (background, border) disappears entirely.
     -- Alpha only, so this stays safe in combat.
-    C.core.slot:SetAlpha((covered or shown) and 1 or 0)
+    slotAlpha(covered or shown)
 end
 
 ---------------------------------------------------------------------------

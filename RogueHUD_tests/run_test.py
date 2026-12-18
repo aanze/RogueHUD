@@ -1950,6 +1950,94 @@ def bagguard_runs():
     r.check()
 
 
+def interrupt_runs():
+    """0.9.6: the interrupt alert is its own setting (on / off, above the slot
+    or in it); Kick leaves the reminder list. The rotation toast has no box."""
+    R = "RH.modules.Reminders"
+    C = "RH.modules.Console"
+    O = "RH.modules.Options"
+    U = "RH.modules.RotationUI"
+    START = ('inCombat = true; Fire("PLAYER_REGEN_DISABLED"); STATE.casting = true; STATE.notInt = %s; '
+             'Fire("UNIT_SPELLCAST_START", "target"); Advance(0.2)')
+    STOP = 'STATE.casting = false; Fire("UNIT_SPELLCAST_STOP", "target"); Advance(0.2)'
+    r = Run("alerte d'interruption : réglage à part")
+    r.do("RogueHUDDB = { reminders = { kick = 'lancer' } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do('STATE.target = true; STATE.hostile = true; Fire("PLAYER_TARGET_CHANGED"); Advance(0.1)')
+    r.expect("RH.db.interruptAlert == true and RH.db.reminders.kick == 'savoir' and RH.db.interruptPlace == 'dessus'",
+             "old Kick 'lancer' becomes: alert on, Kick's own pop kept")
+    r.do(START % "false")
+    r.expect(f"{R}.bubble.shown and {R}.bubble.key == 'kick' and not {R}.bubble.inSlot and {R}.bubble.box.points[1][2] == {C}.core.intr "
+             f"and {C}.core.pops.points[1][2] == {C}.core.intr and {R}.bubble.nameSmall.shown and not {R}.bubble.nameBig.shown",
+             "above the slot: bubble on its own component, pops aside")
+    r.expect(f"{R}.layers.shank.shown and not {R}.layers.shank.name.shown and {C}.core.slot.alpha == 1",
+             "above: the slot keeps its suggestion, the name gives way")
+    r.do(STOP)
+    # In the slot.
+    r.do('Slash("interruption case")')
+    r.expect("RH.db.interruptPlace == 'case'", "slash sets the place")
+    r.do(START % "false")
+    r.expect(f"{R}.bubble.shown and {R}.bubble.inSlot and {R}.bubble.box.points[1][2] == {C}.core.slot and {R}.bubble.box.width == {C}.SlotSize() "
+             f"and {R}.bubble._level == {C}.core.slot:GetFrameLevel() + 50 and {R}.bubble.nameBig.shown and {R}.bubble.nameBig.text ~= '' and not {R}.bubble.nameSmall.shown",
+             "in the slot: slot-sized, over the suggestion layers, name where the suggestions' names sit")
+    r.expect(f"{R}.bubble.alpha == 'fromBoolean' and {C}.core.slot.alpha == 'fromBoolean' and {C}.core.pops.points[1][2] == {C}.core and {R}.layers.shank.name.shown",
+             "in the slot, hidden flag: the game shows the bubble or the suggestion, never both; the pops stay put")
+    r.do(f"RH.cast.notInt = false; {R}.UpdateSlot()")
+    r.expect(f"{R}.bubble.shown and {R}.bubble.alpha == 1 and {C}.core.slot.alpha == 0", "in the slot, readable flag: the suggestion gives way")
+    r.do(STOP)
+    r.expect(f"not {R}.bubble.shown and {C}.core.slot.alpha == 1 and {R}.layers.shank.shown", "cast over: the suggestion is back")
+    # Nothing ready: the trio stays above, the suggestion keeps the slot.
+    r.do('STATE.cooldowns[1769] = true; STATE.cooldowns[11286] = true; STATE.targetCP = 0; Advance(0.3); ' + (START % "false"))
+    r.expect(f"{R}.interrupt == 'none' and {R}.bubble.shown and not {R}.bubble.inSlot and {R}.bubble.trio.shown and {C}.core.slot.alpha == 1 "
+             f"and {C}.core.pops.points[1][2] == {C}.core.intr",
+             "nothing ready: dimmed trio above, the slot untouched")
+    r.do(STOP + '; STATE.cooldowns[1769] = nil; STATE.cooldowns[11286] = nil; Advance(0.3)')
+    # Off.
+    r.do(f'Slash(""); {O}.ctl.interruptAlert.buttons[2].scripts.OnClick()')
+    r.expect("RH.db.interruptAlert == false", "options: alert off")
+    r.do(START % "false")
+    r.expect(f"not {R}.bubble.shown and {R}.InterruptChoice() == nil and {C}.core.slot.alpha == 1", "off: no bubble, the slot as usual")
+    r.do(STOP)
+    # Independent of the centre slot's mode.
+    r.do(f'{O}.ctl.interruptAlert.buttons[1].scripts.OnClick(); {O}.ctl.interruptPlace.buttons[1].scripts.OnClick(); RH.db.advice = "aucun"; ' + (START % "false"))
+    r.expect(f"RH.db.interruptPlace == 'dessus' and {R}.bubble.shown and {C}.core.slot.alpha == 0 and not {R}.layers.shank.shown",
+             "centre slot 'aucun': the alert still shows")
+    r.do(STOP + '; RH.db.advice = "rappels"; inCombat = false; Fire("PLAYER_REGEN_ENABLED")')
+    # Options: Kick is no longer a reminder row; its pop has its own box.
+    r.expect(f"{O}.spellRows.kick == nil and {O}.spellRows.shank ~= nil and {O}.interruptNote.text:find('sinon') ~= nil", "Kick left the reminder list; the order is spelled out")
+    r.do(f'{O}.ctl.kickPop.scripts.OnClick()')
+    r.expect("RH.db.reminders.kick == 'off'", "Kick's 'ready' pop has its own check box")
+    r.do('Slash("rappel kick lancer")')
+    r.expect("RH.db.reminders.kick == 'savoir' and RH.db.interruptAlert == true", "old slash wording still understood")
+    # Preview follows the place.
+    r.do(f'RH.db.interruptPlace = "case"; {R}.SetBubbleTest(true)')
+    r.expect(f"{R}.bubble.shown and {R}.bubble.inSlot and {C}.core.slot.alpha == 0", "preview in the slot")
+    r.do(f'{R}.SetBubbleTest(false); {R}.UpdateSlot()')
+    r.expect(f"not {R}.bubble.shown and not {R}.bubbleInSlot", "preview off")
+    # Rotation toast.
+    r.do(f'{U}.Toast("Rotation : Stun lock")')
+    r.expect(f"{U}.toast.shown and {U}.toast.text.text == 'Stun lock' and {U}.toast.caption.text == 'ROTATION' and {U}.toast.bg == nil "
+             f"and {U}.toast.alpha == 0 and {U}.toastText == 'Rotation : Stun lock'", "toast: caption over the name, no box, fades in")
+    r.do("Advance(0.5)")
+    r.expect(f"{U}.toast.alpha == 1", "toast fully shown")
+    r.do(f'{U}.Toast("Rotation coupée")')
+    r.expect(f"{U}.toast.text.text == 'Rotation coupée' and {U}.toast.caption.text == ''", "plain text: no caption")
+    r.do("Advance(2.5)")
+    r.expect(f"not {U}.toast.shown", "toast gone")
+    r.check()
+
+    # Other starting points.
+    r = Run("alerte d'interruption : migration")
+    r.do("RogueHUDDB = { reminders = { kick = 'savoir' } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.db.interruptAlert == false and RH.db.reminders.kick == 'savoir'", "old Kick 'savoir': alert stays off")
+    r.check()
+    r = Run("alerte d'interruption : installation neuve")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.db.interruptAlert == true and RH.db.reminders.kick == 'savoir' and RH.db.interruptPlace == 'dessus'", "fresh install: alert on, above")
+    r.check()
+
 def licence_runs():
     """0.9.0: GPL-3.0-or-later, credits, adapted-file header."""
     def read(name):
@@ -1960,7 +2048,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.9.5" not in read("RogueHUD.toc"):
+    if "## Version: 0.9.6" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):
@@ -2012,6 +2100,7 @@ if __name__ == "__main__":
     parity_runs()
     heal_shield_runs()
     bagguard_runs()
+    interrupt_runs()
     licence_runs()
     s = static_review()
     print("static review, lines to inspect by hand:", len(s))

@@ -45,6 +45,7 @@ local function help()
     Print("/rhud position <x> <y> | /rhud position reset : place du bloc ; reset remet aussi tous les éléments")
     Print("/rhud blizzard : masquer / réafficher les cadres joueur et cible de Blizzard")
     Print("/rhud rappel <sort> lancer|savoir|off : niveau de rappel d'un sort (sans argument : la liste)")
+    Print("/rhud interruption on|off|case|dessus : alerte d'interruption, et sa place (dans la case ou au-dessus)")
     Print("/rhud test [elite|rare] : aperçu de 10 secondes (hors combat)")
     Print("/rhud diag : résumé du diagnostic automatique (détail dans RogueHUDDB.diag après /reload)")
 end
@@ -178,8 +179,27 @@ function commands.rappel(arg, rest)
         Print("niveau : lancer, savoir ou off.")
         return
     end
+    if key == "kick" and lv == "lancer" then      -- old meaning: the interrupt alert
+        ns.db.interruptAlert = true
+        lv = "savoir"
+        Print("alerte d'interruption activée (voir /rhud interruption).")
+    end
     ns.db.reminders[key] = lv
     Print(string.format("%s : %s.", spellLabel(key), LEVEL_NAMES[lv]))
+end
+
+function commands.interruption(arg)
+    if arg == "on" or arg == "off" then
+        ns.db.interruptAlert = arg == "on"
+    elseif arg == "case" or arg == "dessus" then
+        ns.db.interruptPlace = arg
+    elseif arg and arg ~= "" then
+        Print("interruption : on, off, case ou dessus.")
+        return
+    end
+    Print(string.format("alerte d'interruption : %s, %s.", ns.db.interruptAlert ~= false and "activée" or "désactivée",
+        ns.db.interruptPlace == "case" and "dans la case" or "au-dessus de la case"))
+    if ns.built then ns.modules.Reminders.UpdateSlot() end
 end
 
 function commands.test(arg)

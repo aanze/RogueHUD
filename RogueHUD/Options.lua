@@ -219,7 +219,9 @@ local function build()
         function(v) ns.db.advice = v applied(ns.Apply.layout) end), nil, "advice")
     O.spellRows = {}
     O.ROW_KEYS = {}
-    for _, key in ipairs(ns.COOLDOWN_ORDER) do O.ROW_KEYS[#O.ROW_KEYS + 1] = key end
+    for _, key in ipairs(ns.COOLDOWN_ORDER) do
+        if key ~= "kick" then O.ROW_KEYS[#O.ROW_KEYS + 1] = key end   -- Kick: see "Alerte d'interruption"
+    end
     O.ROW_KEYS[#O.ROW_KEYS + 1] = "garrote"       -- Garrote after Ghostly Strike
     for _, key in ipairs(O.ROW_KEYS) do
         local row = CreateFrame("Frame", nil, content)
@@ -250,6 +252,22 @@ local function build()
     controls[#controls + 1] = O.ctl.garroteWindow
     O.spellTop = y
     y = y + (#O.ROW_KEYS + 1) * 28
+
+    -- The interrupt alert: its own switch and place, apart from the reminders.
+    header("Alerte d'interruption")
+    local function slotNow() ns.modules.Reminders.UpdateSlot() return true end
+    labelled("Pendant une incantation ennemie", W.Choice(content, { { true, "Activée" }, { false, "Désactivée" } }, 140,
+        function() return ns.db.interruptAlert ~= false end,
+        function(v) ns.db.interruptAlert = v applied(slotNow) end), nil, "interruptAlert")
+    labelled("Emplacement", W.Choice(content, { { "dessus", "Au-dessus de la case" }, { "case", "Dans la case" } }, 140,
+        function() return ns.db.interruptPlace == "case" and "case" or "dessus" end,
+        function(v) ns.db.interruptPlace = v applied(slotNow) end), nil, "interruptPlace")
+    O.interruptNote = W.Label(content, "", 11, COL.mute)
+    place(O.interruptNote, 22)
+    O.ctl.kickPop = W.Check(content, "Signaler le retour du Coup de pied (petite icône « PRÊT »)",
+        function() return (ns.db.reminders.kick or "off") ~= "off" end,
+        function(v) ns.db.reminders.kick = v and "savoir" or "off" applied() end)
+    place(O.ctl.kickPop, 26) controls[#controls + 1] = O.ctl.kickPop
 
     header("Cadres")
     O.blizzard = W.Check(content, "Masquer les cadres Blizzard joueur et cible",
@@ -437,6 +455,15 @@ function O.Refresh()
         else
             row:Hide()
         end
+    end
+    do  -- the alert's order of choice, with the client's own spell names
+        local names = {}
+        for _, key in ipairs(ns.modules.Reminders.INTERRUPTS) do
+            local id = ns.SPELLS[key].known
+            if id then names[#names + 1] = ns.SpellName(id) or key end
+        end
+        O.interruptNote:SetText(#names > 0 and ("Propose, dans l'ordre : " .. table.concat(names, ", sinon ") .. ".")
+            or "Aucun sort d'interruption connu.")
     end
     O.did:SetShown(DID.Loaded())
     O.did.text:SetText(DID.Status())

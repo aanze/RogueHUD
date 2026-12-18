@@ -134,35 +134,70 @@ local function build()
     U.label = label
     C.rotLabel = label
 
-    -- Brief confirmation above the block.
+    -- Brief confirmation above the block: no box. A small muted caption, the
+    -- name in gold, a gold rule fading out at both ends, over a soft shadow
+    -- so it stays readable on any ground. Fades in, holds, fades out.
     toast = CreateFrame("Frame", nil, core)
-    toast:SetSize(200, 20)
-    toast:SetPoint("BOTTOM", core, "TOP", 0, 96)
-    toast.bg = C.Fill(toast, "BACKGROUND", { 0.035, 0.043, 0.059, 0.9 })
-    toast.bg:SetAllPoints()
-    C.Border(toast, COL.line)
-    toast.text = C.Font(toast, 11, COL.bone, "CENTER", "OUTLINE")
-    toast.text:SetPoint("CENTER")
+    toast:EnableMouse(false)
+    toast:SetSize(220, 38)
+    toast:SetPoint("BOTTOM", core, "TOP", 0, 92)
+    toast.shade = toast:CreateTexture(nil, "BACKGROUND")
+    toast.shade:SetTexture(C.MEDIA .. "glow-soft")
+    toast.shade:SetVertexColor(0, 0, 0)
+    toast.shade:SetAlpha(0.7)
+    toast.shade:SetPoint("TOPLEFT", toast, "TOPLEFT", -30, 12)
+    toast.shade:SetPoint("BOTTOMRIGHT", toast, "BOTTOMRIGHT", 30, -12)
+    toast.caption = C.Font(toast, 9, COL.mute, "CENTER", "OUTLINE")
+    toast.caption:SetPoint("TOP", toast, "TOP", 0, -1)
+    toast.text = C.Font(toast, 16, COL.gold, "CENTER", "OUTLINE")
+    toast.text:SetPoint("BOTTOM", toast, "BOTTOM", 0, 7)
+    toast.rule = {}
+    for i = 1, 2 do
+        local t = toast:CreateTexture(nil, "ARTWORK")
+        t:SetTexture(C.WHITE)
+        t:SetHeight(1)
+        local clear, gold = { COL.gold[1], COL.gold[2], COL.gold[3], 0 }, { COL.gold[1], COL.gold[2], COL.gold[3], 0.9 }
+        local a, b = i == 1 and clear or gold, i == 1 and gold or clear
+        if not (type(CreateColor) == "function" and t.SetGradient
+            and pcall(t.SetGradient, t, "HORIZONTAL", CreateColor(a[1], a[2], a[3], a[4]), CreateColor(b[1], b[2], b[3], b[4]))) then
+            t:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3])
+            t:SetAlpha(0.5)
+        end
+        toast.rule[i] = t
+    end
+    toast.rule[1]:SetPoint("BOTTOMRIGHT", toast, "BOTTOM", 0, 2)
+    toast.rule[2]:SetPoint("BOTTOMLEFT", toast, "BOTTOM", 0, 2)
     toast:SetAlpha(0)
     toast:Hide()
     toast:SetScript("OnUpdate", function(self)
         local age = GetTime() - (self.at or 0)
-        if age > 1.8 then self:Hide() return end
-        self:SetAlpha(age < 1.5 and 1 or (1.8 - age) / 0.3)
+        if age > U.TOAST_TIME then self:Hide() return end
+        local a = 1
+        if age < 0.15 then a = age / 0.15 elseif age > U.TOAST_TIME - 0.45 then a = (U.TOAST_TIME - age) / 0.45 end
+        self:SetAlpha(a)
     end)
     U.toast = toast
 end
 table.insert(ns.builders, build)
 
-function U.Toast(text)
+-- "Rotation : X" is shown as the caption ROTATION over X; any other text
+-- stands alone unless a caption comes with it.
+U.TOAST_TIME = 2.2
+function U.Toast(text, caption)
     if not toast then return end
-    toast.text:SetText(text)
-    local w = Num(Call(toast.text.GetStringWidth, toast.text))
-    toast:SetWidth(math.max(120, (w or 160) + 24))
+    local main = text
+    local name = type(text) == "string" and text:match("^Rotation : (.+)$")
+    if name then main, caption = name, caption or "ROTATION" end
+    toast.caption:SetText(caption or "")
+    toast.text:SetText(main)
+    local w = Num(Call(toast.text.GetStringWidth, toast.text)) or 140
+    w = math.max(120, w + 40)
+    toast:SetWidth(w)
+    toast.rule[1]:SetWidth(w / 2) toast.rule[2]:SetWidth(w / 2)
     toast.at = GetTime()
-    toast:SetAlpha(1)
+    toast:SetAlpha(0)
     toast:Show()
-    U.toastText = text
+    U.toastText, U.toastCaption = text, caption
 end
 
 function U.Label()

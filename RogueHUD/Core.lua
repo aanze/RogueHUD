@@ -1,6 +1,6 @@
 -- RogueHUD core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "0.9.5"
+ns.VERSION = "0.9.6"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 BINDING_HEADER_ROGUEHUD = "RogueHUD"
@@ -149,8 +149,10 @@ ns.DEFAULTS = {
     x = 0, y = 190,          -- offset of the block's bottom centre from the screen's bottom centre
     advice = "rappels",      -- "rappels", "aucun", "rotation" (rotation not implemented in 0.1)
     hideBlizzard = true,
+    interruptAlert = true,   -- alert while a hostile target casts: Kick, else Gouge, else Kidney Shot
+    interruptPlace = "dessus", -- "dessus": bubble above the slot; "case": in the slot, instead of the suggestion
     reminders = {            -- per spell: "lancer", "savoir" or "off"
-        kick = "lancer",     -- for Kick, "lancer" = slot during an interruptible cast + "savoir" pop
+        kick = "savoir",     -- Kick's own "ready again" pop; the interrupt alert is interruptAlert
         kidney = "savoir",
         shank = "lancer",
         gouge = "savoir",
@@ -486,6 +488,15 @@ local function start()
     end
 end
 
+-- Before the defaults are merged in. 0.9.6: the interrupt alert has its own
+-- setting; it used to be Kick's "lancer" level (which also meant the pop).
+function ns.PreMigrate(db)
+    if db.interruptAlert == nil and type(db.reminders) == "table" and db.reminders.kick ~= nil then
+        db.interruptAlert = db.reminders.kick == "lancer"
+        if db.reminders.kick == "lancer" then db.reminders.kick = "savoir" end
+    end
+end
+
 -- 0.1 -> 0.2: the old "style" (lame / ombre) becomes the satin dressing.
 function ns.Migrate(db)
     if db.style ~= nil then
@@ -502,11 +513,14 @@ function ns.Migrate(db)
     local h = tonumber(db.barHeight)
     if not h then h = ns.DEFAULTS.barHeight end
     db.barHeight = math.max(20, math.min(40, math.floor(h + 0.5)))
+    if db.interruptPlace ~= "case" then db.interruptPlace = "dessus" end
+    db.interruptAlert = db.interruptAlert ~= false
 end
 
 ns.On("ADDON_LOADED", function(_, name)
     if name ~= ADDON then return end
     if type(RogueHUDDB) ~= "table" then RogueHUDDB = {} end
+    ns.PreMigrate(RogueHUDDB)
     merge(RogueHUDDB, ns.DEFAULTS)
     ns.Migrate(RogueHUDDB)
     ns.db = RogueHUDDB
