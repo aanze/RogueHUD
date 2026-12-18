@@ -304,7 +304,7 @@ local function build()
     labelled("Opacité des sections au repos", W.Stepper(content, 0.1, 1, 0.01, "%.2f",
         function() return ns.db.gp.inactive end,
         function(v) ns.db.gp.inactive = v applied(gpNow) end), nil, "gpInactive")
-    O.ctl.gpQuiet = W.Check(content, "Hors combat et sans cible hostile : barres discrètes (30 %)",
+    O.ctl.gpQuiet = W.Check(content, "Hors combat et sans cible hostile : barres discrètes (65 %)",
         function() return ns.db.gp.quiet ~= false end,
         function(v) ns.db.gp.quiet = v and true or false applied(gpNow) end)
     O.ctl.gpQuiet:SetWidth(WIDTH - PAD * 2)

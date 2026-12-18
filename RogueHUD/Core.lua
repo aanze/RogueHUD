@@ -1,6 +1,6 @@
 -- RogueHUD core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "0.10.1"
+ns.VERSION = "0.10.2"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 BINDING_HEADER_ROGUEHUD = "RogueHUD"
@@ -155,8 +155,8 @@ ns.DEFAULTS = {
         sections = false,    --   trigger bar (four sections) instead of Blizzard's art
         paddles = false,     --   Backhand's paddle panels instead of its art
         style = "filet",     --   "filet", "ecrin" or "galet"
-        inactive = 0.42,     --   opacity of the sections not in use
-        quiet = true,        --   out of combat with no hostile target: whole bar at 30 %
+        inactive = 0.6,      --   opacity of the sections not in use
+        quiet = true,        --   out of combat with no hostile target: whole bar at 65 %
     },
     reminders = {            -- per spell: "lancer", "savoir" or "off"
         kick = "savoir",     -- Kick's own "ready again" pop; the interrupt alert is interruptAlert
@@ -528,6 +528,11 @@ function ns.Migrate(db)
     db.barHeight = math.max(20, math.min(40, math.floor(h + 0.5)))
     if db.interruptPlace ~= "case" then db.interruptPlace = "dessus" end
     local gp = db.gp
+    -- 0.10.2: 0.42 was nearly invisible on the game's dark ground; the old default follows, once.
+    if not db.migrated.gpdim0102 then
+        db.migrated.gpdim0102 = true
+        if tonumber(gp.inactive) == 0.42 then gp.inactive = 0.6 end
+    end
     if gp.style ~= "filet" and gp.style ~= "ecrin" and gp.style ~= "galet" then gp.style = "filet" end
     local a = tonumber(gp.inactive) or ns.DEFAULTS.gp.inactive
     gp.inactive = math.max(0.1, math.min(1, a))

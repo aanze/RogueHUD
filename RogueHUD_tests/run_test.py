@@ -2107,7 +2107,7 @@ def pad_runs():
     r.do(LOGIN)
     r.lua.globals().RH = r.ns
     r.expect("RH.db.gp.sections == false and RH.db.gp.paddles == false and RH.db.gp.style == 'filet' "
-             "and RH.db.gp.inactive == 0.42 and RH.db.gp.quiet == true", "defaults")
+             "and RH.db.gp.inactive == 0.6 and RH.db.gp.quiet == true", "defaults")
     r.expect(f"{P}.mode == 'off' and RogueHUDPadBar == nil and #HOOKS == 0", "off: nothing built, nothing hooked")
     r.expect(all_anchors(1) + " and " + visuals(1), "off: Blizzard and Backhand art untouched")
     r.expect("RogueHUDDB.diag.gp.login.found.complete == true and RogueHUDDB.diag.gp.login.addons.Backhand == true "
@@ -2119,7 +2119,7 @@ def pad_runs():
     r.expect(all_anchors(0), "Blizzard anchors transparent")
     r.expect(visuals(1), "paddles still Backhand's")
     r.expect("RogueHUDPadBar.width == 1216 and RogueHUDPadBar.points[1][1] == 'TOP' and RogueHUDPadBar.points[1][2] == UIParent "
-             "and RogueHUDPadBar.points[1][4] == 0 and RogueHUDPadBar.points[1][5] == 188", "bar centred on the screen axis, under the block")
+             "and RogueHUDPadBar.points[1][4] == 0 and RogueHUDPadBar.points[1][5] == 164", "bar centred on the screen axis, under the block")
     for i in range(4):
         r.expect(f"{P}.groups[{i + 1}].frame.points[1][4] == {i * 312} and {P}.groups[{i + 1}].frame.points[1][5] == 0",
                  f"section {i + 1} on one baseline, pitch 312")
@@ -2140,17 +2140,19 @@ def pad_runs():
              f"and {P}.groups[4].text.text == 'LT + RT' and {P}.groups[1].text.text == 'SANS GÂCHETTE'", "trigger labels")
     r.expect(f"#{P}.groups[1].pads == 4 and not {P}.groups[1].pads[1].shown", "no paddle row without the paddle setting")
     # Quiet: out of combat, no hostile target.
-    r.expect("RogueHUDPadBar.alpha == 0.3", "quiet out of combat")
+    r.expect("RogueHUDPadBar.alpha == 0.65 and RH.modules.Pad.groups[1].acc.shown and RH.modules.Pad.groups[2].row.alpha == 0.6 "
+             "and RH.modules.Pad.groups[1].glyph.shown == false and GamepadMainActionBarFramePageUnit.alpha ~= 0",
+             "quiet out of combat: dimmer, but the section in use still marked; no trigger glyph")
     r.do('STATE.target = true; STATE.hostile = true; Fire("PLAYER_TARGET_CHANGED"); Advance(0.1)')
     r.expect("RogueHUDPadBar.alpha == 1", "hostile target: full bar")
-    r.expect(f"{P}.active == 1 and {P}.groups[1].row.alpha == 1 and {P}.groups[2].row.alpha == 0.42 "
+    r.expect(f"{P}.active == 1 and {P}.groups[1].row.alpha == 1 and {P}.groups[2].row.alpha == 0.6 "
              f"and {P}.groups[1].acc.shown and not {P}.groups[2].acc.shown", "no trigger: first section in use")
     r.do(f"HoldTrigger(3); Advance(0.1)")
-    r.expect(f"{P}.active == 3 and {P}.groups[3].row.alpha == 1 and {P}.groups[1].row.alpha == 0.42 and {P}.groups[3].acc.shown",
+    r.expect(f"{P}.active == 3 and {P}.groups[3].row.alpha == 1 and {P}.groups[1].row.alpha == 0.6 and {P}.groups[3].acc.shown",
              "RT held: third section in use (SetActiveActionBar hook)")
     r.expect("#RogueHUDDB.diag.gp.active >= 1 and RogueHUDDB.diag.gp.active[#RogueHUDDB.diag.gp.active].to == 3", "active change journaled")
     r.do("RH.modules.Options.ctl.gpInactive.plus.scripts.OnClick(); Advance(0.1)")
-    r.expect(f"math.abs(RH.db.gp.inactive - 0.43) < 1e-9 and math.abs({P}.groups[1].row.alpha - 0.43) < 1e-9", "inactive opacity setting")
+    r.expect(f"math.abs(RH.db.gp.inactive - 0.61) < 1e-9 and math.abs({P}.groups[1].row.alpha - 0.61) < 1e-9", "inactive opacity setting")
     # Press feedback through PressActionButton.
     r.do("GamepadMainActionBarFrame:PressActionButton(4, 'LeftButton', true); Advance(0.05)")
     r.expect(f"PRESSED[1] == 4 and {P}.groups[3].byIndex[4].pressed and {P}.groups[3].byIndex[4].glow.alpha == 0.35",
@@ -2199,7 +2201,7 @@ def pad_runs():
     r.do('Slash("edition")')
     r.expect("RH.modules.Edit.handles.gpbar.shown", "edit mode handle")
     r.do('RH.modules.Edit.SetOffset("gpbar", 0, 20); RH.modules.Edit.Toggle(false)')
-    r.expect("RogueHUDPadBar.points[1][5] == 208", "moved by its offset")
+    r.expect("RogueHUDPadBar.points[1][5] == 184", "moved by its offset")
     # Blocked actions are journaled with the time since the last /rhud.
     r.do('Slash("diag"); Advance(1); Fire("ADDON_ACTION_BLOCKED", "RogueHUD", "PickupAction()")')
     r.expect("RogueHUDDB.diag.blocked[1].addon == 'RogueHUD' and RogueHUDDB.diag.blocked[1].fn == 'PickupAction()' "
@@ -2291,7 +2293,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.10.1" not in read("RogueHUD.toc"):
+    if "## Version: 0.10.2" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources"):

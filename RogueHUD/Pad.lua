@@ -45,8 +45,10 @@ P.SEC_GAP = 32
 P.TOTAL_W = 4 * P.SEC_W + 3 * P.SEC_GAP           -- 1216
 P.LABEL_H = 24                                    -- label row above the slots
 P.PAD_COLS = { 2 * 34, 3 * 34, 134 + 12, 134 + 12 + 34 }   -- P1, P2 under D-pad 3-4; P3, P4 under face 1-2
-P.TOP_GAP = 2                                     -- under the block's bottom edge
-P.QUIET_ALPHA = 0.3
+P.TOP_GAP = 26                                    -- under the block and the rotation name beneath it
+P.QUIET_ALPHA = 0.65
+P.SHOULDER_ART = { "LeftShoulderBackground", "RightShoulderBackground", "LeftShoulderIcon", "RightShoulderIcon",
+    "LeftShoulderHighlight", "RightShoulderHighlight" }
 P.IGNORE_GCD = true                               -- the sweep shows each action's own cooldown
 P.POLL = 0.2                                      -- range / action re-read (5 Hz)
 -- Row position (1-4 in a group, mockup order: left, up, down, right) ->
@@ -764,7 +766,8 @@ local function newGroup(parent, index, isSection)
         g.glyph = trigGlyph(g.label, P.TRIG[index][1], P.TRIG[index][2])
         g.glyph:SetPoint("LEFT", g.label, "LEFT", 0, 0)
         g.text = C.Font(g.label, 12, COL.mute, "LEFT")
-        g.text:SetPoint("LEFT", g.glyph, "RIGHT", 6, 0)
+        g.glyph:Hide()                          -- judged ugly in game: the label alone
+        g.text:SetPoint("LEFT", g.label, "LEFT", 0, 0)
         g.text:SetText(P.LABELS[index])
         g.div = tex(f, "ARTWORK")
         g.div:SetVertexColor(COL.line[1], COL.line[2], COL.line[3])
@@ -971,10 +974,14 @@ function P.Look()
     if not root then return end
     local d = db()
     local style = d and P.STYLES[d.style] and d.style or "filet"
-    local quiet = P.Quiet()
-    local inactive = d and tonumber(d.inactive) or 0.42
+    -- Quiet only lowers the whole bar: the section in use keeps its marker
+    -- and the others their dimming, so a trigger press always shows (in
+    -- 0.10.1 quiet removed the highlight: "sometimes it lights, sometimes not").
+    P.isQuiet = P.Quiet()
+    local quiet = false
+    local inactive = d and tonumber(d.inactive) or 0.6
     P.quiet = quiet
-    local a = quiet and P.QUIET_ALPHA or 1
+    local a = P.isQuiet and P.QUIET_ALPHA or 1
     root:SetAlpha(a)
     for _, g in ipairs(padGroups) do g.holder:SetAlpha(a) end
     if P.mode == "sections" then
@@ -1219,6 +1226,14 @@ end
 local function holdBlizzard(on)
     for _, a in ipairs(blz.anchors or {}) do
         if on then hold(a) else release(a) end
+    end
+    -- The friendly / hostile targeting badges of the shoulder buttons are
+    -- textures of PageUnit itself (MainActionBarFrame.xml:18-50), not of the
+    -- anchors: they stayed on screen in game.
+    local pu = blz.pageUnit
+    for _, key in ipairs(P.SHOULDER_ART) do
+        local r = pu and RawField(pu, key)
+        if type(r) == "table" then if on then hold(r) else release(r) end end
     end
 end
 
