@@ -497,6 +497,11 @@ def batch2_runs():
     r.lua.globals().RH = r.ns
     r.expect("RH.db.skin == 'satin' and RH.db.style == nil and RH.db.barHeight == 28 and RH.db.playerCast == true",
              "old style migrated to satin, new defaults")
+    # 0.11.8: clicks on our health bars (the game's player frame is hidden): target / unit menu.
+    r.expect("RogueHUDPlayerClick.attrs.unit == 'player' and RogueHUDPlayerClick.attrs['*type2'] == 'togglemenu' "
+             "and RogueHUDPlayerClick.attrs['*type1'] == 'target' and RogueHUDTargetClick.attrs.unit == 'target' "
+             "and UNITWATCH[1] == RogueHUDTargetClick and RogueHUDPlayerClick.allPoints == RH.modules.Console.me.hp and RogueHUDTargetClick.allPoints == RH.modules.Console.foe.hp",
+             "secure unit buttons over our health bars, target one shown by the game while a target exists")
     r.expect("RH.modules.Console.me.hp.height == 28", "default 28 px")
     r.expect("PlayerCastingBarFrame.showCastbar == false and RH.modules.PlayerCast.blizzard == 'off'",
              "Blizzard player cast bar switched off out of combat")
@@ -2488,7 +2493,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.7" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.8" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

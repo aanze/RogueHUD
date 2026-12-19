@@ -460,7 +460,8 @@ function CreateFrame(kind, name, parent, template)
     end
     local f = new(kind, parent, { isFrame = true, name = name, template = template })
     if kind == "AuraContainer" then f.protected = true end
-    if type(template) == "string" and template:find("SecureActionButtonTemplate", 1, true) then f.protected = true end
+    if type(template) == "string" and (template:find("SecureActionButtonTemplate", 1, true)
+        or template:find("SecureUnitButtonTemplate", 1, true)) then f.protected = true end
     -- Template children the embedded Backhand's settings page uses.
     if template == "InterfaceOptionsCheckButtonTemplate" then f.Text = f:CreateFontString() end
     if template == "OptionsSliderTemplate" then f.Text, f.Low, f.High = f:CreateFontString(), f:CreateFontString(), f:CreateFontString() end
@@ -701,6 +702,8 @@ function hooksecurefunc(t, name, fn)
 end
 function CreateFont(name) local f = { SetFont = function() end } _G[name] = f return f end
 CVARS = { GamepadStanceBarOverride = "0", GamepadShowActionBarScaling = "1" }
+UNITWATCH = {}
+function RegisterUnitWatch(f) if inCombat then violation("RegisterUnitWatch in combat") end UNITWATCH[#UNITWATCH + 1] = f end
 C_CVar = { GetCVar = function(n) return CVARS[n] end,
            GetCVarBool = function(n) return CVARS[n] == "1" end }
 MODIFIED = {}

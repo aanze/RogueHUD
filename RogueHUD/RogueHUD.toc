@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: RogueHUD
 ## Notes: Bloc unique joueur / cible pour voleur (WoW Forever)
-## Version: 0.11.7
+## Version: 0.11.8
 ## X-License: GPL-3.0-or-later
 ## SavedVariables: RogueHUDDB, RogueHUD_BackhandDB
 ## SavedVariablesPerCharacter: RogueHUDCharDB, RogueHUD_BackhandCharDB
@@ -29,6 +29,7 @@ Backhand\Diagnostics.lua
 Backhand\Settings.lua
 Backhand\Backhand.lua
 Pad.lua
+UnitClick.lua
 CastBar.lua
 PlayerCast.lua
 HealOverlay.lua

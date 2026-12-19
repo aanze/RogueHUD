@@ -1,6 +1,6 @@
 -- RogueHUD core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "0.11.7"
+ns.VERSION = "0.11.8"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 BINDING_HEADER_ROGUEHUD = "RogueHUD"
@@ -149,6 +149,7 @@ ns.DEFAULTS = {
     x = 0, y = 190,          -- offset of the block's bottom centre from the screen's bottom centre
     advice = "rappels",      -- "rappels", "aucun", "rotation" (rotation not implemented in 0.1)
     hideBlizzard = true,
+    unitClicks = true,       -- left click targets, right click opens the game's unit menu, on our health bars
     interruptAlert = true,   -- alert while a hostile target casts: Kick, else Gouge, else Kidney Shot
     interruptPlace = "dessus", -- "dessus": bubble above the slot; "case": in the slot, instead of the suggestion
     gp = {                   -- gamepad bars drawn in our style (Pad.lua): a display-only mirror
