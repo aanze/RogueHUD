@@ -1877,7 +1877,14 @@ def parity_runs():
     r.do("RH.modules.Options.killReset.scripts.OnClick()")
     r.expect(f"select(2, {K}.Execute(3)) == 'description'", "F9 reset: back to the description")
     r.do("STATE.unusable = { [11300] = true }; STATE.targetCP = 3; STATE.tHealth = 100; inCombat = true; Fire('UNIT_HEALTH', 'target'); Advance(0.6)")
-    r.expect(f"{K}.marker.shown and not GateShows({K}.exec) and not {K}.evisUsable", "F10 not enough energy: marker stays, not lit (its usable() rule)")
+    r.expect(f"{K}.marker.shown and GateShows({K}.exec) and GateShows({K}.sug) and {K}.evisUsable and {K}.evisWait and {K}.state.wait",
+             "F10 not enough energy: still lit and suggested, waiting (0.11.11)")
+    r.expect(f"{K}.sug.icon.alpha == 0.42", "F10b waiting for energy: the suggestion is dimmed")
+    r.do("STATE.unusable = nil; Fire('UNIT_POWER_UPDATE', 'player', 'ENERGY'); Advance(0.6)")
+    r.expect(f"GateShows({K}.sug) and not {K}.evisWait and {K}.sug.icon.alpha == 1", "F10c energy back: full brightness")
+    r.do("STATE.blocked = { [11300] = true }; Fire('UNIT_POWER_UPDATE', 'player', 'ENERGY'); Advance(0.6)")
+    r.expect(f"{K}.marker.shown and not GateShows({K}.exec) and not GateShows({K}.sug) and not {K}.evisUsable", "F10d not usable for another reason: not lit")
+    r.do("STATE.blocked = nil")
 
     # G. Side-by-side journal, summary and the « own numbers » switch.
     r = run("parité journal", dotApi=True)
@@ -2501,7 +2508,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.10" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.11" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

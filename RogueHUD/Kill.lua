@@ -527,10 +527,17 @@ function K.Update()
     else
         marker:Hide()
     end
-    -- Lit only when Eviscerate can be cast now (Execute.lua's usable()).
+    -- Lit when Eviscerate can be cast now, or lacks only energy (0.11.11:
+    -- up to 0.11.10 a lack of energy switched it off, so the prompt came at
+    -- the next energy tick, or never when the energy went to another
+    -- builder). Waiting for energy: lit, but dimmed like the rotation's
+    -- energy wait. Not usable for another reason (no points...): off.
     local evisId = ns.SPELLS.evis and ns.SPELLS.evis.known
-    local usable = evisId and Call(C_Spell and C_Spell.IsSpellUsable, evisId)
-    K.evisUsable = not (not IsSecret(usable) and usable == false)
+    local usable, noEnergy
+    if evisId then usable, noEnergy = Call(C_Spell and C_Spell.IsSpellUsable, evisId) end
+    local refused = not IsSecret(usable) and usable == false
+    K.evisWait = refused and not IsSecret(noEnergy) and noEnergy == true or false
+    K.evisUsable = not refused or K.evisWait
     local execThreshold = (evis and K.evisUsable) and evis * (1 - margin) or nil
     zone:Update(hp, execThreshold)
     if execThreshold then K.TagText() end
@@ -542,17 +549,23 @@ function K.Update()
     sugName:Update(hp, suggest)
     if suggest then
         local id = ns.SPELLS.evis.known
+        local wait = K.evisWait
         sug.icon:SetTexture(ns.SpellTexture(id) or 134400)
+        Call(sug.icon.SetDesaturated, sug.icon, wait)
+        sug.icon:SetAlpha(wait and 0.42 or 1)
         sugName.text:SetText(ns.SpellName(id) or "Éviscération")
+        local c = wait and COL.mute or COL.gold
+        sugName.text:SetTextColor(c[1], c[2], c[3], 1)
     end
-    K.state = { bleed = bleed, bleedKill = bleedKill, cp = cp, evis = evis, exec = execThreshold, suggest = suggest, source = src }
+    K.state = { bleed = bleed, bleedKill = bleedKill, cp = cp, evis = evis, exec = execThreshold, suggest = suggest, source = src, wait = K.evisWait }
     -- Diagnostics: the plain thresholds handed to the gates, when they change
     -- (the decision itself is made by the gates on the hidden health).
-    local sig = string.format("%s|%d|%d|%s", src, math.floor(bleedKill or 0), math.floor(execThreshold or 0), tostring(cp))
+    local sig = string.format("%s|%d|%d|%s|%s", src, math.floor(bleedKill or 0), math.floor(execThreshold or 0), tostring(cp), tostring(K.evisWait))
     if sig ~= last.sig then
         last.sig = sig
         K.Diag("thresholds", { source = src, bleed = math.floor(bleed), bleedKill = bleedKill and math.floor(bleedKill) or "off",
-            cp = cp or "?", evis = evis and math.floor(evis) or "off", exec = execThreshold and math.floor(execThreshold) or "off" })
+            cp = cp or "?", evis = evis and math.floor(evis) or "off", exec = execThreshold and math.floor(execThreshold) or "off",
+            energy = K.evisWait and "attente" or nil, refused = (refused and not K.evisWait) and true or nil })
     end
 end
 
