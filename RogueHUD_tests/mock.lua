@@ -712,7 +712,22 @@ function methods:SetDesaturated(v) self.desat = v end
 ACTIONS = {}
 local function A(slot) return ACTIONS[slot] end
 local function hide(v) if STATE.secretActions then return MakeSecret(v) end return v end
+-- Cursor and action placing (drag and drop onto the gamepad bar, Pad.lua).
+CURSOR = nil
+PLACED = {}
+function GetCursorInfo() if CURSOR then return CURSOR[1], CURSOR[2], CURSOR[3], CURSOR[4] end return nil end
+function ClearCursor() CURSOR = nil end
+function PickupAction(slot)
+    if inCombat then violation("PickupAction in combat") end
+    PLACED[#PLACED + 1] = { "pickup", slot }
+    CURSOR = { "action", slot }
+end
 C_ActionBar = {
+    PutActionInSlot = function(slot)
+        if inCombat then violation("PutActionInSlot in combat") end
+        PLACED[#PLACED + 1] = { "put", slot }
+        CURSOR = nil
+    end,
     HasAction = function(slot) return A(slot) ~= nil end,
     GetActionTexture = function(slot) local a = A(slot) if not a then return nil end
         if STATE.secretTextures then return MakeSecret(a.tex) end return a.tex end,

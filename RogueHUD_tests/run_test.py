@@ -2250,6 +2250,20 @@ def pad_runs():
     r.expect(f"{P}.groups[1].pads[1].icon.texture == 7201 and {P}.groups[2].pads[3].state.empty and {P}.groups[1].pads[1].glyph.text == 'P1'",
              "paddle slots read from Backhand's attributes")
     r.expect("RogueHUDPadBar.height == 24 + 32 + 34", "two tiers")
+    # Drag and drop (0.11.5): onto a trigger-bar slot = the game's button's action slot;
+    # onto a paddle = Backhand's own handler on its button. Never in combat.
+    r.do(f"BH_DROPPED = nil; BackhandButton1_1:SetScript('OnReceiveDrag', function(b) BH_DROPPED = b:GetName() end)")
+    r.do(f"CURSOR = {{ 'spell', 1, 'spell', 1752 }}; {P}.groups[1].slots[1].scripts.OnReceiveDrag({P}.groups[1].slots[1])")
+    r.expect(f"PLACED[#PLACED][1] == 'put' and PLACED[#PLACED][2] == GamepadMainActionBarFramePageUnit.TopCenteredAnchor.Bar.Left.ActionButton1.action "
+             "and CURSOR == nil", "spell dropped on the bar's slot: the game's own action slot")
+    r.do(f"CURSOR = {{ 'item', 6948 }}; {P}.groups[1].pads[1].scripts.OnMouseUp({P}.groups[1].pads[1])")
+    r.expect("BH_DROPPED == 'BackhandButton1_1'", "item dropped on P1: Backhand's own drop handler")
+    r.do(f"CURSOR = nil; {P}.groups[1].slots[1].scripts.OnDragStart({P}.groups[1].slots[1])")
+    r.expect("PLACED[#PLACED][1] == 'pickup' and CURSOR ~= nil", "dragged off the bar")
+    r.do(f"CURSOR = {{ 'spell', 1, 'spell', 1752 }}; N0 = #PLACED; inCombat = true; "
+         f"{P}.groups[1].slots[1].scripts.OnReceiveDrag({P}.groups[1].slots[1]); inCombat = false")
+    r.expect("#PLACED == N0", "nothing placed in combat")
+    r.do("CURSOR = nil")
     r.do("BackhandPanel1.focusBackground:SetAlpha(0.375)")
     r.expect("BackhandPanel1.focusBackground.alpha == 0", "Backhand re-fading its highlight: kept hidden")
     r.do("BackhandButton1_2.pushed = true; Advance(0.05)")
@@ -2456,7 +2470,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.4" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.5" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

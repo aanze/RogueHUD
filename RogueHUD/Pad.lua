@@ -33,6 +33,7 @@ local Call, IsSecret, Num, Str, Bool, Present = ns.Call, ns.IsSecret, ns.Num, ns
 local RawField = ns.RawField
 local C = ns.modules.Console
 local COL = C.COLORS
+local blzActionOf          -- set below (blizzAction), used by the drag-and-drop helpers
 local WHITE = C.WHITE
 
 ---------------------------------------------------------------------------
@@ -306,10 +307,116 @@ local function countdownFont()
     return fontReady
 end
 
+---------------------------------------------------------------------------
+-- Drag and drop onto our slots (asked for in game: the originals are
+-- invisible, so nothing could be put on the bar any more).
+--  * paddle slot: Backhand's own handlers on its button (OnReceiveDrag /
+--    OnDragStart, Buttons.lua), so navigation paddles, native storage and
+--    fallback actions behave exactly as on Backhand's own slots;
+--  * trigger-bar slot: the action slot the game's button shows now
+--    (button.action, which follows paging and the stealth bar), as the
+--    game's action buttons do: C_ActionBar.PutActionInSlot / PlaceAction,
+--    PickupAction. Locked bars give up an action only with the pickup
+--    modifier, as everywhere in the game.
+-- Never in combat (those functions are refused there).
+---------------------------------------------------------------------------
+local function inCombat() return Bool(Call(InCombatLockdown)) == true end
+
+local function barsLocked()
+    local v
+    if C_CVar and C_CVar.GetCVarBool then v = Call(C_CVar.GetCVarBool, "lockActionBars")
+    elseif GetCVarBool then v = Call(GetCVarBool, "lockActionBars") end
+    if Bool(v) ~= true then return false end
+    return not (IsModifiedClick and Bool(Call(IsModifiedClick, "PICKUPACTION")) == true)
+end
+
+local function slotAction(s)
+    if s.kind == "p" then return nil end
+    local a = blzActionOf and blzActionOf(s.source)
+    if type(a) == "number" and a > 0 then return a end
+    return nil
+end
+
+local function backhandScript(s, name)
+    local b = s.kind == "p" and s.source
+    if not b then return nil end
+    local fn = Call(b.GetScript, b, name)
+    return type(fn) == "function" and fn or nil, b
+end
+
+function P.DropOn(s)
+    if inCombat() then return false end
+    if not Call(GetCursorInfo) then return false end
+    if s.kind == "p" then
+        local fn, b = backhandScript(s, "OnReceiveDrag")
+        if not fn then return false end
+        local ok = pcall(fn, b)
+        P.MarkDirty()
+        return ok
+    end
+    local a = slotAction(s)
+    if not a then return false end
+    local put = (C_ActionBar and C_ActionBar.PutActionInSlot) or _G.PlaceAction
+    if type(put) ~= "function" then return false end
+    local ok = pcall(put, a)
+    P.MarkDirty()
+    return ok
+end
+
+function P.PickFrom(s)
+    if inCombat() then return false end
+    if s.kind == "p" then
+        local fn, b = backhandScript(s, "OnDragStart")
+        if not fn then return false end
+        local ok = pcall(fn, b)
+        P.MarkDirty()
+        return ok
+    end
+    if barsLocked() then return false end
+    local a = slotAction(s)
+    if not a then return false end
+    local has = (C_ActionBar and C_ActionBar.HasAction) or _G.HasAction
+    if type(has) == "function" and Bool(Call(has, a)) ~= true then return false end
+    local pick = _G.PickupAction or (C_ActionBar and C_ActionBar.PickupAction)
+    if type(pick) ~= "function" then return false end
+    local ok = pcall(pick, a)
+    P.MarkDirty()
+    return ok
+end
+
+function P.WireDrag(s)
+    if s.RegisterForDrag then s:RegisterForDrag("LeftButton") end
+    s:SetScript("OnReceiveDrag", function(self) P.DropOn(self) end)
+    s:SetScript("OnDragStart", function(self) P.PickFrom(self) end)
+    -- A click with something on the cursor puts it down, as on the game's bars.
+    s:SetScript("OnMouseUp", function(self) if Call(GetCursorInfo) then P.DropOn(self) end end)
+    s:SetScript("OnEnter", function(self)
+        local tip = _G.GameTooltip
+        if not tip then return end
+        local a = slotAction(self)
+        local b = self.kind == "p" and self.source
+        if not (a or b) then return end
+        Call(tip.SetOwner, tip, self, "ANCHOR_TOP")
+        if a then Call(tip.SetAction, tip, a)
+        else
+            local pa = Num(Call(b.GetAttribute, b, "action"))
+            if pa and pa > 0 then Call(tip.SetAction, tip, pa) else Call(tip.Hide, tip) return end
+        end
+        Call(tip.Show, tip)
+    end)
+    s:SetScript("OnLeave", function()
+        local tip = _G.GameTooltip
+        if tip then Call(tip.Hide, tip) end
+    end)
+end
+
 -- kind: "d" (D-pad), "f" (face), "p" (paddle); bind: glyph letter or paddle number.
 local function newSlot(parent, kind, bind)
     local s = CreateFrame("Frame", nil, parent)
-    s:EnableMouse(false)
+    -- Our own, non-secure frame: it takes the mouse only to drag and drop
+    -- actions (P.WireDrag); casting stays with the game's and Backhand's buttons.
+    s:EnableMouse(true)
+    P.WireDrag(s)
     s:SetSize(P.SLOT, P.SLOT)
     s.kind, s.bind = kind, bind
     s.bg = tex(s, "BACKGROUND")
@@ -672,6 +779,7 @@ local function blizzAction(button)
     if type(a) ~= "number" then a = Num(Call(button.GetID, button)) end
     return a
 end
+blzActionOf = blizzAction
 
 local function readBlizzard(s, button, rec)
     if not button then setEmpty(s) rec.src = "none" return end
