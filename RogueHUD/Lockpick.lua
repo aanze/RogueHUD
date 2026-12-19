@@ -98,7 +98,17 @@ function L.Scan()
                     if t == WORD_LOCKED then locked = true end
                     need = need or minSkill(t)
                 end
-                if L.unlocked[key] then locked = false end
+                -- Our unlock is trusted a few seconds (the tooltip lags the
+                -- cast); a box still reading LOCKED after that is locked.
+                local u = L.unlocked[key]
+                if u then
+                    if locked and GetTime() - u > L.UNLOCK_TRUST then
+                        L.unlocked[key] = nil
+                        L.Note("unlock not confirmed", { box = key })
+                    else
+                        locked = false
+                    end
+                end
                 local info = Call(C_C.GetContainerItemInfo, bag, slot)
                 local loot = type(info) == "table" and Bool(info.hasLoot) == true
                 if locked then picked[id] = true end
@@ -182,6 +192,9 @@ local function build()
         -- Opening an already unlocked box by this click: its loot is taken too.
         if self.state == "open" and ns.db.lockpickAutoOpen ~= false then L.autoLootUntil = GetTime() + L.LOOT_WINDOW end
         L.Note("click", { action = self.state, box = self.target and self.target.key })
+        -- A Pick Lock of OURS: only a cast that follows this click counts
+        -- for the box (see UNIT_SPELLCAST_SUCCEEDED below).
+        if self.state ~= "open" and self.target then L.pending = { box = self.target, at = GetTime() } end
         -- The spell gets its target in this same click: keep the bags shut.
         if self.state ~= "open" then ns.modules.BagGuard.Begin("lockpick") end
     end)
@@ -292,6 +305,8 @@ local function refresh() if ns.built then L.Update() end end
 -- db.lockpickAutoOpen (default on); off: the button switches to "ouvrir".
 ---------------------------------------------------------------------------
 L.OPEN_TRIES, L.OPEN_STEP, L.LOOT_WINDOW = 6, 0.15, 3
+L.UNLOCK_TRUST = 3          -- seconds our own unlock outweighs a LOCKED tooltip
+L.PENDING_FOR = 10          -- seconds a click's Pick Lock may take to land (cast 5 s)
 L.BLOCKING = { "MerchantFrame", "BankFrame", "MailFrame", "SendMailFrame", "TradeFrame", "AuctionFrame",
                "AuctionHouseFrame", "GuildBankFrame", "LootFrame" }
 L.autoLootUntil = 0
@@ -348,16 +363,34 @@ ns.On("LOOT_OPENED", takeLoot)
 
 -- Our own Pick Lock: the targeted box is unlocked now (no waiting for the
 -- tooltip to change); a failure (skill too low, ...) skips that box.
+-- Only a cast started by a click on our button: a Pick Lock on a chest or a
+-- door, or cast from elsewhere, used to mark the button's box unlocked (seen
+-- in game: the button then stayed on "open" for a locked box, "Item is
+-- locked" on every click, until a /reload).
+local function ours()
+    local p = L.pending
+    if not (p and btn and btn.target and p.box.key == btn.target.key and GetTime() - p.at < L.PENDING_FOR) then return nil end
+    return p.box
+end
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
-    if Num(spellID) ~= L.SPELL or not btn or not btn.target then return end
-    local box = btn.target
-    L.unlocked[box.key] = true
+    if Num(spellID) ~= L.SPELL or not btn then return end
+    local box = ours()
+    L.pending = nil
+    if not box then
+        note("pick lock not from the button")
+        refresh()
+        return
+    end
+    L.unlocked[box.key] = GetTime()
+    C_Timer.After(L.UNLOCK_TRUST + 0.1, refresh)
     note("unlocked", { box = box.key })
     refresh()
     if ns.db.lockpickAutoOpen ~= false then C_Timer.After(L.OPEN_STEP, function() L.AutoOpen(box) end) end
 end, "player")
 ns.On("UNIT_SPELLCAST_FAILED", function(_, unit, _, spellID)
     if Num(spellID) ~= L.SPELL or not btn or not btn.target then return end
+    if not ours() then return end
+    L.pending = nil
     L.refused[btn.target.key] = true
     note("refused", { box = btn.target.key })
     refresh()

@@ -869,11 +869,19 @@ P1 = RH.modules.Reminders.bubble.phase; Advance(0.12); P2 = RH.modules.Reminders
     r.expect(f"{LB}.attrs.type1 == 'spell' and {LB}.attrs.spell1 == 1804 and {LB}.attrs['target-bag'] == 0 and {LB}.attrs['target-slot'] == 3 and {LB}.attrs.macrotext1 == nil",
              "pick: the game's own secure spell + target-bag / target-slot path, no macro")
     r.expect(f"{LK}.boxes[2].tooFar == true", "box above the skill skipped")
+    # 0.11.9: a Pick Lock not started by our button (a chest, a door) does not count.
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1804)')
+    r.expect(f"{LB}.state == 'locked' and next({LK}.unlocked) == nil", "someone else's Pick Lock: the box stays locked")
     # Pick Lock succeeds: the tooltip still says locked, our own record says open.
     r.do(f'{LB}.scripts.PreClick({LB}); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1804)')
     r.expect(f"{LB}.state == 'open' and {LB}.attrs.type1 == 'item' and {LB}.attrs.item1 == '0 3' and {LB}.glyph.texture:find('lockbox%-open') and {LB}.count.text == '1'",
              "unlocked: next click opens it, count unchanged until it is looted")
     r.expect("RogueHUDDB.diag.lockpick and #RogueHUDDB.diag.lockpick >= 2", "diag: click and unlock recorded")
+    # Still LOCKED for the tooltip after a few seconds: our unlock was wrong, back to "pick".
+    r.do('Advance(3.5); Fire("BAG_UPDATE_DELAYED")')
+    r.expect(f"{LB}.state == 'locked' and {LB}.attrs.type1 == 'spell' and next({LK}.unlocked) == nil",
+             "unlock not confirmed by the bag: the button picks again (no stuck 'open')")
+    r.do(f'{LB}.scripts.PreClick({LB}); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1804)')
     r.do('STATE.bags[0][3] = nil; STATE.lockSkill = 300; Fire("BAG_UPDATE_DELAYED")')
     r.expect(f"{LB}.state == 'locked' and {LB}.attrs['target-slot'] == 5 and {LB}.count.text == '1'", "looted: next box, count dropped")
     # The game refuses (skill too low on a client where it cannot be read): skipped.
@@ -2493,7 +2501,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.8" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.9" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
