@@ -195,6 +195,15 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     local id = Num(spellID)
     if not id then return end
     local name = spellName(id)
+    -- Journal: own spells out of combat, to see why a meal is not recognised.
+    if not ns.InCombat() then
+        local db = RogueHUDDB and RogueHUDDB.diag
+        if db then
+            db.ownSpells = db.ownSpells or {}
+            if #db.ownSpells >= 30 then table.remove(db.ownSpells, 1) end
+            db.ownSpells[#db.ownSpells + 1] = { t = GetTime(), id = id, name = name, food = spellName(H.FOOD_REF) }
+        end
+    end
     if name and name == spellName(H.FOOD_REF) then
         local aura = Call(C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID, id)
         local dur = type(aura) == "table" and not IsSecret(aura) and Num(aura.duration) or nil
@@ -338,8 +347,13 @@ function H.Update()
     -- No total: the "others" fill ends where ours does (nothing of theirs).
     if not Present(t) then t = d end
     for _, b in ipairs({ direct, others, hot }) do pcall(b.SetMinMaxValues, b, 0, max) end
-    pcall(direct.SetValue, direct, d)
-    pcall(others.SetValue, others, t)
+    -- The game's own predictions, eased like the health bar too (0.11.10):
+    -- set at once, they gave up a tick in one frame while the bar was still
+    -- gliding up to it, so the far end stepped back and came again (seen
+    -- while eating, the food not recognised as ours: the client predicted it).
+    local Bz = ns.modules.Bars
+    if not (Bz and Bz.Smooth and Bz.Smooth(direct, d)) then pcall(direct.SetValue, direct, d) end
+    if not (Bz and Bz.Smooth and Bz.Smooth(others, t)) then pcall(others.SetValue, others, t) end
     -- Eased like the health bar itself: when a tick lands the fill gains a
     -- share and this layer gives one up at the same pace, so its far end
     -- stays where it is instead of stepping back and forth.
