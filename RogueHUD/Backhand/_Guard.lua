@@ -86,6 +86,20 @@ local function standaloneEnabled()
     return nil, "no enable-state API"
 end
 
+-- What decides: whether the standalone addon actually RUNS. Seen in game
+-- (0.11.0): with Backhand unticked for the character in the AddOns list,
+-- C_AddOns.GetAddOnEnableState("Backhand", <name>) still answered 2, the
+-- embedded copy stayed inert and no paddle worked. RogueHUD's toc lists
+-- Backhand in OptionalDeps, so an enabled standalone addon is loaded before
+-- our files run: its own frame BackhandSecureDriver exists by then. The
+-- enable state is kept for the journal only.
+local function standaloneRunning()
+    if isLoaded(STANDALONE) then return true, "IsAddOnLoaded" end
+    if rawget(_G, "BackhandSecureDriver") ~= nil then return true, "BackhandSecureDriver exists" end
+    return false, "not loaded"
+end
+BH.StandaloneRunning = standaloneRunning
+
 local function journal(what, data)
     data = data or {}
     data.what = what
@@ -133,9 +147,10 @@ local function empty(t) return type(t) ~= "table" or next(t) == nil end
 do
     local enabled, how = standaloneEnabled()
     BH.enableState, BH.enableHow = enabled, how
-    if enabled then
+    local running, rhow = standaloneRunning()
+    if running then
         BH.mode = "standalone"
-        BH.why = "standalone enabled (" .. how .. ")"
+        BH.why = "standalone running (" .. rhow .. "; enable state " .. tostring(how) .. ")"
     else
         ns.BackhandLoader = {
             Add = function(name, body) BH.files[#BH.files + 1] = { name = name, body = body } end,
@@ -228,13 +243,14 @@ local function start()
     end
     -- Again now that everything is known (character name, addons loaded before us).
     local enabled, how = standaloneEnabled()
-    if enabled or isLoaded(STANDALONE) then
-        BH.mode, BH.why = "standalone", "standalone enabled or loaded (" .. tostring(how) .. ")"
+    local running, rhow = standaloneRunning()
+    if running then
+        BH.mode, BH.why = "standalone", "standalone running (" .. rhow .. "; enable state " .. tostring(how) .. ")"
         journal("decision", { mode = "standalone", why = BH.why })
         return
     end
     BH.enableHow = how
-    BH.why = "standalone not enabled (" .. tostring(BH.enableHow) .. ")"
+    BH.why = "standalone not loaded (enable state " .. tostring(BH.enableHow) .. ")"
     journal("decision", { mode = "embedded", why = BH.why, files = #files })
     seed()
     local bns = {

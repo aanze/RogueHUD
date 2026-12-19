@@ -231,6 +231,11 @@ if CONFIG.gamepad then loaded.Blizzard_GamepadActionBars = true end
 -- 0 none, 2 all). Default 2: the scenarios written before 0.11.0 keep the
 -- embedded copy inert, as with the standalone addon installed and enabled.
 BH_ENABLE = CONFIG.bhEnable or 2
+-- What decides since 0.11.3 is whether Backhand is LOADED: the scenarios
+-- without bhEnable keep the standalone addon running, as before.
+if CONFIG.bhEnable == nil then loaded.Backhand = true end
+-- bhLoaded: the standalone addon loaded whatever its enable state says.
+if CONFIG.bhLoaded then loaded.Backhand = true end
 C_AddOns = {
     IsAddOnLoaded = function(name) return loaded[name] == true end,
     GetAddOnEnableState = function(name, character)

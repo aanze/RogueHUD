@@ -2354,12 +2354,13 @@ def backhand_embed_runs():
     r.expect("RH.modules.Options.bhStatus.text:find('en veille') ~= nil and RH.modules.Options.ctl.gpEmbed ~= nil", "options: check box and status")
     r.check()
 
-    # 1b. Standalone enabled but not loaded: still inert, and the status says so.
-    r = Run("backhand : séparé activé, non chargé", gamepad=True, bhEnable=2)
+    # 1b. Seen in game (0.11.0): Backhand unticked, yet its enable state still
+    # answers 2. What counts is that it is not loaded: the embedded copy runs.
+    r = Run("backhand : état d'activation faux, non chargé", gamepad=True, bhEnable=2, settingsApi=True)
     r.lua.globals().RH = r.ns
     r.do(LOGIN)
-    r.expect("RH.BH.mode == 'standalone' and BackhandSecureDriver == nil and RogueHUDDB.backhandImport == nil "
-             "and RH.BH.StatusText():find(\"n'est pas chargé : aucune palette active\") ~= nil", "inert, no snapshot, status")
+    r.expect("RH.BH.mode == 'embedded' and RH.BH.error == nil and BackhandSecureDriver ~= nil "
+             "and RogueHUDDB.diag.bh[1].why:find('not loaded') ~= nil", "embedded copy runs despite the enable state")
     r.check()
 
     # 2. Standalone disabled, import present: seeded, frames as Backhand makes them.
@@ -2447,7 +2448,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.2" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.3" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
