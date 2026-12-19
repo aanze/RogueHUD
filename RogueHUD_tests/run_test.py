@@ -2219,6 +2219,15 @@ def pad_runs():
     r.expect(f"{P}.groups[2].slots[2].red.alpha == 0.4 and {P}.groups[2].slots[2].state.range", "out of range: red")
     r.expect(f"{P}.groups[2].slots[4].blue.alpha == 0.35 and {P}.groups[2].slots[4].icon.alpha == 0.6", "not enough energy: bluish")
     r.expect(f"{P}.groups[2].slots[3].icon.alpha == 0.28 and {P}.groups[2].slots[3].icon.desat", "unusable: faded, desaturated")
+    # Cooldown over without any game event (0.11.12): the grey tint goes.
+    r.do('ACTIONS[9].cooling = true; Fire("ACTIONBAR_UPDATE_COOLDOWN"); Advance(0.3)')
+    r.expect(f"{P}.groups[2].slots[1].state.cool and {P}.groups[2].slots[1].icon.vertex[1] == 0.55", "cooling: greyed")
+    r.do(f"ACTIONS[9].cooling = false; {P}.coolRefreshes = 0; Advance(0.5)")
+    r.expect(f"not {P}.groups[2].slots[1].state.cool and {P}.groups[2].slots[1].icon.vertex[1] == 1 and {P}.coolRefreshes >= 1",
+             "cooldown over, no event: read again by the poll, bright again")
+    r.do(f"{P}.dirty = false; {P}.groups[2].slots[1].cd.scripts.OnCooldownDone(); ")
+    r.expect(f"{P}.dirty", "the sweep's end asks for a full read")
+    r.do("Advance(0.1)")
     # Stealth: the stance bar takes the first section's place.
     r.do("SetStealthBar(true); HoldTrigger(1); Advance(0.3)")
     r.expect(f"{P}.active == 1 and {P}.groups[1].slots[1].icon.texture == 6001 and {P}.groups[1].slots[2].icon.texture == 6002",
@@ -2508,7 +2517,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.11" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.12" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

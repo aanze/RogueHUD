@@ -463,6 +463,9 @@ local function newSlot(parent, kind, bind)
         Call(cd.SetHideCountdownNumbers, cd, false)
         local font = countdownFont()
         if font then Call(cd.SetCountdownFont, cd, font) end
+        -- The game does not always send an event when a cooldown ends: the
+        -- grey tint is read again when the sweep finishes (0.11.12).
+        Call(cd.HookScript, cd, "OnCooldownDone", function() P.MarkDirty() end)
         s.cd = cd
     end
     if s.CreateMaskTexture then
@@ -724,6 +727,7 @@ local function fromAction(s, action, rec)
     rec.usable = kindOf(usable)
     feedUsable(s, usable, lacking)
     if cool then s.icon:SetVertexColor(0.55, 0.57, 0.61) end
+    st.cool = cool == true
     local inRange = nil
     if hasTarget() then inRange = abCall("IsActionInRange", "IsActionInRange", action, "target") end
     rec.range = kindOf(inRange)
@@ -1250,8 +1254,9 @@ function P.Poll()
         end
     end
     if changed then P.Refresh() return end
-    -- Range only.
+    -- Range, and the end of cooldowns.
     local target = hasTarget()
+    local coolOver = false
     local function range(s)
         if s.state.empty or s.state.sys or not s.source then return end
         local a
@@ -1263,11 +1268,15 @@ function P.Poll()
         local was = s.state.range
         feedRange(s, inRange)
         if was ~= s.state.range then s.lookDirty = true end
+        -- Greyed for a cooldown: read again, full read once it is over
+        -- (0.11.12: up to 0.11.11 the tint stayed until the next game event).
+        if s.state.cool and cooling(abCall("GetActionCooldown", nil, a)) ~= true then coolOver = true end
     end
     for _, g in ipairs(P.mode == "sections" and groups or padGroups) do
         if P.sections then for _, s in ipairs(g.slots) do range(s) end end
         if P.paddles then for _, s in ipairs(g.pads) do range(s) end end
     end
+    if coolOver then P.coolRefreshes = (P.coolRefreshes or 0) + 1 P.Refresh() return end
     P.Look()
 end
 
