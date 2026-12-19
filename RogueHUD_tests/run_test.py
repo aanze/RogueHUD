@@ -2263,7 +2263,15 @@ def pad_runs():
     r.do(f"CURSOR = {{ 'spell', 1, 'spell', 1752 }}; N0 = #PLACED; inCombat = true; "
          f"{P}.groups[1].slots[1].scripts.OnReceiveDrag({P}.groups[1].slots[1]); inCombat = false")
     r.expect("#PLACED == N0", "nothing placed in combat")
-    r.do("CURSOR = nil")
+    # Locked bars (the game's default): a drag needs Shift, as on the game's bars; our setting lifts it.
+    r.do(f"CVARS.lockActionBars = '1'; CURSOR = nil; N0 = #PLACED; {P}.groups[1].slots[1].scripts.OnDragStart({P}.groups[1].slots[1])")
+    r.expect(f"#PLACED == N0 and RogueHUDDB.diag.gp.drag[#RogueHUDDB.diag.gp.drag].why:find('locked') ~= nil",
+             "locked bars: nothing picked up, journaled")
+    r.do(f"MODIFIED.PICKUPACTION = true; {P}.groups[1].slots[1].scripts.OnDragStart({P}.groups[1].slots[1]); MODIFIED.PICKUPACTION = nil")
+    r.expect("#PLACED == N0 + 1 and PLACED[#PLACED][1] == 'pickup'", "locked bars: Shift-drag picks up")
+    r.do(f"CURSOR = nil; RH.db.gp.freeDrag = true; {P}.groups[1].slots[1].scripts.OnDragStart({P}.groups[1].slots[1])")
+    r.expect("#PLACED == N0 + 2 and RH.modules.Options.ctl.gpFreeDrag ~= nil or #PLACED == N0 + 2", "free drag setting: no Shift needed")
+    r.do("RH.db.gp.freeDrag = false; CVARS.lockActionBars = nil; CURSOR = nil")
     r.do("BackhandPanel1.focusBackground:SetAlpha(0.375)")
     r.expect("BackhandPanel1.focusBackground.alpha == 0", "Backhand re-fading its highlight: kept hidden")
     r.do("BackhandButton1_2.pushed = true; Advance(0.05)")
@@ -2470,7 +2478,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.5" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.6" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

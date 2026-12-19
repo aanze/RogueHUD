@@ -70,7 +70,7 @@ local BLOOD = { 0.788, 0.278, 0.239 }
 ---------------------------------------------------------------------------
 -- Journal: RogueHUDDB.diag.gp (reset at each login with the rest of diag)
 ---------------------------------------------------------------------------
-local CAPS = { refusals = 30, active = 80, pages = 60, panel = 60, slots = 200 }
+local CAPS = { refusals = 30, active = 80, pages = 60, panel = 60, slots = 200, drag = 40 }
 local function J()
     local D = ns.Diag
     local root = D and D.Root and D.Root()
@@ -80,6 +80,7 @@ local function J()
         g = { refusals = {}, active = {}, pages = {}, panel = {}, slots = {} }
         root.gp = g
     end
+    g.drag = g.drag or {}
     return g
 end
 local function journal(list, entry)
@@ -323,6 +324,8 @@ end
 local function inCombat() return Bool(Call(InCombatLockdown)) == true end
 
 local function barsLocked()
+    local d = ns.db and ns.db.gp
+    if d and d.freeDrag then return false end      -- our setting: move without the modifier
     local v
     if C_CVar and C_CVar.GetCVarBool then v = Call(C_CVar.GetCVarBool, "lockActionBars")
     elseif GetCVarBool then v = Call(GetCVarBool, "lockActionBars") end
@@ -344,44 +347,64 @@ local function backhandScript(s, name)
     return type(fn) == "function" and fn or nil, b
 end
 
+local function dragNote(what, s, ok, why)
+    journal("drag", { what = what, slot = s.name or s.kind, ok = ok and true or false, why = why })
+    return ok
+end
+
 function P.DropOn(s)
-    if inCombat() then return false end
+    if inCombat() then return dragNote("drop", s, false, "combat") end
     if not Call(GetCursorInfo) then return false end
     if s.kind == "p" then
         local fn, b = backhandScript(s, "OnReceiveDrag")
         if not fn then return false end
-        local ok = pcall(fn, b)
+        local ok, err = pcall(fn, b)
         P.MarkDirty()
-        return ok
+        return dragNote("drop", s, ok, ok and "backhand" or tostring(err))
     end
     local a = slotAction(s)
-    if not a then return false end
+    if not a then return dragNote("drop", s, false, "no action slot") end
     local put = (C_ActionBar and C_ActionBar.PutActionInSlot) or _G.PlaceAction
-    if type(put) ~= "function" then return false end
-    local ok = pcall(put, a)
+    if type(put) ~= "function" then return dragNote("drop", s, false, "no put function") end
+    local ok, err = pcall(put, a)
     P.MarkDirty()
-    return ok
+    return dragNote("drop", s, ok, ok and ("slot " .. a) or tostring(err))
 end
 
 function P.PickFrom(s)
-    if inCombat() then return false end
+    if inCombat() then return dragNote("pick", s, false, "combat") end
     if s.kind == "p" then
+        -- Backhand checks the game's lock itself; our free-drag setting wins.
+        if barsLocked() then return dragNote("pick", s, false, "bars locked (hold Shift)") end
         local fn, b = backhandScript(s, "OnDragStart")
-        if not fn then return false end
-        local ok = pcall(fn, b)
+        if not fn then return dragNote("pick", s, false, "no Backhand handler") end
+        local ok, err
+        local d = ns.db and ns.db.gp
+        if d and d.freeDrag then
+            -- Backhand's handler would refuse on a locked bar: take its slot ourselves.
+            local pa = Num(Call(b.GetAttribute, b, "action"))
+            local pick = _G.PickupAction or (C_ActionBar and C_ActionBar.PickupAction)
+            if pa and pa > 0 and type(pick) == "function" and RawField(b, "actionSlot") then
+                ok, err = pcall(pick, pa)
+            else
+                ok, err = pcall(fn, b)
+            end
+        else
+            ok, err = pcall(fn, b)
+        end
         P.MarkDirty()
-        return ok
+        return dragNote("pick", s, ok, ok and "backhand" or tostring(err))
     end
-    if barsLocked() then return false end
+    if barsLocked() then return dragNote("pick", s, false, "bars locked (hold Shift)") end
     local a = slotAction(s)
-    if not a then return false end
+    if not a then return dragNote("pick", s, false, "no action slot") end
     local has = (C_ActionBar and C_ActionBar.HasAction) or _G.HasAction
-    if type(has) == "function" and Bool(Call(has, a)) ~= true then return false end
+    if type(has) == "function" and Bool(Call(has, a)) ~= true then return dragNote("pick", s, false, "empty") end
     local pick = _G.PickupAction or (C_ActionBar and C_ActionBar.PickupAction)
-    if type(pick) ~= "function" then return false end
-    local ok = pcall(pick, a)
+    if type(pick) ~= "function" then return dragNote("pick", s, false, "no pickup function") end
+    local ok, err = pcall(pick, a)
     P.MarkDirty()
-    return ok
+    return dragNote("pick", s, ok, ok and ("slot " .. a) or tostring(err))
 end
 
 function P.WireDrag(s)

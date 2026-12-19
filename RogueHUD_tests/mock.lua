@@ -697,7 +697,10 @@ function hooksecurefunc(t, name, fn)
 end
 function CreateFont(name) local f = { SetFont = function() end } _G[name] = f return f end
 CVARS = { GamepadStanceBarOverride = "0", GamepadShowActionBarScaling = "1" }
-C_CVar = { GetCVar = function(n) return CVARS[n] end }
+C_CVar = { GetCVar = function(n) return CVARS[n] end,
+           GetCVarBool = function(n) return CVARS[n] == "1" end }
+MODIFIED = {}
+function IsModifiedClick(k) return MODIFIED[k] == true end
 function methods:GetCenter() return self.cx, self.cy end
 function methods:GetEffectiveScale() return 1 end
 function methods:GetID() return self.id or 0 end

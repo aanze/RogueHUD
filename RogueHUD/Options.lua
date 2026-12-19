@@ -309,6 +309,11 @@ local function build()
         function(v) ns.db.gp.quiet = v and true or false applied(gpNow) end)
     O.ctl.gpQuiet:SetWidth(WIDTH - PAD * 2)
     place(O.ctl.gpQuiet, 26) controls[#controls + 1] = O.ctl.gpQuiet
+    O.ctl.gpFreeDrag = W.Check(content, "Déplacer les sorts sans Maj (même si les barres du jeu sont verrouillées)",
+        function() return ns.db.gp.freeDrag == true end,
+        function(v) ns.db.gp.freeDrag = v and true or false end)
+    O.ctl.gpFreeDrag:SetWidth(WIDTH - PAD * 2)
+    place(O.ctl.gpFreeDrag, 26) controls[#controls + 1] = O.ctl.gpFreeDrag
     O.gpStatus = W.Label(content, "", 11, COL.mute)
     O.gpStatus:SetWidth(WIDTH - PAD * 2)
     Call(O.gpStatus.SetWordWrap, O.gpStatus, true)
