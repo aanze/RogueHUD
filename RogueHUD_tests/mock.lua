@@ -789,9 +789,19 @@ if CONFIG.gamepad then
     function pu:GetActiveBar() return self.activeBar end
     function pu:SetActiveActionBar(b) self.activeBar = b end
     function pu:GetCurrentPage() return self.page end
-    function pu:SetCurrentPage(p) self.page = p end
+    -- The tracker's slots as PageUnit.lua keeps them: currentState 1 current,
+    -- 2 page with actions, 3 empty. PAGES_USED: pages with actions.
+    PAGES_USED = { [1] = true, [2] = true }
+    function pu:SetCurrentPage(p)
+        self.page = p
+        for _, sl in ipairs(self.PageTracker.slots) do
+            sl.currentState = (sl.num == p) and 1 or (PAGES_USED[sl.num] and 2 or 3)
+        end
+    end
     -- The page tracker's button (Backhand's BackhandPageStep clicks it).
     pu.PageTracker = CreateFrame("Frame", nil, pu)
+    pu.PageTracker.slots = {}
+    for i = 1, 4 do pu.PageTracker.slots[i] = { num = i, currentState = (i == 1) and 1 or (i == 2 and 2 or 3) } end
     pu.PageTracker.ChangePageButton = CreateFrame("Button", nil, pu.PageTracker)
     function GamepadMainActionBarFrame:PressActionButton(i, button, down) PRESSED = { i, down } end
     GamepadActionBarEditFrame = CreateFrame("Frame", "GamepadActionBarEditFrame", UIParent)

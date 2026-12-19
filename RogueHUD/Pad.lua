@@ -48,7 +48,7 @@ P.PAD_COLS = { 2 * 34, 3 * 34, 134 + 12, 134 + 12 + 34 }   -- P1, P2 under D-pad
 P.TOP_GAP = 26                                    -- under the block and the rotation name beneath it
 P.QUIET_ALPHA = 0.65
 P.SHOULDER_ART = { "LeftShoulderBackground", "RightShoulderBackground", "LeftShoulderIcon", "RightShoulderIcon",
-    "LeftShoulderHighlight", "RightShoulderHighlight" }
+    "LeftShoulderHighlight", "RightShoulderHighlight", "PageTracker" }
 P.IGNORE_GCD = true                               -- the sweep shows each action's own cooldown
 P.POLL = 0.2                                      -- range / action re-read (5 Hz)
 -- Row position (1-4 in a group, mockup order: left, up, down, right) ->
@@ -771,6 +771,7 @@ local function newGroup(parent, index, isSection)
         g.glyph:Hide()                          -- judged ugly in game: the label alone
         g.text:SetPoint("LEFT", g.label, "LEFT", 0, 0)
         g.text:SetText(P.LABELS[index])
+        if index == #P.LABELS then P.BuildPager(g) end
         g.div = tex(f, "ARTWORK")
         g.div:SetVertexColor(COL.line[1], COL.line[2], COL.line[3])
         for pos = 1, 8 do
@@ -1023,9 +1024,75 @@ function P.Refresh()
         end
     end
     P.Look()
+    P.UpdatePager()
 end
 
 function P.MarkDirty() if P.mode ~= "off" then P.dirty = true end end
+
+---------------------------------------------------------------------------
+-- Page indicator: "PAGE 1 2 3" at the right end of the last section's
+-- label row. Read from the game's own tracker (PageUnit.lua, forever
+-- branch): PageUnit.PageTracker.slots[i] = { num, currentState } with
+-- 1 = current page, 2 = page with actions, 3 = empty page. Plain fields,
+-- only read. Empty pages are not drawn; with a single page in use the
+-- indicator is hidden.
+---------------------------------------------------------------------------
+P.PAGE_ACTIVE, P.PAGE_USED = 1, 2
+function P.BuildPager(g)
+    local pg = CreateFrame("Frame", nil, g.label)
+    pg:EnableMouse(false)
+    pg:SetSize(120, 14)
+    pg:SetPoint("RIGHT", g.label, "RIGHT", 0, 0)
+    pg.digits = {}
+    pg.caption = C.Font(pg, 10, COL.mute, "RIGHT")
+    pg.caption:SetText("PAGE")
+    pg:Hide()
+    g.pager = pg
+    P.pager = pg
+end
+
+function P.ReadPages()
+    local pu = blz.pageUnit
+    local tracker = pu and RawField(pu, "PageTracker")
+    local slots = tracker and RawField(tracker, "slots")
+    if type(slots) ~= "table" then return nil end
+    local special = Constants and Constants.GamepadActionBarConstants
+        and Constants.GamepadActionBarConstants.GAMEPAD_ACTION_BAR_PAGE_UNIT_SPECIAL_PAGE_INDEX
+    local list = {}
+    for _, slot in ipairs(slots) do
+        local num, st = Num(RawField(slot, "num")), Num(RawField(slot, "currentState"))
+        if num and (st == P.PAGE_ACTIVE or st == P.PAGE_USED) then
+            list[#list + 1] = { num = num, label = (num == special) and "S" or tostring(num), current = st == P.PAGE_ACTIVE }
+        end
+    end
+    table.sort(list, function(a, b) return a.num < b.num end)
+    return list
+end
+
+function P.UpdatePager()
+    local pg = P.pager
+    if not pg then return end
+    local list = P.mode == "sections" and P.ReadPages() or nil
+    if not list or #list < 2 then pg:Hide() return end
+    local x = 0
+    for i = #list, 1, -1 do
+        local e = list[i]
+        local d = pg.digits[i]
+        if not d then d = C.Font(pg, 12, COL.bone, "RIGHT") pg.digits[i] = d end
+        d:ClearAllPoints()
+        d:SetPoint("RIGHT", pg, "RIGHT", -x, 0)
+        d:SetText(e.label)
+        d.isCurrent = e.current
+        local c = e.current and COL.gold or COL.mute
+        d:SetTextColor(c[1], c[2], c[3], 1)
+        d:Show()
+        x = x + 14
+    end
+    for i = #list + 1, #pg.digits do pg.digits[i]:Hide() end
+    pg.caption:ClearAllPoints()
+    pg.caption:SetPoint("RIGHT", pg, "RIGHT", -(x + 4), 0)
+    pg:Show()
+end
 
 -- 5 Hz: what changed without an event (paging, stance swaps, Backhand
 -- attributes) gets a full read; range is re-read on every action slot.

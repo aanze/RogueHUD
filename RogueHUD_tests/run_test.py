@@ -2167,6 +2167,14 @@ def pad_runs():
     r.do(f"HoldTrigger(3); Advance(0.1)")
     r.expect(f"{P}.active == 3 and {P}.groups[3].row.alpha == 1 and {P}.groups[1].row.alpha == 0.6 and {P}.groups[3].acc.shown",
              "RT held: third section in use (SetActiveActionBar hook)")
+    # Page indicator (0.11.4): the game's own tracker read; used pages only, the current one gold.
+    r.do("GamepadMainActionBarFramePageUnit:SetCurrentPage(2); Advance(0.3)")
+    r.expect(f"{P}.pager.shown and {P}.pager.digits[1].text == '1' and {P}.pager.digits[2].text == '2' "
+             f"and {P}.pager.digits[2].isCurrent and not {P}.pager.digits[1].isCurrent and not {P}.pager.digits[3]",
+             "page indicator: pages 1 and 2, page 2 current")
+    r.do("PAGES_USED = { [1] = true }; GamepadMainActionBarFramePageUnit:SetCurrentPage(1); Advance(0.3)")
+    r.expect(f"not {P}.pager.shown and GamepadMainActionBarFramePageUnit.PageTracker.alpha == 0",
+             "a single page in use: no indicator; the game's own tracker hidden")
     r.expect("#RogueHUDDB.diag.gp.active >= 1 and RogueHUDDB.diag.gp.active[#RogueHUDDB.diag.gp.active].to == 3", "active change journaled")
     r.do("RH.modules.Options.ctl.gpInactive.plus.scripts.OnClick(); Advance(0.1)")
     r.expect(f"math.abs(RH.db.gp.inactive - 0.61) < 1e-9 and math.abs({P}.groups[1].row.alpha - 0.61) < 1e-9", "inactive opacity setting")
@@ -2448,7 +2456,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.3" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.4" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
