@@ -126,7 +126,11 @@ function UnitClassification()
 end
 -- Health and energy are secret ALWAYS, in and out of combat; the player's
 -- maximum health is readable, the target's is secret.
-function UnitHealth(u) return MakeSecret(u == "target" and (STATE.tHealth or 700) or 900) end
+function UnitHealth(u)
+    -- STATE.plainHealth: the player's health readable out of combat (food watermark, 0.11.7).
+    if u == "player" and STATE.plainHealth and not inCombat then return STATE.pHealth or 900 end
+    return MakeSecret(u == "target" and (STATE.tHealth or 700) or 900)
+end
 function UnitHealthMax(u) if u == "player" then return 1000 end return MakeSecret(1000) end
 if not CONFIG.noHealthPercent then
     function UnitHealthPercent(u, pred, curve)

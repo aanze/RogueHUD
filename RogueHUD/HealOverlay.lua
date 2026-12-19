@@ -106,6 +106,15 @@ local function start(kind, spellID, duration)
     own = { kind = kind, spellID = spellID, total = total, interval = interval,
             ticks = math.max(1, math.floor(duration / interval + 0.5)), startAt = now, endsAt = now + duration, lastTick = now,
             done = 0, channel = kind ~= "food" }
+    -- Food is eaten out of combat, where the player's health is readable:
+    -- the watermark then ends at a FIXED point, health at the start + the
+    -- food's total, and shrinks as the bar fills, whatever moves it (seen in
+    -- game: counting ticks, natural regeneration and food ticks off the
+    -- expected rhythm made the far end go back and forth all along).
+    if kind == "food" then
+        local hp = Num(Call(UnitHealth, "player"))
+        if hp then own.target = hp + total end
+    end
     C.me.hp.noFlash = true
     H.Note("start " .. kind)
     H.Update()
@@ -133,6 +142,10 @@ function H.OwnRemaining(now)
     now = now or GetTime()
     if now >= own.endsAt + H.TICK_GRACE then stop("ended") return 0, 0 end
     local per = own.total / own.ticks
+    if own.target then
+        local hp = Num(Call(UnitHealth, "player"))
+        if hp then return math.max(0, own.target - hp), per end
+    end
     local late = math.floor((now - own.startAt - H.TICK_GRACE) / own.interval)
     -- (lastTick is left alone: it only follows ticks really seen, so the
     -- leading piece stops promising when the health no longer moves.)

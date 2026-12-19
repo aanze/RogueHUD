@@ -1130,6 +1130,16 @@ STATE.desc = { [18610] = 'Rend 2 000 points de vie en 8 s.', [10256] = 'Restaure
         end return s and t and e end)()""", "diag: start, tick and stop recorded with amounts")
     r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 10256)')
     r.expect(f"{H}.Own().kind == 'food' and {H}.Own().total == 61 and {H}.Own().ticks == 6", "food: 61 over 18 s, 3 s ticks")
+    # 0.11.7: health readable while eating: the watermark ends at a fixed point (start + total).
+    r.do('STATE.plainHealth = true; STATE.pHealth = 500; ' + f'{H}.Stop("test"); ' + 'Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 10256)')
+    r.expect(f"{H}.Own().target == 561 and {H}.OwnRemaining() == 61", "food: target = health at start + total")
+    r.do("STATE.pHealth = 507")      # natural regeneration, off the food's rhythm
+    r.expect(f"{H}.OwnRemaining() == 54", "regeneration: the far end does not move")
+    r.do("STATE.pHealth = 520")      # a food tick
+    r.expect(f"{H}.OwnRemaining() == 41", "food tick: still the same far end")
+    r.do("STATE.pHealth = 600")
+    r.expect(f"{H}.OwnRemaining() == 0", "past the target: nothing left to draw")
+    r.do("STATE.plainHealth = nil; STATE.pHealth = nil")
     r.do("Advance(0.8)")
     r.expect(f"{H}.Own() == nil", "food aura gone (readable out of combat): dropped")
 
@@ -2478,7 +2488,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.6" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.7" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
