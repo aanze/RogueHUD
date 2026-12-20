@@ -2724,6 +2724,80 @@ def licence_runs():
         sys.exit(1)
 
 
+def options_tabs_runs():
+    """1.0: the settings window in tabs (General, Bars, Advice, Kill marks,
+    Rotation, Gamepad, Utilities, Layout), the last tab remembered, the
+    Language selector."""
+    O = "RH.modules.Options"
+    E = "RH.modules.RotationEditor"
+    r = Run("réglages : onglets")
+    r.do(LOGIN + 'Slash("")')
+    r.lua.globals().RH = r.ns
+    r.expect(f"RogueHUDOptionsWindow.shown and RogueHUDOptionsWindow.width >= 760 and #{O}.tabs.buttons == 8", "window about 760 px wide, eight tabs")
+    r.expect(f"{O}.tab == 'general' and {O}.pages.general.shown and not {O}.pages.bars.shown and not {O}.pages.rotation.shown",
+             "General by default, the other pages hidden")
+    r.expect(f"{O}.tabs.byKey.general.line.shown and not {O}.tabs.byKey.bars.line.shown", "gold underline on the open tab only")
+    r.expect(f"{O}.tabs.byKey.kill.label.text == 'MISE À MORT' and {O}.tabs.byKey.general.label.text == 'GÉNÉRAL' "
+             f"and {O}.content.subtitle.text == 'RÉGLAGES'", "French tab labels in upper case, accents included")
+    r.expect(f"{O}.minimapCheck:IsVisible() and {O}.ctl.lang:IsVisible() and {O}.diagButton:IsVisible() and not {O}.ctl.skin:IsVisible()",
+             "General: language, minimap button, tools")
+    r.do(f"{O}.tabs.byKey.bars.scripts.OnClick({O}.tabs.byKey.bars)")
+    r.expect(f"{O}.pages.bars.shown and not {O}.pages.general.shown and {O}.ctl.skin:IsVisible() and {O}.castCheck:IsVisible() "
+             f"and not {O}.minimapCheck:IsVisible() and RogueHUDDB.optionsTab == 'bars'", "Bars: its controls shown, the tab saved")
+    for tab, ctl in (("advice", "ctl.interruptAlert"), ("kill", "ctl.killSize"), ("gamepad", "ctl.gpSections"),
+                     ("utilities", "ctl.poisons"), ("layout", "editButton")):
+        r.do(f"{O}.tabs.byKey.{tab}.scripts.OnClick({O}.tabs.byKey.{tab})")
+        r.expect(f"{O}.tab == '{tab}' and {O}.{ctl}:IsVisible() and not {O}.ctl.skin:IsVisible()", f"{tab}: its controls shown")
+    r.expect(f"{O}.spellRows.shank:IsVisible() == false and {O}.ctl.width:IsVisible() and {O}.ctl.scale:IsVisible()",
+             "Layout: positions and size")
+    r.do(f"{O}.tabs.byKey.rotation.scripts.OnClick({O}.tabs.byKey.rotation)")
+    r.expect(f"{E}.frame:IsVisible() and {E}.pool.step[1]:IsVisible() and {O}.pages.rotation.child.height > 400",
+             "Rotation: the editor in its own page, sized to its steps")
+    r.do(f"{E}.pool.branch[7].cond.scripts.OnClick({E}.pool.branch[7].cond); Advance(0.1)")
+    r.expect("RogueHUDMenuPopup.shown", "a menu of the open tab stays open")
+    r.do(f"{O}.tabs.byKey.general.scripts.OnClick({O}.tabs.byKey.general)")
+    r.expect("not RogueHUDMenuPopup.shown and RogueHUDOptionsWindow.scroll == RH.modules.Options.pages.general",
+             "switching tabs closes the menu; the window's scroll is the open page")
+    r.expect(f"(function() for k, sf in pairs({O}.pages) do if not (sf.child.height and sf.child.height > 40) then return false end end return true end)()",
+             "every page has a height")
+    r.do(f"{O}.tabs.byKey.kill.scripts.OnClick({O}.tabs.byKey.kill); RogueHUDOptionsWindow:Hide(); Slash('')")
+    r.expect(f"{O}.tab == 'kill' and {O}.pages.kill.shown and not {O}.pages.general.shown", "reopened on the last tab")
+    r.expect(f"{O}.SelectTab('bogus') == 'general' and {O}.pages.general.shown", "an unknown tab: General")
+    # Remembered across sessions; the game's options canvas shows the same tabs.
+    r = Run("réglages : onglet mémorisé", settingsApi=True)
+    r.do("RogueHUDDB = { optionsTab = 'gamepad' }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do("RogueHUDOptionsCanvas.scripts.OnShow(RogueHUDOptionsCanvas)")
+    r.expect(f"{O}.content.parent == RogueHUDOptionsCanvas and {O}.tab == 'gamepad' and {O}.ctl.gpSections:IsVisible() "
+             f"and #{O}.tabs.buttons == 8", "game's options: the saved tab, same tab strip")
+    r.do(f"{O}.tabs.byKey.layout.scripts.OnClick({O}.tabs.byKey.layout); Slash('')")
+    r.expect(f"{O}.content.parent == RogueHUDOptionsWindow and {O}.tab == 'layout' and {O}.editButton:IsVisible()",
+             "our window borrows the content back, same tab")
+    # English by default; the Language selector.
+    r = Run("réglages : langue", lang="en")
+    r.do(LOGIN + 'Slash("")')
+    r.lua.globals().RH = r.ns
+    r.expect(f"{O}.tabs.byKey.kill.label.text == 'KILL MARKS' and {O}.tabs.byKey.general.label.text == 'GENERAL' "
+             f"and {O}.content.subtitle.text == 'SETTINGS'", "English tab labels")
+    r.expect(f"{O}.ctl.lang.buttons[1].label.text == 'English' and {O}.ctl.lang.buttons[2].label.text == 'Français' "
+             f"and {O}.ctl.lang.buttons[1].selected", "each language in its own name, English selected")
+    r.expect(f"{O}.langNote.text == '' and not {O}.langReload.shown", "no reload line before a change")
+    r.expect(f"{O}.ctl.combo.label.text == 'Combo point colors (4 and 5)' and {O}.interruptNote.text:find(', else ') "
+             f"and {E}.frame.after[1].note.text == 'The sequence starts again at this step.' and {O}.ctl.skin.buttons[2].label.text == 'Blade'",
+             "English texts in the pages")
+    r.do(f"{O}.ctl.skin.buttons[2].scripts.OnClick()")
+    r.expect(f"{O}.status.text == 'Applied.'", "English status line")
+    r.do(f"{O}.ctl.lang.buttons[2].scripts.OnClick()")
+    r.expect(f"RogueHUDDB.lang == 'fr' and {O}.ctl.lang.buttons[2].selected and {O}.langReload.shown "
+             f"and {O}.langNote.text == 'Rechargez l\\'interface pour appliquer.'", "French chosen: saved, reload line shown")
+    r.do('RELOADED = nil; inCombat = true; Fire("PLAYER_REGEN_DISABLED"); RH.modules.Options.langReload.scripts.OnClick()')
+    r.expect(f"RELOADED == nil and {O}.status.text == 'Rechargement indisponible en combat.'", "no reload in combat")
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); RH.modules.Options.langReload.scripts.OnClick()')
+    r.expect("RELOADED == true", "Reload now")
+    r.do(f"{O}.ctl.lang.buttons[1].scripts.OnClick()")
+    r.expect(f"RogueHUDDB.lang == 'en' and {O}.langNote.text == '' and not {O}.langReload.shown", "back to English: nothing to reload")
+
+
 def language_runs():
     """1.0: English by default, French on the « Language » setting (Locale.lua)."""
     r = Run("langue", lang="en")
@@ -2930,6 +3004,7 @@ if __name__ == "__main__":
     misc_language_runs()
     kill_rotation_english_runs()
     hud_language_runs()
+    options_tabs_runs()
     licence_runs()
     s = static_review()
     print("static review, lines to inspect by hand:", len(s))
