@@ -422,8 +422,10 @@ function M.OnCast(key, spellID, cp)
         if not caps then diag("death mark", { note = "description not read" }) return end
         if avoidJustBefore(guid) then return end
         local n = math.max(1, math.min((cp and cp > 0) and cp or 1, #caps))
-        M.marks[guid] = { castAt = now, expiresAt = now + M.DM.duration, points = n, pct = pcts[n], cap = caps[n], past = {} }
-        diag("death mark", { cp = n, pct = pcts[n], cap = caps[n] })
+        local cdg, why = M.CdGFactor(pcts[n], n, spellID)
+        local pct = pcts[n] * cdg
+        M.marks[guid] = { castAt = now, expiresAt = now + M.DM.duration, points = n, pct = pct, cap = caps[n], past = {} }
+        diag("death mark", { cp = n, pct = pct, read = pcts[n], cdg = cdg, cdgWhy = why, cap = caps[n] })
         return
     end
     if key ~= "rupture" and key ~= "garrote" then return end
@@ -504,7 +506,12 @@ function M.DeathMark(guid, now)
         if p > 0 or mark.past[dot] then mark.past[dot] = p end
         future = future + f
     end
-    local stored = future + (mark.direct or 0)
+    -- Auto attacks: time spent attacking in the window so far, and the time
+    -- left while still attacking.
+    local whiteFuture = 0
+    local dps = M.IntegrateWhite(mark, now, M.Attacking())
+    if dps and M.Attacking() then whiteFuture = dps * math.max(0, mark.expiresAt - now) end
+    local stored = future + (mark.direct or 0) + (mark.white or 0) + whiteFuture
     for _, p in pairs(mark.past) do stored = stored + p end
     local burst = math.min(mark.cap, stored * mark.pct / 100)
     if burst < 1 then return nil end
@@ -522,6 +529,107 @@ end
 -- low, less than before. An ability never seen in a finished fight adds
 -- nothing.
 ---------------------------------------------------------------------------
+---------------------------------------------------------------------------
+-- Death Mark: Coup de grâce (0.11.19). The talent raises "the damage and
+-- storage rate" of Death Mark by 7 / 13 / 20 % (its tooltip; the client's
+-- own talent tables only list its Eviscerate part). Applied to the stored
+-- share when (a) the talent is known, (b) its own text names Death Mark,
+-- (c) the Death Mark text still shows the base 12 % per point (not already
+-- raised by the client, which would count it twice).
+---------------------------------------------------------------------------
+M.CDG = { ids = { 14162 }, pct = { 7, 13, 20 }, base = 12 }
+local cdgRank, cdgAt
+function M.CdGFactor(readPct, points, markId)
+    if readPct ~= M.CDG.base * points then return 1, "texte déjà relevé" end
+    local now = GetTime()
+    if cdgAt == nil or (not ns.InCombat() and now - cdgAt > 10) then
+        local ok, r = pcall(M.TalentRank, M.CDG.ids)
+        if ok then cdgRank = r end
+        cdgAt = now
+    end
+    if not cdgRank or cdgRank <= 0 then return 1, "talent absent" end
+    local text, name = description(M.CDG.ids[1]), Str(Call(C_Spell and C_Spell.GetSpellName, markId))
+    if text and name and not text:find(name, 1, true) then return 1, "talent sans la Marque" end
+    return 1 + M.CDG.pct[math.min(cdgRank, #M.CDG.pct)] / 100, "rang " .. cdgRank
+end
+
+---------------------------------------------------------------------------
+-- Death Mark: auto attacks (0.11.19). The mark stores "the damage dealt by
+-- your attacks": white swings too. Their damage per second (misses, crits,
+-- both hands and armour included) is learned from the damage meter after
+-- each fight (melee row / fight length, scaled by the weapon damage like the
+-- hit averages); during the mark it is added for the time already spent
+-- auto attacking in the window, and for the time left while still attacking.
+-- Poisons are left out (spell damage, not named by the tooltip).
+---------------------------------------------------------------------------
+M.WHITE = { ids = { [6603] = true }, cap = 60, minFight = 3 }
+M.autoAttack = false
+-- The swings dealt in a mark's window up to now, at the attacking state
+-- that held since the last count; returns the damage per second in use.
+function M.IntegrateWhite(mark, now, wasAttacking)
+    local dps = M.WhiteDps()
+    if not (dps and dps > 0) then return nil end
+    local from, to = mark.whiteAt or mark.castAt, math.min(now, mark.expiresAt)
+    if to > from then
+        if wasAttacking then mark.white = (mark.white or 0) + dps * (to - from) end
+        mark.whiteAt = to
+    end
+    return dps
+end
+local function setAttacking(on)
+    local now, was = GetTime(), M.Attacking and M.Attacking()
+    for _, mark in pairs(M.marks) do M.IntegrateWhite(mark, now, was) end
+    M.autoAttack = on
+    if K.Update then K.Update() end
+end
+ns.On("PLAYER_ENTER_COMBAT", function() setAttacking(true) end)
+ns.On("PLAYER_LEAVE_COMBAT", function() setAttacking(false) end)
+local function attacking()
+    if M.autoAttack then return true end
+    return ns.Bool(Call(IsCurrentSpell, 6603)) == true
+end
+M.Attacking = attacking
+
+function M.WhiteDps()
+    local w = M.Store().white
+    if type(w) ~= "table" or not w.dps then return nil end
+    if w.ref and w.ref > 0 and M.weaponRef then return w.dps * M.weaponRef / w.ref end
+    return w.dps
+end
+
+function M.LearnWhite(totals, duration)
+    local total = 0
+    for id in pairs(M.WHITE.ids) do total = total + (totals[id] or 0) end
+    if not duration or duration < M.WHITE.minFight then return end
+    if total <= 0 then diag("white learn", { skipped = "pas de ligne d'attaque automatique", secs = math.floor(duration) }) return end
+    M.ReadWeapon("learn")
+    local ref = M.weaponRef
+    local s = M.Store()
+    local old = type(s.white) == "table" and s.white or nil
+    local w = old and math.min(old.weight or 0, M.WHITE.cap) or 0
+    local oldDps = old and old.dps or 0
+    if old and old.ref and old.ref > 0 and ref then oldDps = oldDps * ref / old.ref end
+    local dps = (oldDps * w + total) / (w + duration)
+    s.white = { dps = math.floor(dps * 10 + 0.5) / 10, weight = w + duration, ref = ref }
+    diag("white learn", { meter = total, secs = math.floor(duration), dps = s.white.dps, ref = ref or "illisible" })
+end
+
+-- The meter's rows after a fight, for the journal (which id is the melee).
+local function meterRows(totals)
+    local list = {}
+    for id, amount in pairs(totals) do list[#list + 1] = { id = id, amount = amount } end
+    table.sort(list, function(a, b) return a.amount > b.amount end)
+    local out = {}
+    for i = 1, math.min(#list, 8) do
+        local e = list[i]
+        out[#out + 1] = e.id .. ":" .. math.floor(e.amount) .. ":" .. (Str(Call(C_Spell and C_Spell.GetSpellName, e.id)) or "?")
+    end
+    return table.concat(out, " ; ")
+end
+
+local fightStart
+ns.On("PLAYER_REGEN_DISABLED", function() fightStart = GetTime() end)
+
 M.DIRECT = { sinister = true, hemo = true, backstab = true, ambush = true, ghostly = true, shank = true, gouge = true }
 -- cap: the old average weighs at most this many casts (0.11.18: 10, was
 -- 30, so a stronger character shows within a fight or two).
@@ -603,26 +711,30 @@ function M.LearnHits(totals, counted)
     end
 end
 
-local function learnHitsAfterCombat(counted, triesLeft)
+local function learnHitsAfterCombat(counted, duration, triesLeft)
     if ns.InCombat() then return end
     local totals, why = M.MeterTotals(triesLeft <= 0)
     if not totals then
         if why == "wait" and triesLeft > 0 and C_Timer and C_Timer.After then
-            C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, triesLeft - 1) end)
+            C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, triesLeft - 1) end)
             return
         end
         diag("hit learn", { skipped = "compteur : " .. tostring(why) })
         return
     end
-    M.LearnHits(totals, counted)
+    if next(counted) then M.LearnHits(totals, counted) end
+    M.LearnWhite(totals, duration)
+    diag("meter rows", { rows = meterRows(totals) })
 end
 
 ns.On("PLAYER_REGEN_ENABLED", function()
     local counted = {}
     for id, n in pairs(hitTally) do counted[id] = n hitTally[id] = nil end
-    if next(counted) == nil then return end
+    local duration = fightStart and (GetTime() - fightStart) or nil
+    fightStart = nil
+    if next(counted) == nil and not (duration and duration >= M.WHITE.minFight) then return end
     if C_Timer and C_Timer.After then
-        C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, M.LEARN.tries) end)
+        C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, M.LEARN.tries) end)
     end
 end)
 

@@ -1918,6 +1918,44 @@ def parity_runs():
     r.do("Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
     r.expect(f"select(1, {M}.Total({K}.TargetId())) == 0", "G-hidden: another target change: another key, nothing carried over")
 
+    # Auto attacks in the mark (0.11.19): damage per second learned from the meter.
+    r = run("parité marque attaques auto")
+    r.do("Advance(9.8); METER.spells = { [6603] = 500, [11294] = 80 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
+    r.expect(f"{M}.Store().white.dps == 50 and {M}.Store().white.ref == 110", "E-white1 melee row / fight length: 500 / 10 s = 50 per second, at the weapon damage")
+    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.kill) do if e.ev == 'meter rows' and e.rows:find('6603:500:') then return true end end end)()""",
+             "E-white2 the meter's rows journaled (to confirm the melee id in game)")
+    r.do(FIGHT)
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    DMV = f"select(2, {M}.Total(UnitGUID('target'))).deathmark"
+    r.expect(near(DMV, 337.5), "E-white3 not auto attacking: bleeds only")
+    r.do("Fire('PLAYER_ENTER_COMBAT')")
+    r.expect(near(DMV, 337.5 + 50 * 6 * 0.5), "E-white4 auto attacking: 6 s of swings to come x 50 % added")
+    r.do("Advance(1); Fire('PLAYER_LEAVE_COMBAT')")
+    r.expect(f"math.abs(({DMV}) - (337.5 + 50 * 1 * 0.5)) < 3", "E-white5 stopped after 1 s: only the swings already dealt stay stored")
+    r.do("inCombat = false; STATE.weapon = { 120, 144 }; Fire('UNIT_ATTACK_POWER', 'player')")
+    r.expect(f"math.abs({M}.WhiteDps() - 60) < 0.01", "E-white6 weapon damage up 20 %: 60 per second")
+    r.do("STATE.weapon = nil; Fire('UNIT_ATTACK_POWER', 'player')")
+
+    # Coup de grâce (0.11.19): +7/13/20 % storage when the text shows the base 12 % per point.
+    DM_BASE = DM_FR.replace("10 %", "12 %").replace("20 %", "24 %").replace("30 %", "36 %").replace("40 %", "48 %").replace("50 %", "60 %")
+    def cdg(name, rank, talent_text):
+        r = run(name, pre=f"STATE.desc[1325758] = '{DM_BASE}'; STATE.desc[14162] = '{talent_text}'\n")
+        r.do(f"{M}.TalentRank = function() return {rank} end")
+        cast(r, 1325758, cp=5)
+        return r
+    r = cdg("parité coup de grâce", 3, "Augmente les dégâts de Sort11300 et les dégâts et le taux de stockage de Sort1325758 de 20 %.")
+    r.expect(f"math.abs({M}.marks[UnitGUID('target')].pct - 72) < 1e-9", "E-cdg1 rank 3: 60 % x 1.20 = 72 %")
+    r = cdg("parité coup de grâce absent", 0, "Augmente les dégâts de Sort1325758.")
+    r.expect(f"{M}.marks[UnitGUID('target')].pct == 60", "E-cdg2 talent not taken: 60 %")
+    r = cdg("parité coup de grâce sans marque", 3, "Augmente les dégâts de Sort11300 de 20 %.")
+    r.expect(f"{M}.marks[UnitGUID('target')].pct == 60", "E-cdg3 the talent text does not name the mark: not applied")
+    r = run("parité coup de grâce relevé")
+    r.do(f"{M}.TalentRank = function() return 3 end")
+    cast(r, 1325758, cp=5)
+    r.expect(f"{M}.marks[UnitGUID('target')].pct == 50", "E-cdg4 the mark text is not the base 12 % per point: already raised, not counted twice")
+
     # Direct hits in the mark (0.11.15): averages learned from the meter.
     r = run("parité marque coups directs")
     cast(r, 11294)
@@ -2622,7 +2660,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.18" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.19" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
