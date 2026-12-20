@@ -176,6 +176,36 @@ end
 local function targetGuid() return Str(Call(UnitGUID, "target")) end
 
 ---------------------------------------------------------------------------
+-- The target's identity for our own bleed model (0.11.17). Its GUID when the
+-- client shows it; in some places (seen in an instance) the client hides it
+-- even out of combat, and every bleed cast was then ignored (no GUID, no
+-- record): no slice, no skull. Then a stand-in: the target's nameplate token
+-- ("plate:nameplate7", the same unit for as long as its plate is shown),
+-- else one key per target change.
+---------------------------------------------------------------------------
+K.stand = { n = 0 }
+ns.On("PLAYER_TARGET_CHANGED", function() K.stand.n = K.stand.n + 1 end)
+local function plateToken()
+    local NP = C_NamePlate
+    local plate = NP and Call(NP.GetNamePlateForUnit, "target")
+    if not plate or IsSecret(plate) or type(plate) ~= "table" then return nil end
+    local tok = Str(ns.RawField(plate, "namePlateUnitToken"))
+    if not tok then
+        local uf = ns.RawField(plate, "UnitFrame")
+        tok = type(uf) == "table" and Str(ns.RawField(uf, "unit")) or nil
+    end
+    return tok
+end
+function K.TargetId()
+    local guid = targetGuid()
+    if guid then return guid end
+    if ns.Bool(Call(UnitExists, "target")) ~= true then return nil end
+    local tok = plateToken()
+    if tok then return "plate:" .. tok end
+    return "target:" .. K.stand.n
+end
+
+---------------------------------------------------------------------------
 -- Learned maximum health
 --
 -- The bleed slice is the one kill marker whose *visible* rectangle is a
@@ -279,7 +309,7 @@ function K.Bleed(now)
         local ok, d = pcall(api.GetRemainingDamage, "target")
         if ok and type(d) == "number" then return d, src end
     end
-    return (K.Model.Total(targetGuid(), now)), "parité"
+    return (K.Model.Total(K.TargetId(), now)), "parité"
 end
 
 -- The name shown in the bar, and the window sized to it.
@@ -310,7 +340,7 @@ function K.RuptureActive(now)
             end
         end
     end
-    if K.Model and K.Model.Has(targetGuid(), "rupture", now) then return true end
+    if K.Model and K.Model.Has(K.TargetId(), "rupture", now) then return true end
     return nil
 end
 

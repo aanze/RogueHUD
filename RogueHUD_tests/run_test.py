@@ -1899,6 +1899,25 @@ def parity_runs():
     r.expect(near(TOT, 787.5 + 337.5), "E5 the 2 s tick seen: its share stays stored -> 1125")
     r.do("Advance(4)")
     r.expect(f"select(2, {M}.Total(UnitGUID('target'))).deathmark == nil", "E6 after 6 s: the burst is no longer counted")
+    # Target identity hidden (0.11.17, seen in an instance): a stand-in key.
+    r = run("parité identité cachée")
+    r.do("STATE.secretGuid = true; STATE.plateToken = 'nameplate7'")
+    cast(r, 11275)
+    r.expect(near(TOT.replace("UnitGUID('target')", f"{K}.TargetId()"), 900) + f" and {K}.TargetId() == 'plate:nameplate7'",
+             "G-hidden: Rupture recorded under the target's nameplate token")
+    r.expect(f"math.abs({K}.state.bleed - 900) < 20 or ({K}.Update() or math.abs({K}.state.bleed - 900) < 20)", "G-hidden: the slice gets the bleed")
+    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.kill) do if e.ev == 'bleed cast' and e.id == 'plaque' then return true end end end)()""",
+             "G-hidden: journaled as recorded on the plate")
+    r.do("Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"{K}.TargetId() == 'plate:nameplate7' and {M}.dots['plate:nameplate7'].rupture ~= nil", "G-hidden: same plate after a target change: same mob, bleeds kept")
+    r.do("Fire('NAME_PLATE_UNIT_REMOVED', 'nameplate7')")
+    r.expect(f"{M}.dots['plate:nameplate7'] == nil", "G-hidden: plate gone, its bleeds forgotten (the token may go to another mob)")
+    r.do("STATE.plateToken = nil")
+    r.expect(f"{K}.TargetId():find('^target:') ~= nil", "G-hidden: no plate: one key per target change")
+    cast(r, 11275)
+    r.do("Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"select(1, {M}.Total({K}.TargetId())) == 0", "G-hidden: another target change: another key, nothing carried over")
+
     # Direct hits in the mark (0.11.15): averages learned from the meter.
     r = run("parité marque coups directs")
     cast(r, 11294)
@@ -2593,7 +2612,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.16" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.17" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

@@ -113,7 +113,10 @@ function UnitName(u) if u == "target" then return "Sanglier" end return "Voleuse
 -- The creature id is the 6th field; RogueHUD keys the learned max health on it.
 function UnitGUID(u)
     if u == "target" and STATE.target then
-        return "Creature-0-3299-0-5-" .. (STATE.targetGuid or 1) .. "-000012345A"
+        local g = "Creature-0-3299-0-5-" .. (STATE.targetGuid or 1) .. "-000012345A"
+        -- Seen in an instance: the client hides the target's identity.
+        if STATE.secretGuid then return MakeSecret(g) end
+        return g
     end
     if u == "player" then return "Player-1-0001" end
     return nil
@@ -129,6 +132,11 @@ function strsplit(sep, str, limit)
     end
     return unpack(out)
 end
+-- Nameplates: STATE.plateToken = the target's plate token, nil = no plate.
+C_NamePlate = { GetNamePlateForUnit = function(u)
+    if u == "target" and STATE.target and STATE.plateToken then return { namePlateUnitToken = STATE.plateToken } end
+    return nil
+end }
 function UnitExists(u) if u == "target" then return STATE.target end return true end
 function UnitCanAttack() return STATE.hostile end
 function UnitIsDeadOrGhost() return false end

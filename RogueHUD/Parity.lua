@@ -61,7 +61,7 @@ function P.Sample(why, cp)
     if not d then return end
     local theirs, theirTotal = P.Theirs()
     if not theirs then return end
-    local guid = Str(Call(UnitGUID, "target"))
+    local guid = K.TargetId()
     local ourTotal, ours = K.Model.Total(guid)
     local keys = {}
     for k in pairs(ours) do keys[k] = true end
@@ -107,7 +107,7 @@ ns.OnTick(function()
     if acc < P.EVERY then return end
     acc = 0
     if not K.Api() then return end
-    local guid = Str(Call(UnitGUID, "target"))
+    local guid = K.TargetId()
     local ours = guid and select(1, K.Model.Total(guid)) or 0
     local theirs, total = P.Theirs()
     if ours > 0 or (total and total > 0) then P.Sample("suivi") end

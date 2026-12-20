@@ -60,7 +60,8 @@ M.amps = {}      -- guid -> slot -> amp
 M.marks = {}     -- guid -> Death Mark
 local lastOutcome, lastCast, lastAmp, comboCheck
 
-local function targetGuid() return Str(Call(UnitGUID, "target")) end
+-- The target's GUID, or a stand-in when the client hides it (K.TargetId).
+local function targetGuid() return K.TargetId() end
 M.TargetGuid = targetGuid
 local function CP()
     local Rot = ns.modules.Rotation
@@ -427,7 +428,8 @@ function M.OnCast(key, spellID, cp)
     end
     if key ~= "rupture" and key ~= "garrote" then return end
     local total, dur = M.ParseBleed(key, key == "rupture" and cp or nil)
-    diag("bleed cast", { key = key, cp = cp or "?", total = total or "unreadable", dur = dur })
+    diag("bleed cast", { key = key, cp = cp or "?", total = total or "unreadable", dur = dur,
+        id = guid:find("^plate:") and "plaque" or guid:find("^target:") and "cible" or "guid" })
     if not total then return end
     M.dots[guid] = M.dots[guid] or {}
     local previous = M.dots[guid][key]
@@ -457,6 +459,13 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
         M.TallyEvis(id, cp)
     end
 end, "player")
+
+-- A stand-in key on a nameplate token lives as long as the plate: once it
+-- is gone the token may go to another mob, so what was kept under it goes.
+ns.On("NAME_PLATE_UNIT_REMOVED", function(_, token)
+    local k = "plate:" .. tostring(token)
+    M.dots[k], M.amps[k], M.marks[k] = nil, nil, nil
+end)
 
 ns.On("UNIT_COMBAT", function(_, unit, action, indicator, amount, school)
     M.OnCombat(action, school)
