@@ -1710,11 +1710,19 @@ def kill_runs():
     r.do("Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 11275); Advance(0.1)")
     r.expect(f"{K}.slice.shown and {K}.slice.bar.max == 2200", "slice runs on the max learned for THIS creature")
     r.do("RH.db.maxHP = {}; Fire('UNIT_HEALTH', 'target'); Advance(0.1)")
-    r.expect(f"not {K}.slice.shown", "bleeds but no learned max: nothing drawn rather than a wrong width")
+    r.expect(f"{K}.slice.shown and {K}.sliceMode == 'masked' and issecretvalue({K}.slice.bar.max) and not {K}.slice.hatchBar.shown and {K}.slice.layer.shown",
+             "no learned max (0.11.14): the masked hatch on the secret max")
+    r.expect(f"{K}.slice.hatch.width == {K}.slice.bar.width and {K}.slice.hatch.points[1][2] == RH.modules.Console.foe.hp.fill "
+             f"and {K}.slice.hatch.points[1][1] == 'TOPRIGHT' and {K}.slice.veil.width == {K}.slice.bar.width",
+             "masked: veil and hatch of a plain width, right edge on the health fill's end")
+    r.expect(f"{K}.slice.mask.points[1][2] == {K}.slice.bar.barTexture and {K}.slice.mask.points[1][1] == 'TOPLEFT' "
+             f"and {K}.slice.mask.width == 2 * {K}.slice.bar.width and {K}.slice.hatch.masks[1] == {K}.slice.mask and {K}.slice.veil.masks[1] == {K}.slice.mask",
+             "masked: cut by a plain-width mask starting where the slice starts (the pale edge's anchor)")
+    r.expect(f"{K}.slice.bar.color[4] == 0", "masked: the secret-sized fill itself is transparent")
     r.expect("""(function()
-        for _, e in ipairs(RogueHUDDB.diag.kill) do if e.ev == 'no max' then return true end end
+        for _, e in ipairs(RogueHUDDB.diag.kill) do if e.ev == 'no max' and e.drawn == 'masked' then return true end end
         return false
-    end)()""", "no max: journalled, so a missing slice can be told from one that failed to draw")
+    end)()""", "no max: journalled, with the way it is drawn")
     r.do("inCombat = false; STATE.targetLevel = -1; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
     r.expect("next(RH.db.maxHP) == nil", "level '??' is never stored: a wrong max is worse than none")
     r.do("STATE.targetLevel = 61; STATE.tMaxHealth = 2200; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
@@ -2546,7 +2554,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.13" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.14" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

@@ -339,6 +339,7 @@ end
 function methods:CreateTexture() return new("Texture", self) end
 function methods:CreateFontString() return new("FontString", self, { text = "" }) end
 function methods:CreateMaskTexture() return new("MaskTexture", self) end
+function methods:AddMaskTexture(m) self.masks = self.masks or {} self.masks[#self.masks + 1] = m end
 function methods:Show() self.shown = true end
 function methods:Hide() self.shown = false end
 function methods:SetShown(v) self.shown = v and true or false end

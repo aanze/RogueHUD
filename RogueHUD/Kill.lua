@@ -217,12 +217,27 @@ end
 K.TargetKey = targetKey
 
 -- Out of combat the target's max health is readable: keep it for later.
+local function unlearned(why, extra)
+    local guid = targetGuid() or "?"
+    if K.unlearnedFor == guid .. why then return end
+    K.unlearnedFor = guid .. why
+    local e = { why = why }
+    if extra then for k, v in pairs(extra) do e[k] = v end end
+    K.Diag("max not learned", e)
+end
+
 function K.LearnMax()
     if ns.InCombat() then return end
+    if not ns.HostileTarget() then return end
     local key = targetKey()
-    if not key then return end
-    local max = Num(Call(UnitHealthMax, "target"))
-    if not max or max <= 1 then return end
+    if not key then
+        local guid, level = Call(UnitGUID, "target"), Call(UnitLevel, "target")
+        unlearned("key", { guid = IsSecret(guid) and "secret" or type(guid), level = IsSecret(level) and "secret" or tostring(level) })
+        return
+    end
+    local raw = Call(UnitHealthMax, "target")
+    local max = Num(raw)
+    if not max or max <= 1 then unlearned("max", { key = key, max = IsSecret(raw) and "secret" or tostring(raw) }) return end
     local store = maxStore()
     if not store or store[key] == max then return end
     store[key] = max
@@ -401,6 +416,39 @@ local function build()
     slice.hatchBar:SetMinMaxValues(0, 1)
     slice.hatchBar:SetValue(0)
     slice.hatchBar:SetFrameLevel(base + 2)
+    -- 0.11.14: the hatch for a max health the client hides (always, as it
+    -- turned out: 0.11.13 never learned a single one). In game, art anchored
+    -- to a secret position draws (the pale edge, the skull, the Eviscerate
+    -- name); a rectangle whose SIZE comes from a secret does not. So: a veil
+    -- and a hatch of a plain width (the bar's) whose right edge is the health
+    -- fill's end, cut by a mask of a plain width whose left edge is the
+    -- slice's start (where the pale edge sits). Nothing here has a secret
+    -- size; the two secret positions make the band.
+    local layer = CreateFrame("Frame", nil, slice)
+    layer:EnableMouse(false)
+    layer:SetAllPoints(slice)
+    layer:SetFrameLevel(base + 2)
+    slice.layer = layer
+    slice.veil = layer:CreateTexture(nil, "ARTWORK", nil, 0)
+    slice.veil:SetTexture(C.WHITE)
+    slice.hatch = layer:CreateTexture(nil, "ARTWORK", nil, 1)
+    slice.hatch:SetTexture(K.HATCH)
+    for _, t in ipairs({ slice.veil, slice.hatch }) do
+        t:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, 0)
+        t:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
+        t:SetWidth(K.BarWidth())
+    end
+    local okM, mask = pcall(layer.CreateMaskTexture, layer)
+    if okM and mask then
+        mask:SetTexture(C.WHITE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetPoint("TOPLEFT", sf, "TOPLEFT", 0, 0)
+        mask:SetPoint("BOTTOMLEFT", sf, "BOTTOMLEFT", 0, 0)
+        mask:SetWidth(K.BarWidth() * 2)
+        Call(slice.veil.AddMaskTexture, slice.veil, mask)
+        Call(slice.hatch.AddMaskTexture, slice.hatch, mask)
+        slice.mask = mask
+    end
+    layer:Hide()
     K.slice = slice
 
     -- 3. Execute marker: a transparent bar over the health bar, the marker at
@@ -516,6 +564,8 @@ function K.Layout()
     slot:SetSize(s * 2 + 4, s)
     slice.bar:SetWidth(K.BarWidth())
     slice.hatchBar:SetWidth(K.BarWidth())
+    slice.veil:SetWidth(K.BarWidth()) slice.hatch:SetWidth(K.BarWidth())
+    if slice.mask then slice.mask:SetWidth(K.BarWidth() * 2) end
     skull:ClearAllPoints() skull:SetPoint("LEFT", slot, "LEFT", 0, 0) skull:SetSize(s, s)
     skull.content:SetWidth(s)
     execBox:ClearAllPoints() execBox:SetPoint("LEFT", skull, "RIGHT", 4, 0) execBox:SetSize(s, s)
@@ -538,6 +588,8 @@ function K.Skin()
     -- A light dark veil, dark hatching on top, a pale line where it starts.
     slice.bar:SetStatusBarColor(0.1, 0.01, 0.01, 0.18)
     slice.hatchBar:SetStatusBarColor(0.07, 0.012, 0.012, 0.8)
+    slice.veil:SetVertexColor(0.1, 0.01, 0.01, 0.18)
+    slice.hatch:SetVertexColor(0.07, 0.012, 0.012, 0.8)
     slice.edge:SetVertexColor(1, 0.9, 0.82) slice.edge:SetAlpha(0.7)
 end
 
@@ -558,22 +610,40 @@ function K.Update()
     if hostile then bleed, src = K.Bleed() end
     K.source = src
     local margin = mMeas
-    -- 1. slice: plain numbers only, both ends (see "Learned maximum health").
+    -- 1. slice: on a learned plain max, a status bar fill (the preview's
+    -- way); otherwise the masked hatch on the secret max (see build()).
     local plainMax, noMax
-    if hostile and db.killSlice ~= false and bleed > 0 then plainMax, noMax = K.KnownMax() end
-    if plainMax then
-        slice.bar:SetMinMaxValues(0, plainMax)
+    local want = hostile and db.killSlice ~= false and bleed > 0
+    if want then plainMax, noMax = K.KnownMax() end
+    if want and (plainMax or slice.mask) then
+        pcall(slice.bar.SetMinMaxValues, slice.bar, 0, plainMax or max)
         slice.bar:SetValue(bleed)
-        slice.hatchBar:SetMinMaxValues(0, plainMax)
-        slice.hatchBar:SetValue(bleed)
+        if plainMax then
+            slice.hatchBar:SetMinMaxValues(0, plainMax)
+            slice.hatchBar:SetValue(bleed)
+            slice.bar:SetStatusBarColor(0.1, 0.01, 0.01, 0.18)
+            slice.hatchBar:Show() slice.layer:Hide()
+        else
+            slice.bar:SetStatusBarColor(0, 0, 0, 0)
+            slice.hatchBar:Hide() slice.layer:Show()
+        end
+        K.sliceMode = plainMax and "plain" or "masked"
         slice:Show()
-        K.noMaxNoted = nil
+        if noMax then
+            local token = (targetKey() or "?") .. "/" .. noMax
+            if K.noMaxNoted ~= token then
+                K.noMaxNoted = token
+                K.Diag("no max", { reason = noMax, key = targetKey() or "?", bleed = math.floor(bleed), drawn = "masked" })
+            end
+        else
+            K.noMaxNoted = nil
+        end
         if not K.sliceNoted then
             K.sliceNoted = true
             -- Once per fight, for the journal: what the client says it draws.
             local function n(o, m) local v = o and Call(o[m], o) if v == nil then return "nil" end return IsSecret(v) and "secret" or v end
             local sf = slice.bar:GetStatusBarTexture()
-            K.Diag("slice drawn", { bleed = math.floor(bleed), max = plainMax, combat = ns.InCombat(), maxSecret = IsSecret(max),
+            K.Diag("slice drawn", { mode = K.sliceMode, bleed = math.floor(bleed), max = plainMax or "secret", combat = ns.InCombat(), maxSecret = IsSecret(max),
                 shown = n(slice, "IsShown"), visible = n(slice, "IsVisible"), alpha = n(slice, "GetEffectiveAlpha"),
                 windowW = n(slice, "GetWidth"), barW = n(slice.bar, "GetWidth"), fillW = n(sf, "GetWidth"),
                 level = n(slice, "GetFrameLevel"), hpLevel = n(C.foe.hp, "GetFrameLevel"), hatch = n(slice.hatchBar:GetStatusBarTexture(), "GetTexture"),
@@ -581,14 +651,7 @@ function K.Update()
         end
     else
         slice:Hide()
-        -- "No max for this creature" has to be told apart from "it did not draw".
-        if noMax then
-            local token = (targetKey() or "?") .. "/" .. noMax
-            if K.noMaxNoted ~= token then
-                K.noMaxNoted = token
-                K.Diag("no max", { reason = noMax, key = targetKey() or "?", bleed = math.floor(bleed) })
-            end
-        end
+        K.sliceMode = nil
         if not ns.InCombat() then K.sliceNoted = nil end
     end
     -- 2. skull
@@ -674,8 +737,11 @@ function K.SetTest(on, phase)
     if not on then K.Update() return end
     phase = phase or 1
     local hp = 50
+    -- The masked hatch (the one combat uses), here on plain numbers.
     slice.bar:SetMinMaxValues(0, 100) slice.bar:SetValue(phase == 1 and 20 or 60) slice:Show()
-    slice.hatchBar:SetMinMaxValues(0, 100) slice.hatchBar:SetValue(phase == 1 and 20 or 60)
+    slice.bar:SetStatusBarColor(0, 0, 0, 0)
+    slice.hatchBar:Hide()
+    if slice.mask then slice.layer:Show() else slice.hatchBar:SetMinMaxValues(0, 100) slice.hatchBar:SetValue(phase == 1 and 20 or 60) slice.hatchBar:Show() end
     skull:Update(hp, phase == 2 and 60 or 10)
     marker:SetMinMaxValues(0, 100) marker:SetValue(phase == 3 and 55 or 35) marker:Show()
     zone:Update(hp, phase == 3 and 55 or 35)
