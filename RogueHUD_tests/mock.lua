@@ -356,7 +356,7 @@ local function new(kind, parent, extra)
 end
 
 function methods:CreateTexture() return new("Texture", self) end
-function methods:CreateFontString() return new("FontString", self, { text = "" }) end
+function methods:CreateFontString(_, _, template) return new("FontString", self, { text = "", noFont = template == nil }) end
 function methods:CreateMaskTexture() return new("MaskTexture", self) end
 function methods:AddMaskTexture(m) self.masks = self.masks or {} self.masks[#self.masks + 1] = m end
 function methods:Show() self.shown = true end
@@ -392,7 +392,11 @@ function methods:GetName() return self.name end
 function methods:GetReverseFill() return self.reverse == true end
 function methods:SetReverseFill(r) self.reverse = r end
 function methods:SetFrameStrata(st) self.strata = st end
-function methods:SetText(t) self.text = t end
+-- The game raises "Font not set" when a font string without a font gets text.
+function methods:SetText(t)
+    if rawget(self, "noFont") then error("FontString:SetText(): Font not set" .. (DEBUG_FONT and debug.traceback() or "")) end
+    self.text = t
+end
 -- Rough text metrics (ARIALN 12 px: about 5.5 px per character).
 function methods:GetStringWidth()
     local t = rawget(self, "text")
@@ -402,6 +406,7 @@ function methods:GetStringWidth()
 end
 function methods:GetText() return self.text end
 function methods:SetFormattedText(fmt, ...)
+    if rawget(self, "noFont") then error("FontString:SetFormattedText(): Font not set") end
     if anySecret(...) then self.text = "<secret>" return end
     self.text = string.format(fmt, ...)
 end
@@ -447,7 +452,8 @@ function methods:ClearAllPoints() self.points = {} self.allPoints = nil end
 function methods:SetAllPoints(to) self.allPoints = to or self.parent end
 -- y offset of the first anchor (row position checks).
 function PointY(o) local p = o.points and o.points[1] return p and p[5] end
-function methods:SetFont() return true end
+function methods:SetFont() self.noFont = nil return true end
+function methods:SetFontObject() self.noFont = nil end
 function methods:SetCooldown(s, d) self.cdStart, self.cdDur = s, d end
 function methods:SetCooldownFromDurationObject(d) self.durationObject = d end
 function methods:Clear() self.durationObject, self.cdStart = nil, nil end
@@ -509,8 +515,8 @@ function CreateFrame(kind, name, parent, template)
     if type(template) == "string" and (template:find("SecureActionButtonTemplate", 1, true)
         or template:find("SecureUnitButtonTemplate", 1, true)) then f.protected = true end
     -- Template children the embedded Backhand's settings page uses.
-    if template == "InterfaceOptionsCheckButtonTemplate" then f.Text = f:CreateFontString() end
-    if template == "OptionsSliderTemplate" then f.Text, f.Low, f.High = f:CreateFontString(), f:CreateFontString(), f:CreateFontString() end
+    if template == "InterfaceOptionsCheckButtonTemplate" then f.Text = f:CreateFontString(nil, nil, "GameFontHighlight") end
+    if template == "OptionsSliderTemplate" then f.Text, f.Low, f.High = f:CreateFontString(nil, nil, "GameFontHighlight"), f:CreateFontString(nil, nil, "GameFontHighlight"), f:CreateFontString(nil, nil, "GameFontHighlight") end
     if name then _G[name] = f end
     FRAMES[#FRAMES + 1] = f
     return f

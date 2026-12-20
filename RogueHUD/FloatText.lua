@@ -53,6 +53,14 @@ F.live, F.pool = live, pool
 
 local function on() return ns.db and ns.db.floatDamage ~= false end
 
+-- A font string without a font raises "Font not set" on SetText: every
+-- font string gets its font when made, before any text (1.1.1).
+local function font(fs, size)
+    if not pcall(fs.SetFont, fs, C.FONT, size, "OUTLINE") then fs:SetFontObject("GameFontNormalLarge") end
+    Call(fs.SetShadowOffset, fs, 1, -1)
+    Call(fs.SetShadowColor, fs, 0, 0, 0, 0.9)
+end
+
 ---------------------------------------------------------------------------
 -- Frames
 ---------------------------------------------------------------------------
@@ -64,6 +72,8 @@ local function newEntry()
     e.icon = C.Icon(e, 20, false)
     e.num = e:CreateFontString(nil, "OVERLAY")
     e.lbl = e:CreateFontString(nil, "OVERLAY")
+    font(e.num, 20)
+    font(e.lbl, 14)
     e:Hide()
     return e
 end
@@ -83,12 +93,6 @@ function F.Anchor()
     local plate = NP and Call(NP.GetNamePlateForUnit, "target")
     if plate and not IsSecret(plate) and type(plate) == "table" then return plate, "plate" end
     return C.foe and C.foe.hp, "bar"
-end
-
-local function font(fs, size)
-    if not pcall(fs.SetFont, fs, C.FONT, size, "OUTLINE") then fs:SetFontObject("GameFontNormalLarge") end
-    Call(fs.SetShadowOffset, fs, 1, -1)
-    Call(fs.SetShadowColor, fs, 0, 0, 0, 0.9)
 end
 
 -- Lays out icon, number and label of an entry for its kind.
@@ -139,9 +143,9 @@ function F.Spawn(kind, amount, text, spellID, tex)
     e.kind = kind
     e.tex = tex or (spellID and ns.SpellTexture(spellID)) or nil
     e.name = spellID and ns.SpellName(spellID) or nil
+    dress(e)
     if text then e.num:SetText(text)
     elseif not (Present(amount) and pcall(e.num.SetFormattedText, e.num, "%.0f", amount)) then e.num:SetText("") end
-    dress(e)
     local anchor, where = F.Anchor()
     e.anchor = anchor
     local column = ns.db.floatPath == "column"

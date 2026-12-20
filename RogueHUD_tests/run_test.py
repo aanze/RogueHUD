@@ -2740,6 +2740,9 @@ def float_runs():
     r.do(LOGIN + 'STATE.target = true; Fire("PLAYER_TARGET_CHANGED"); inCombat = true; Fire("PLAYER_REGEN_DISABLED")')
     r.lua.globals().RH = r.ns
     r.expect(f"#{FT}.pool == {FT}.MAX and #{FT}.live == 0", "a pool of entries, none in flight")
+    r.expect(f"{FT}.pool[1].num.noFont == nil and {FT}.pool[1].lbl.noFont == nil", "1.1.1: every text has its font before any text")
+    r.do("E0 = #ERRORS; RH.ReportError('x boom'); RH.ReportError('x boom'); RH.ReportError('y boom'); SHOWN_ERRORS = #ERRORS - E0; ERRORS = {}")
+    r.expect("SHOWN_ERRORS == 2 and RogueHUDDB.errors[#RogueHUDDB.errors].text == 'y boom'", "1.1.1: one error window per distinct error")
     # A strike, then its hit: the strike's icon, gold and big when critical, the amount written though secret.
     r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1752); Advance(0.2); Fire("UNIT_COMBAT", "target", "WOUND", "CRITICAL", MakeSecret(806), 1)')
     r.expect(f"#{FT}.live == 1 and {last}.kind == 'crit' and {last}.tex == RH.SpellTexture(1752) and {last}.num.text == '<secret>'"
@@ -2810,7 +2813,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.1.0" not in read("RogueHUD.toc"):
+    if "## Version: 1.1.1" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

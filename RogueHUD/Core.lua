@@ -1,6 +1,6 @@
 -- RogueHUD core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "1.1.0"
+ns.VERSION = "1.1.1"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 -- Written once the saved language is known (ADDON_LOADED, see below): the
@@ -109,10 +109,17 @@ local function journal(err)
     }
 end
 
+-- Each distinct error reaches the game's error window once per session
+-- (1.1.1: an error on every hit opened dozens of windows in combat); the
+-- journal still counts every occurrence.
+ns.errorsShown = {}
 function ns.ReportError(err)
     pcall(journal, err)
+    local text = tostring(err)
+    if ns.errorsShown[text] then return end
+    ns.errorsShown[text] = true
     local handler = geterrorhandler and geterrorhandler()
-    if handler then handler(err) else print("RogueHUD: " .. tostring(err)) end
+    if handler then handler(err) else print("RogueHUD: " .. text) end
 end
 
 ---------------------------------------------------------------------------
