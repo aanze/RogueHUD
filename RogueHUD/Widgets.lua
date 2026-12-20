@@ -1,6 +1,6 @@
 -- Small widgets in the addon's look (dark panel, bone text, gold accents,
 -- satin highlight), built from plain frames: used by the edit mode and the
--- settings window. No Blizzard templates.
+-- settings window (tab strip included). No Blizzard templates.
 local ADDON, ns = ...
 local W = {}
 ns.modules.Widgets = W
@@ -157,6 +157,77 @@ function W.Stepper(parent, min, max, step, fmt, get, set)
     end
     row:Refresh()
     return row
+end
+
+-- Upper case that also handles the accented letters of the French texts
+-- (string.upper leaves UTF-8 bytes alone).
+local UPPER = { ["à"] = "À", ["â"] = "Â", ["ç"] = "Ç", ["è"] = "È", ["é"] = "É", ["ê"] = "Ê", ["ë"] = "Ë",
+                ["î"] = "Î", ["ï"] = "Ï", ["ô"] = "Ô", ["ù"] = "Ù", ["û"] = "Û", ["ü"] = "Ü" }
+function W.Upper(s)
+    s = string.upper(tostring(s or ""))
+    return (s:gsub("\195[\160-\191]", UPPER))
+end
+
+-- Vertical gradient on a texture (top colour, bottom colour), when the
+-- client has ColorMixin colours; otherwise the texture keeps its flat colour.
+function W.Gradient(tex, top, bottom)
+    if type(CreateColor) == "function" and tex.SetGradient then
+        return pcall(tex.SetGradient, tex, "VERTICAL", CreateColor(bottom[1], bottom[2], bottom[3], bottom[4] or 1),
+            CreateColor(top[1], top[2], top[3], top[4] or 1)) == true
+    end
+    return false
+end
+
+-- Tab strip, as in the settings mockup: small upper-case labels in the mute
+-- colour, the selected one in bone with a gold underline. items = { { key,
+-- label }, ... } (labels already translated); onSelect(key) on a click.
+-- bar:Select(key) marks the selected tab; bar.byKey[key] is its button.
+function W.Tabs(parent, items, height, onSelect)
+    height = height or 30
+    local bar = CreateFrame("Frame", nil, parent)
+    bar.buttons, bar.byKey = {}, {}
+    local x = 0
+    for i, it in ipairs(items) do
+        local b = CreateFrame("Button", nil, bar)
+        b.key = it[1]
+        b.label = C.Font(b, 12, COL.mute, "CENTER")
+        b.label:SetPoint("CENTER", 0, 1)
+        b.label:SetText(W.Upper(it[2]))
+        local w = (Num(Call(b.label.GetStringWidth, b.label)) or 48) + 24
+        if w < 56 then w = 56 end
+        b:SetSize(w, height)
+        b:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", x, 0)
+        b.hover = b:CreateTexture(nil, "BACKGROUND")
+        b.hover:SetTexture(WHITE)
+        b.hover:SetAllPoints()
+        b.hover:SetVertexColor(COL.bone[1], COL.bone[2], COL.bone[3], 0.04)
+        b.hover:Hide()
+        b.line = b:CreateTexture(nil, "ARTWORK")
+        b.line:SetTexture(WHITE)
+        b.line:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3], 1)
+        b.line:SetPoint("BOTTOMLEFT", 0, 0)
+        b.line:SetPoint("BOTTOMRIGHT", 0, 0)
+        b.line:SetHeight(2)
+        b.line:Hide()
+        b:SetScript("OnEnter", function(self) if not self.selected then self.hover:Show() end end)
+        b:SetScript("OnLeave", function(self) self.hover:Hide() end)
+        b:SetScript("OnClick", function(self) if onSelect then onSelect(self.key) end end)
+        bar.buttons[i] = b
+        bar.byKey[b.key] = b
+        x = x + w + 2
+    end
+    bar:SetSize(math.max(1, x - 2), height)
+    function bar.Select(self, key)
+        self.selected = key
+        for _, b in ipairs(self.buttons) do
+            b.selected = (b.key == key)
+            local c = b.selected and COL.bone or COL.mute
+            b.label:SetTextColor(c[1], c[2], c[3], 1)
+            b.line:SetShown(b.selected)
+            if b.selected then b.hover:Hide() end
+        end
+    end
+    return bar
 end
 
 -- Caret / arrow texture (Media/caret.tga, points down; rotated for the

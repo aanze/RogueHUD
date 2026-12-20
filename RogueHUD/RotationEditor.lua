@@ -1,10 +1,11 @@
--- Settings › Rotation: the list of rotations (active dot, select, new,
+-- Settings › Rotation tab: the list of rotations (active dot, select, new,
 -- duplicate, rename, delete, from a template), the selected rotation's
 -- steps (grip to drag, ▲▼, number, icon, name + hint, condition menu,
--- Attendre / Passer, delete; a row opens to the radio list of conditions
--- with the timer note), branch rows, the add-step picker (known spells
--- only), the « Ensuite » block, « Jouer celle-ci », « Réinitialiser le
--- modèle ». Every change goes through Rotation.lua and is saved at once.
+-- Wait / Skip, delete; a row opens to the radio list of conditions with
+-- the timer note), branch rows, the add-step picker (known spells only),
+-- the « Then » block, « Play this one », « Reset the template ». Every
+-- change goes through Rotation.lua and is saved at once. Texts go through
+-- ns.L when shown, the Rotation.lua tables' texts included (English keys).
 local ADDON, ns = ...
 local E = {}
 ns.modules.RotationEditor = E
@@ -13,6 +14,7 @@ local Call, Num = ns.Call, ns.Num
 local C = ns.modules.Console
 local W = ns.modules.Widgets
 local COL = C.COLORS
+local L = ns.L
 
 local frame, rowsBox
 E.sel = nil                 -- selected rotation index (defaults to the active one)
@@ -40,9 +42,14 @@ local function known(key) return ns.SPELLS[key] and ns.SPELLS[key].known ~= nil 
 local function condOptions(list)
     local out = {}
     -- Full sentence in the open menu, short label on the closed button.
-    for _, k in ipairs(list or Rot().CONDS) do out[#out + 1] = { k, Rot().COND_TEXT[k], Rot().COND_SHORT[k] } end
+    for _, k in ipairs(list or Rot().CONDS) do
+        local short = Rot().COND_SHORT[k]
+        out[#out + 1] = { k, L[Rot().COND_TEXT[k]], short and L[short] }
+    end
     return out
 end
+local function stepConds() return condOptions() end
+local function branchConds() return condOptions(Rot().BRANCH_CONDS) end
 local function spellOptions()
     local out = {}
     for _, k in ipairs(Rot().SPELLS) do
@@ -60,48 +67,48 @@ function E.Build(parent, x, y, width)
     frame:SetSize(width, 400)
     E.frame, E.width = frame, width
     local top = 0
-    frame.head = W.Header(frame, "Rotation")
+    frame.head = W.Header(frame, L["Rotation"])
     frame.head:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -top)
     top = top + 28
-    frame.enable = W.Check(frame, "Rotations activées (aussi : clic sur le nom sous le bloc, ou raccourci)",
+    frame.enable = W.Check(frame, L["Rotations on (also: click the name under the block, or a key binding)"],
         function() return Rot().db.enabled end, function(v) Rot().SetEnabled(v) end)
     frame.enable:SetWidth(width)
     frame.enable:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -top)
     top = top + 24
-    frame.showLabel = W.Check(frame, "Afficher le nom de la rotation sous le bloc",
+    frame.showLabel = W.Check(frame, L["Show the rotation's name under the block"],
         function() return ns.db.rotationLabel ~= false end,
         function(v) ns.db.rotationLabel = v and true or false ns.modules.RotationUI.Label() end)
     frame.showLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -top)
     top = top + 24
-    frame.autoPick = W.Check(frame, "Choisir la rotation selon la cible",
+    frame.autoPick = W.Check(frame, L["Pick the rotation by target"],
         function() return Rot().db.autoPick end, function(v) ns.modules.RotationAuto.SetEnabled(v) E.Refresh() end)
     frame.autoPick:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -top)
     top = top + 30
-    frame.listTitle = W.Label(frame, "Mes rotations", 12, COL.gold)
+    frame.listTitle = W.Label(frame, L["My rotations"], 12, COL.gold)
     frame.listTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -top)
     E.listTop = top + 20
     -- Buttons under the list (placed by Refresh).
     frame.bar = CreateFrame("Frame", nil, frame)
     frame.bar:SetSize(width, 24)
-    frame.bNew = W.Button(frame.bar, "Nouvelle", 92, 22, function() E.sel = Rot().New() E.open = nil Rot().Edited(E.sel) E.Refresh() end)
+    frame.bNew = W.Button(frame.bar, L["New"], 92, 22, function() E.sel = Rot().New() E.open = nil Rot().Edited(E.sel) E.Refresh() end)
     frame.bNew:SetPoint("LEFT", frame.bar, "LEFT", 0, 0)
-    frame.bDup = W.Button(frame.bar, "Dupliquer", 92, 22, function() E.sel = Rot().Duplicate(sel()) or E.sel E.Refresh() end)
+    frame.bDup = W.Button(frame.bar, L["Duplicate"], 92, 22, function() E.sel = Rot().Duplicate(sel()) or E.sel E.Refresh() end)
     frame.bDup:SetPoint("LEFT", frame.bNew, "RIGHT", 6, 0)
-    frame.bRen = W.Button(frame.bar, "Renommer", 92, 22, function() Call(frame.name.SetFocus, frame.name) Call(frame.name.HighlightText, frame.name) end)
+    frame.bRen = W.Button(frame.bar, L["Rename"], 92, 22, function() Call(frame.name.SetFocus, frame.name) Call(frame.name.HighlightText, frame.name) end)
     frame.bRen:SetPoint("LEFT", frame.bDup, "RIGHT", 6, 0)
-    frame.bDel = W.Button(frame.bar, "Supprimer", 92, 22, function()
+    frame.bDel = W.Button(frame.bar, L["Delete"], 92, 22, function()
         if Rot().Delete(sel()) then E.sel = 1 E.open = nil end
         E.Refresh()
     end)
     frame.bDel:SetPoint("LEFT", frame.bRen, "RIGHT", 6, 0)
     -- Templates.
-    frame.tplTitle = W.Label(frame, "Partir d'un modèle", 12, COL.gold)
+    frame.tplTitle = W.Label(frame, L["Start from a template"], 12, COL.gold)
     frame.tpl = {}
     for i, key in ipairs({ "fondre", "stun" }) do
-        local b = W.Button(frame, Rot().TEMPLATE_NAMES[key], 120, 22, function()
+        local b = W.Button(frame, L[Rot().TEMPLATE_NAMES[key]], 120, 22, function()
             E.sel = Rot().FromTemplate(key) E.open = nil E.Refresh()
         end)
-        b.hint = W.Label(frame, Rot().TEMPLATE_HINTS[key], 11, COL.mute)
+        b.hint = W.Label(frame, L[Rot().TEMPLATE_HINTS[key]], 11, COL.mute)
         b.hint:SetPoint("LEFT", b, "RIGHT", 8, 0)
         frame.tpl[i] = b
     end
@@ -111,14 +118,14 @@ function E.Build(parent, x, y, width)
         Rot().Rename(i, text)
         E.Refresh()
     end)
-    frame.play = W.Button(frame, "Jouer celle-ci", 120, 22, function() Rot().SetActive(sel()) E.Refresh() end)
-    frame.badge = W.Label(frame, "Jouée en combat", 11, COL.gold)
+    frame.play = W.Button(frame, L["Play this one"], 120, 22, function() Rot().SetActive(sel()) E.Refresh() end)
+    frame.badge = W.Label(frame, L["Played in combat"], 11, COL.gold)
     -- Automatic choice: target kinds this rotation is used against.
-    frame.autoTitle = W.Label(frame, "Utiliser automatiquement contre :", 12, COL.gold)
+    frame.autoTitle = W.Label(frame, L["Use automatically against:"], 12, COL.gold)
     frame.chips = {}
     for k, kind in ipairs(Rot().KINDS) do
-        local text = kind == "melee" and "Mêlée (créatures)" or kind == "caster" and "Lanceurs (créatures)"
-            or (ns.modules.RotationAuto.KindName(kind):gsub("^%l", string.upper))
+        local text = kind == "melee" and L["Melee (creatures)"] or kind == "caster" and L["Casters (creatures)"]
+            or (L[ns.modules.RotationAuto.KindName(kind)]:gsub("^%l", string.upper))
         local chip = W.Button(frame, text, k <= 2 and 124 or 84, 20, function()
             local i, r = sel()
             ns.modules.RotationAuto.SetKind(i, kind, not (r.auto and r.auto[kind]))
@@ -127,25 +134,25 @@ function E.Build(parent, x, y, width)
         chip.kind = kind
         frame.chips[k] = chip
     end
-    frame.autoNote = W.Label(frame, "Un type de cible ne va qu'à une seule rotation : le cocher ici le retire des autres.", 11, COL.mute)
+    frame.autoNote = W.Label(frame, L["A target kind goes to one rotation only: ticking it here removes it from the others."], 11, COL.mute)
     rowsBox = CreateFrame("Frame", nil, frame)
     rowsBox:SetSize(width, 10)
     -- Add a step.
-    frame.add = W.Button(frame, "+ Ajouter une étape", 170, 22, function() E.picker = not E.picker E.Refresh() end)
-    -- Ensuite.
-    frame.afterTitle = W.Label(frame, "Ensuite", 12, COL.gold)
+    frame.add = W.Button(frame, L["+ Add a step"], 170, 22, function() E.picker = not E.picker E.Refresh() end)
+    -- Then.
+    frame.afterTitle = W.Label(frame, L["Then"], 12, COL.gold)
     -- Three choices, each with a one-line explanation.
     frame.after = {}
     local AFTER = {
-        { "repeat", "Reprendre à l'étape", "La séquence recommence à cette étape." },
-        { "free", "Jeu libre", "La case se vide, seuls les rappels « prêt » restent (kiting)." },
-        { "loop", "Boucle de priorités", "Après la séquence, à chaque instant : la première ligne dont la condition est vraie et dont le sort est prêt." },
+        { "repeat", "Resume at step", "The sequence starts again at this step." },
+        { "free", "Free play", "The slot empties; only the \"ready\" reminders stay (kiting)." },
+        { "loop", "Priority loop", "After the sequence, at every moment: the first line whose condition is true and whose spell is ready." },
     }
     for k, a in ipairs(AFTER) do
-        local c = W.Check(frame, a[2], function() local _, r = sel() return r.after.mode == a[1] end,
+        local c = W.Check(frame, L[a[2]], function() local _, r = sel() return r.after.mode == a[1] end,
             function() Rot().SetAfter(sel(), a[1]) E.Refresh() end)
         c:SetWidth(170)
-        c.note = W.Label(frame, a[3], 11, COL.mute)
+        c.note = W.Label(frame, L[a[3]], 11, COL.mute)
         Call(c.note.SetWidth, c.note, E.width - 22)
         Call(c.note.SetWordWrap, c.note, true)
         c.mode = a[1]
@@ -155,7 +162,7 @@ function E.Build(parent, x, y, width)
         local _, r = sel()
         local out = {}
         for n, st in ipairs(r.steps) do
-            out[#out + 1] = { n, n .. " · " .. (st.br and "branche" or spellName(st.s)) }
+            out[#out + 1] = { n, n .. " · " .. (st.br and L["branch"] or spellName(st.s)) }
         end
         return out
     end, 200, function() local _, r = sel() return r.after.from end,
@@ -163,9 +170,9 @@ function E.Build(parent, x, y, width)
     -- The priority loop's lines (shown when that choice is selected).
     frame.loopBox = CreateFrame("Frame", nil, frame)
     frame.loopBox:SetSize(E.width, 10)
-    frame.loopAdd = W.Button(frame, "+ Ajouter une ligne", 170, 22, function() E.loopPicker = not E.loopPicker E.Refresh() end)
-    frame.reset = W.Button(frame, "Réinitialiser le modèle", 170, 22, function() Rot().ResetTemplate(sel()) E.open = nil E.Refresh() end)
-    frame.note = W.Label(frame, "Les changements s'appliquent tout de suite ; la séquence active repart du début.", 11, COL.mute)
+    frame.loopAdd = W.Button(frame, L["+ Add a line"], 170, 22, function() E.loopPicker = not E.loopPicker E.Refresh() end)
+    frame.reset = W.Button(frame, L["Reset the template"], 170, 22, function() Rot().ResetTemplate(sel()) E.open = nil E.Refresh() end)
+    frame.note = W.Label(frame, L["Changes apply at once; the active sequence starts over."], 11, COL.mute)
     return frame
 end
 
@@ -225,10 +232,10 @@ local function stepRow(n)
     row.name.label:SetJustifyH("LEFT")
     row.hint = W.Label(row.name, "", 9, COL.mute)
     row.hint:SetPoint("BOTTOMLEFT", 4, 2)
-    row.cond = W.Menu(row, condOptions(), 172, function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].c end,
+    row.cond = W.Menu(row, stepConds, 172, function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].c end,
         function(v) Rot().SetStep(sel(), row.n, "c", v) E.Refresh() end)
     row.cond:SetPoint("LEFT", row, "LEFT", 182, 0)
-    row.wait = W.Choice(row, { { "wait", "Attendre" }, { "skip", "Passer" } }, 60,
+    row.wait = W.Choice(row, { { "wait", L["Wait"] }, { "skip", L["Skip"] } }, 60,
         function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].w end,
         function(v) Rot().SetStep(sel(), row.n, "w", v) E.Refresh() end)
     row.wait:SetPoint("LEFT", row, "LEFT", 358, 0)
@@ -238,11 +245,11 @@ local function stepRow(n)
     row.edit = CreateFrame("Frame", nil, row)
     row.edit:SetPoint("TOPLEFT", row, "BOTTOMLEFT", 74, -2)
     row.edit:SetSize(E.width - 74, 10)
-    row.edit.title = W.Label(row.edit, "Afficher cette étape...", 11, COL.gold)
+    row.edit.title = W.Label(row.edit, L["Show this step..."], 11, COL.gold)
     row.edit.title:SetPoint("TOPLEFT")
     row.edit.radios = {}
     for i, k in ipairs(Rot().CONDS) do
-        local rb = W.Check(row.edit, Rot().COND_TEXT[k], function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].c == k end,
+        local rb = W.Check(row.edit, L[Rot().COND_TEXT[k]], function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].c == k end,
             function() Rot().SetStep(sel(), row.n, "c", k) E.Refresh() end)
         rb:SetPoint("TOPLEFT", row.edit, "TOPLEFT", 0, -16 - (i - 1) * 20)
         row.edit.radios[i] = rb
@@ -251,7 +258,7 @@ local function stepRow(n)
     row.edit.note:SetPoint("TOPLEFT", row.edit, "TOPLEFT", 0, -16 - #Rot().CONDS * 20 - 4)
     Call(row.edit.note.SetWidth, row.edit.note, E.width - 90)
     Call(row.edit.note.SetWordWrap, row.edit.note, true)
-    row.edit.energy = W.Label(row.edit, "Manque d'énergie : l'étape attend toujours, l'énergie revient seule.", 11, COL.mute)
+    row.edit.energy = W.Label(row.edit, L["Short of energy: the step always waits, energy comes back on its own."], 11, COL.mute)
     row.edit.energy:SetPoint("TOPLEFT", row.edit.note, "BOTTOMLEFT", 0, -4)
     row.edit:Hide()
     pool.step[n] = row
@@ -267,9 +274,9 @@ local function branchRow(n)
     row.down = W.ArrowButton(row, "down", 16, 12, function() E.MoveStep(row.n, row.n + 1) end)
     row.num = W.Label(row, "", 12, COL.mute)
     row.num:SetPoint("LEFT", row, "LEFT", 34, 0)
-    row.si = W.Label(row, "Si", 12, COL.gold)
+    row.si = W.Label(row, L["If"], 12, COL.gold)
     row.si:SetPoint("LEFT", row, "LEFT", 52, 0)
-    row.cond = W.Menu(row, condOptions(Rot().BRANCH_CONDS), 128, function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].c end,
+    row.cond = W.Menu(row, branchConds, 128, function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].c end,
         function(v) Rot().SetStep(sel(), row.n, "c", v) E.Refresh() end)
     row.cond:SetPoint("LEFT", row, "LEFT", 66, 0)
     row.iconA = row:CreateTexture(nil, "ARTWORK")
@@ -278,7 +285,7 @@ local function branchRow(n)
     row.a = W.Menu(row, spellOptions, 104, function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].a end,
         function(v) Rot().SetStep(sel(), row.n, "a", v) E.Refresh() end)
     row.a:SetPoint("LEFT", row, "LEFT", 222, 0)
-    row.sinon = W.Label(row, "sinon", 12, COL.gold)
+    row.sinon = W.Label(row, L["else"], 12, COL.gold)
     row.sinon:SetPoint("LEFT", row, "LEFT", 330, 0)
     row.iconB = row:CreateTexture(nil, "ARTWORK")
     row.iconB:SetSize(18, 18)
@@ -337,7 +344,7 @@ local function loopRow(n)
     row.name = W.Label(row, "", 12)
     row.name:SetPoint("LEFT", row, "LEFT", 76, 0)
     Call(row.name.SetWidth, row.name, 100)
-    row.cond = W.Menu(row, condOptions(), 172, function() local _, r = sel() return r.after.loop[row.n] and r.after.loop[row.n].c end,
+    row.cond = W.Menu(row, stepConds, 172, function() local _, r = sel() return r.after.loop[row.n] and r.after.loop[row.n].c end,
         function(v) Rot().SetLoop(sel(), row.n, "c", v) E.Refresh() end)
     row.cond:SetPoint("LEFT", row, "LEFT", 182, 0)
     row.del = W.Button(row, "×", 20, 20, function() Rot().DeleteLoop(sel(), row.n) E.Refresh() end)
@@ -385,7 +392,7 @@ function E.Refresh()
             row.name.label:SetText(R.list[k].name)
             row.name:SetSelected(k == i)
             row.dot:SetSelected(k == R.active)
-            row.tag:SetText(k == R.active and "active" or "")
+            row.tag:SetText(k == R.active and L["active"] or "")
             row:Show()
             y = y + 24
         elseif row then
@@ -457,14 +464,14 @@ function E.Refresh()
             row = stepRow(n)
             row.icon:SetTexture(spellIcon(st.s))
             row.name.label:SetText(spellName(st.s))
-            row.hint:SetText(known(st.s) and (Rot().HINT[st.s] or "") or "inconnu : passée")
+            row.hint:SetText(known(st.s) and L[Rot().HINT[st.s] or ""] or L["unknown: skipped"])
             if known(st.s) then row.hint:SetTextColor(COL.mute[1], COL.mute[2], COL.mute[3], 1)
             else row.hint:SetTextColor(COL.red[1], COL.red[2], COL.red[3], 1) end
             row.cond:Refresh() row.wait:Refresh()
             row.edit:SetShown(E.open == n)
             if E.open == n then
                 for _, rb in ipairs(row.edit.radios) do rb:Refresh() end
-                row.edit.note:SetText(Rot().TIMER_NOTE[st.c] or "")
+                row.edit.note:SetText(L[Rot().TIMER_NOTE[st.c] or ""])
             end
         end
         row.n = n
@@ -495,7 +502,7 @@ function E.Refresh()
             b.key = key
             if key == "branch" then
                 b.icon:SetTexture(spellIcon("deathmark"))
-                b.label:SetText("Branche « si... sinon... »")
+                b.label:SetText(L["Branch \"if... else...\""])
             else
                 b.icon:SetTexture(spellIcon(key))
                 b.label:SetText(spellName(key))
@@ -509,7 +516,7 @@ function E.Refresh()
         end
     end
     if #list > 0 then y = y + math.ceil(#list / 3) * 28 + 6 end
-    -- Ensuite: three choices with their explanation; the loop's lines.
+    -- Then: three choices with their explanation; the loop's lines.
     frame.afterTitle:ClearAllPoints()
     frame.afterTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
     y = y + 20
