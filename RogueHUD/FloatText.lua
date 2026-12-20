@@ -53,6 +53,14 @@ F.live, F.pool = live, pool
 
 local function on() return ns.db and ns.db.floatDamage ~= false end
 
+-- Size setting (db.floatScale): texts, icons and spacing grow together.
+F.SCALE_MIN, F.SCALE_MAX = 0.6, 2.5
+function F.Scale()
+    local k = tonumber(ns.db and ns.db.floatScale) or 1
+    if k < F.SCALE_MIN then k = F.SCALE_MIN elseif k > F.SCALE_MAX then k = F.SCALE_MAX end
+    return k
+end
+
 -- A font string without a font raises "Font not set" on SetText: every
 -- font string gets its font when made, before any text (1.1.1).
 local function font(fs, size)
@@ -98,7 +106,7 @@ end
 -- Lays out icon, number and label of an entry for its kind.
 local function dress(e)
     local st = F.STYLE[e.kind]
-    local size, col = st[1], st[2]
+    local size, col = math.floor(st[1] * F.Scale() + 0.5), st[2]
     font(e.num, size)
     e.num:SetTextColor(col[1], col[2], col[3])
     e.icon:ClearAllPoints()
@@ -160,6 +168,8 @@ function F.Spawn(kind, amount, text, spellID, tex)
         e.vx, e.vy = fanSide * (14 + math.random() * 22), 58 + math.random() * 18
         if kind == "crit" then e.x, e.y, e.vx, e.vy = 0, 20, 0, 40 end
     end
+    local k = F.Scale()
+    e.x, e.y, e.vx, e.vy = e.x * k, e.y * k, e.vx * k, e.vy * k
     e.age, e.life = 0, F.STYLE[kind][4]
     e:SetScale(kind == "crit" and 1.7 or 1)
     e:SetAlpha(F.STYLE[kind][3])
@@ -353,6 +363,29 @@ function F.GameNumbersShown()
     end
     return nil
 end
+
+-- 1.1.4, on the player's request: while our numbers are shown, the game's
+-- are off (db.hideGameNumbers, on by default); when ours are turned off,
+-- or that setting is unticked, the game's come back if we hid them.
+function F.SyncGameNumbers()
+    local db = ns.db
+    if not db then return true end
+    local want
+    if on() and db.hideGameNumbers ~= false then want = false
+    elseif db.gameNumbersHidden then want = true
+    else return true end
+    local now = F.GameNumbersShown()
+    if now == nil then return true end
+    if now == want then
+        db.gameNumbersHidden = (want == false) or nil
+        return true
+    end
+    if ns.InCombat() then return false end
+    local ok = F.SetGameNumbers(want)
+    if ok then db.gameNumbersHidden = (want == false) or nil end
+    return ok
+end
+ns.Listen("BUILT", function() if ns.Apply and ns.Apply.gameNumbers then ns.Apply.gameNumbers() end end)
 
 -- Returns true when every setting the client has took the value.
 function F.SetGameNumbers(show)

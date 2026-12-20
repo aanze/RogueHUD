@@ -326,20 +326,28 @@ local function buildBars()
     header(L["Floating damage"])
     O.ctl.float = check(L["Damage over the target with the spell's icon (crits bigger)"],
         function() return ns.db.floatDamage ~= false end,
-        function(v) ns.db.floatDamage = v and true or false if not v then ns.modules.FloatText.Clear() end applied() end)
+        function(v)
+            ns.db.floatDamage = v and true or false
+            if not v then ns.modules.FloatText.Clear() end
+            applied(ns.Apply.gameNumbers)
+        end)
+    labelled(L["Size"], W.Stepper(pg.child, 0.6, 2.5, 0.1, "%.1f",
+        function() return ns.modules.FloatText.Scale() end,
+        function(v) ns.db.floatScale = v applied() end), nil, "floatScale")
     labelled(L["Path"], W.Choice(pg.child, tr({ { "fan", "Fan" }, { "column", "Column on the right" } }), 150,
         function() return ns.db.floatPath == "column" and "column" or "fan" end,
         function(v) ns.db.floatPath = v applied() end), nil, "floatPath")
     labelled(L["Spell"], W.Choice(pg.child, tr({ { "icon", "Icon only" }, { "name", "Icon and name" } }), 150,
         function() return ns.db.floatLabel == "name" and "name" or "icon" end,
         function(v) ns.db.floatLabel = v applied() end), nil, "floatLabel")
-    O.ctl.gameNumbers = check(L["The game's damage numbers over enemies (game setting)"],
-        function() return ns.modules.FloatText.GameNumbersShown() ~= false end,
+    O.ctl.gameNumbers = check(L["Hide the game's damage numbers while ours are shown"],
+        function() return ns.db.hideGameNumbers ~= false end,
         function(v)
             local FT = ns.modules.FloatText
-            if ns.InCombat() then say(L["Out of combat only."], COL.gold) return end
+            ns.db.hideGameNumbers = v and true or false
             if FT.GameNumbersShown() == nil then say(L["This client has no such setting."], COL.gold) return end
-            if FT.SetGameNumbers(v) then applied()
+            if ns.InCombat() then ns.Apply.gameNumbers() say(L[DEFERRED], COL.gold) return end
+            if FT.SyncGameNumbers() then applied()
             else say(L["The game refused: untick Damage under Options, Combat, floating text."], COL.gold) end
         end)
 

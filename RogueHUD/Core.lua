@@ -1,6 +1,6 @@
 -- RogueHUD core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "1.1.3"
+ns.VERSION = "1.1.4"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 -- Written once the saved language is known (ADDON_LOADED, see below): the
@@ -166,6 +166,8 @@ ns.DEFAULTS = {
     floatDamage = true,      -- our floating damage over the target (FloatText.lua)
     floatPath = "fan",       --   "fan" or "column"
     floatLabel = "icon",     --   "icon" or "name" (icon and spell name)
+    floatScale = 1,          --   size of texts and icons (0.6 - 2.5)
+    hideGameNumbers = true,  --   the game's damage numbers off while ours are shown
     width = 300,             -- side columns: 250, 300 or 340
     scale = 1,
     x = 0, y = 190,          -- offset of the block's bottom centre from the screen's bottom centre
@@ -625,6 +627,7 @@ local function deferred(key, fn)
     return ns.OutOfCombat(key, fn)
 end
 function ns.Apply.layout() return deferred("layout", function() ns.modules.Console.Layout() end) end
+function ns.Apply.gameNumbers() return deferred("gameNumbers", function() ns.modules.FloatText.SyncGameNumbers() end) end
 function ns.Apply.targetDebuffs() return deferred("targetDebuffs", function() ns.modules.Auras.ApplyOthers() end) end
 function ns.Apply.skin()
     return deferred("skin", function()

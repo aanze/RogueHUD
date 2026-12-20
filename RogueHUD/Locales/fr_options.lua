@@ -173,7 +173,7 @@ ns.AddLocale("fr", {
     ["Spell"] = "Sort",
     ["Icon only"] = "Icône seule",
     ["Icon and name"] = "Icône et nom",
-    ["The game's damage numbers over enemies (game setting)"] = "Chiffres de dégâts du jeu au-dessus des ennemis (réglage du jeu)",
+    ["Hide the game's damage numbers while ours are shown"] = "Masquer les chiffres de dégâts du jeu tant que les nôtres sont affichés",
     ["This client has no such setting."] = "Ce client n'a pas ce réglage.",
     ["The game refused: untick Damage under Options, Combat, floating text."] = "Le jeu a refusé : décochez Dégâts dans Options, Combat, texte flottant.",
 })

@@ -2806,11 +2806,39 @@ def float_runs():
     r.do('CVAR_LOCKED = { floatingCombatTextCombatDamage_v2 = true }')
     r.expect(f"{FT}.SetGameNumbers(true) == false", "a refused setting is reported")
     r.do('CVAR_LOCKED = nil')
+    # 1.1.4: while ours are shown, the game's are off by default; back when ours are turned off.
+    r.do('CVARS.floatingCombatTextCombatDamage_v2 = "1"; CVARS.floatingCombatTextCombatLogPeriodicSpells_v2 = "1"; RH.Apply.gameNumbers()')
+    r.expect("CVARS.floatingCombatTextCombatDamage_v2 == '0' and CVARS.floatingCombatTextCombatLogPeriodicSpells_v2 == '0' and RogueHUDDB.gameNumbersHidden == true",
+             "1.1.4: ours shown: the game's numbers off")
+    r.do('RogueHUDDB.floatDamage = false; RH.Apply.gameNumbers()')
+    r.expect("CVARS.floatingCombatTextCombatDamage_v2 == '1' and RogueHUDDB.gameNumbersHidden == nil", "1.1.4: ours off: the game's back")
+    r.do('RogueHUDDB.floatDamage = true; RogueHUDDB.hideGameNumbers = false; RH.Apply.gameNumbers()')
+    r.expect("CVARS.floatingCombatTextCombatDamage_v2 == '1'", "1.1.4: setting unticked: the game's numbers stay")
+    r.do('RogueHUDDB.hideGameNumbers = true; inCombat = true; Fire("PLAYER_REGEN_DISABLED"); RH.Apply.gameNumbers()')
+    r.expect("CVARS.floatingCombatTextCombatDamage_v2 == '1'", "1.1.4: never changed in combat")
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); Advance(0.2)')
+    r.expect("CVARS.floatingCombatTextCombatDamage_v2 == '0'", "1.1.4: done when combat ends")
+    # 1.1.4: size setting: texts, icons and motion grow together.
+    r.do('Advance(1); RogueHUDDB.floatScale = 2; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1752); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(400), 1)')
+    r.expect(f"{last}.icon.width == 44 and {last}.vy >= 116", "1.1.4: size x2: icon and motion scaled")
+    r.do('RogueHUDDB.floatScale = 9')
+    r.expect(f"{FT}.Scale() == 2.5", "1.1.4: size capped")
+    r.do('RogueHUDDB.floatScale = 1; Advance(3)')
     # Preview.
     r.do(f'Advance(3); RH.slashCommands.test(""); Advance(0.3)')
     r.expect(f"#{FT}.live >= 1", "/rhud test previews the floating damage")
     r.do("Advance(9)")
     r.expect(f"#{FT}.live == 0", "preview over")
+
+
+def game_numbers_login_runs():
+    """1.1.4: at login, with our numbers on, the game's numbers are turned off (out of combat)."""
+    r = Run("game numbers at login", lang="en")
+    r.do('CVARS.floatingCombatTextCombatDamage_v2 = "1"; CVARS.floatingCombatTextCombatLogPeriodicSpells_v2 = "1"' + LOGIN + 'Advance(0.2)')
+    r.expect("CVARS.floatingCombatTextCombatDamage_v2 == '0' and RogueHUDDB.gameNumbersHidden == true", "login: the game's numbers off")
+    r = Run("game numbers at login, ours off", lang="en")
+    r.do('RogueHUDDB = { floatDamage = false }; CVARS.floatingCombatTextCombatDamage_v2 = "1"' + LOGIN + 'Advance(0.2)')
+    r.expect("CVARS.floatingCombatTextCombatDamage_v2 == '1'", "login, ours off: the game's numbers untouched")
 
 
 def licence_runs():
@@ -2823,7 +2851,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.1.3" not in read("RogueHUD.toc"):
+    if "## Version: 1.1.4" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -3177,6 +3205,7 @@ if __name__ == "__main__":
     hud_language_runs()
     options_tabs_runs()
     float_runs()
+    game_numbers_login_runs()
     licence_runs()
     s = static_review()
     print("static review, lines to inspect by hand:", len(s))
