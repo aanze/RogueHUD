@@ -1,0 +1,371 @@
+-- Floating damage over the target: our own numbers, with the icon (or the
+-- name) of the spell that did it, crits bigger and gold, bleed ticks small
+-- and red, poisons green, white swings discreet, avoids written out.
+--
+-- What the game gives (UNIT_COMBAT on "target", source branch forever):
+-- the action ("WOUND", "DODGE", ...), the flag ("CRITICAL", ...), the
+-- amount (always secret: written with SetFormattedText, never compared)
+-- and the school. No spell, no source: the spell is worked out here:
+--   * a hit up to 0.4 s after one of our strikes (or 0.25 s before its
+--     cast event) is that strike;
+--   * a Physical hit on the tick schedule of one of our bleeds is its tick;
+--   * the Death Mark burst lands when the mark runs out;
+--   * a Nature hit is a poison (solo only);
+--   * anything else is a white swing, or in a group, somebody's hit (grey).
+-- Anchored over the target's nameplate, else over our target bar.
+local ADDON, ns = ...
+local F = {}
+ns.modules.FloatText = F
+
+local Call, IsSecret, Num, Str, Present = ns.Call, ns.IsSecret, ns.Num, ns.Str, ns.Present
+local C = ns.modules.Console
+local L = ns.L
+
+F.MAX = 18
+F.AFTER, F.BEFORE = 0.4, 0.25          -- strike window around our cast event
+F.TICK_WINDOW = 0.45                    -- bleed tick schedule match
+F.DM_WINDOW = 0.6                       -- Death Mark burst around its end
+-- Strikes that hit at once (bleeds start later, controls deal nothing).
+F.STRIKES = { sinister = true, hemo = true, backstab = true, ambush = true, ghostly = true, shank = true,
+              gouge = true, evis = true, kick = true, riposte = true }
+F.AVOIDS = { MISS = "Miss", DODGE = "Dodge", PARRY = "Parry", BLOCK = "Block", RESIST = "Resist",
+             IMMUNE = "Immune", ABSORB = "Absorb", EVADE = "Evade", DEFLECT = "Deflect", REFLECT = "Reflect" }
+F.POISON_ICON = 132273                  -- Deadly Poison
+-- kind -> font size, colour, alpha, life (s)
+F.STYLE = {
+    hit    = { 26, { 0.92, 0.90, 0.86 }, 1,   1.4 },
+    crit   = { 38, { 0.89, 0.74, 0.36 }, 1,   1.9 },
+    tick   = { 18, { 0.94, 0.51, 0.47 }, 1,   1.4 },
+    poison = { 19, { 0.65, 0.86, 0.58 }, 1,   1.4 },
+    white  = { 17, { 0.73, 0.74, 0.77 }, 1,   1.3 },
+    avoid  = { 20, { 0.61, 0.75, 0.92 }, 1,   1.4 },
+    other  = { 15, { 0.55, 0.57, 0.61 }, 0.6, 1.2 },
+}
+F.FADE = 0.4
+
+local pool, live = {}, {}
+local driver
+local lastCast                          -- { id, key, at, used }
+local lastPlain                         -- last unattributed entry { e, at }
+local fanSide = 1
+local colStep = 0
+F.live, F.pool = live, pool
+
+local function on() return ns.db and ns.db.floatDamage ~= false end
+
+---------------------------------------------------------------------------
+-- Frames
+---------------------------------------------------------------------------
+local function newEntry()
+    local e = CreateFrame("Frame", nil, UIParent)
+    e:SetFrameStrata("MEDIUM")
+    e:SetSize(1, 1)
+    e:EnableMouse(false)
+    e.icon = C.Icon(e, 20, false)
+    e.num = e:CreateFontString(nil, "OVERLAY")
+    e.lbl = e:CreateFontString(nil, "OVERLAY")
+    e:Hide()
+    return e
+end
+
+local function build()
+    for i = 1, F.MAX do pool[i] = newEntry() end
+    driver = CreateFrame("Frame")
+    driver:Hide()
+    driver:SetScript("OnUpdate", function(_, dt) F.Step(dt) end)
+    F.driver = driver
+end
+table.insert(ns.builders, build)
+
+-- Over the target's nameplate, else over our target bar.
+function F.Anchor()
+    local NP = C_NamePlate
+    local plate = NP and Call(NP.GetNamePlateForUnit, "target")
+    if plate and not IsSecret(plate) and type(plate) == "table" then return plate, "plate" end
+    return C.foe and C.foe.hp, "bar"
+end
+
+local function font(fs, size)
+    if not pcall(fs.SetFont, fs, C.FONT, size, "OUTLINE") then fs:SetFontObject("GameFontNormalLarge") end
+    Call(fs.SetShadowOffset, fs, 1, -1)
+    Call(fs.SetShadowColor, fs, 0, 0, 0, 0.9)
+end
+
+-- Lays out icon, number and label of an entry for its kind.
+local function dress(e)
+    local st = F.STYLE[e.kind]
+    local size, col = st[1], st[2]
+    font(e.num, size)
+    e.num:SetTextColor(col[1], col[2], col[3])
+    e.icon:ClearAllPoints()
+    e.num:ClearAllPoints()
+    e.lbl:ClearAllPoints()
+    local isz = math.floor(size * 0.85 + 0.5)
+    if e.tex then
+        e.icon:SetSize(isz, isz)
+        e.icon.icon:SetTexture(e.tex)
+        e.icon:SetPoint("RIGHT", e, "CENTER", -2, 0)
+        e.icon:Show()
+        e.num:SetPoint("LEFT", e, "CENTER", 2, 0)
+    else
+        e.icon:Hide()
+        e.num:SetPoint("CENTER", e, "CENTER", 0, 0)
+    end
+    if e.name and ns.db.floatLabel == "name" then
+        font(e.lbl, math.max(12, math.floor(size * 0.55)))
+        e.lbl:SetTextColor(0.92, 0.90, 0.86)
+        e.lbl:SetText(e.name)
+        e.lbl:SetPoint("LEFT", e.num, "RIGHT", 5, 0)
+        e.lbl:Show()
+    else
+        e.lbl:Hide()
+    end
+end
+
+local function take()
+    local e = table.remove(pool)
+    if e then return e end
+    -- All in flight: recycle the oldest.
+    e = table.remove(live, 1)
+    if e then e:Hide() end
+    return e
+end
+
+-- kind, amount (secret or nil), text (avoids), spell id (icon and name)
+function F.Spawn(kind, amount, text, spellID, tex)
+    if not driver then return nil end
+    local e = take()
+    if not e then return nil end
+    e.kind = kind
+    e.tex = tex or (spellID and ns.SpellTexture(spellID)) or nil
+    e.name = spellID and ns.SpellName(spellID) or nil
+    if text then e.num:SetText(text)
+    elseif not (Present(amount) and pcall(e.num.SetFormattedText, e.num, "%.0f", amount)) then e.num:SetText("") end
+    dress(e)
+    local anchor, where = F.Anchor()
+    e.anchor = anchor
+    local column = ns.db.floatPath == "column"
+    if column then
+        e.x, e.y = (where == "plate" and 70 or 60), 10 + colStep * 30
+        e.vx, e.vy = 0, 46
+        colStep = (colStep + 1) % 5
+        if kind == "crit" then e.x = e.x + 14 end
+    else
+        fanSide = -fanSide
+        e.x, e.y = fanSide * (10 + math.random() * 40), 6
+        e.vx, e.vy = fanSide * (14 + math.random() * 22), 58 + math.random() * 18
+        if kind == "crit" then e.x, e.y, e.vx, e.vy = 0, 20, 0, 40 end
+    end
+    e.age, e.life = 0, F.STYLE[kind][4]
+    e:SetScale(kind == "crit" and 1.7 or 1)
+    e:SetAlpha(F.STYLE[kind][3])
+    e:ClearAllPoints()
+    if not (anchor and pcall(e.SetPoint, e, "BOTTOM", anchor, "TOP", e.x, e.y)) then
+        e:SetPoint("CENTER", UIParent, "CENTER", e.x, 120 + e.y)
+    end
+    e:Show()
+    live[#live + 1] = e
+    driver:Show()
+    return e
+end
+
+function F.Step(dt)
+    local i = 1
+    while i <= #live do
+        local e = live[i]
+        e.age = e.age + dt
+        if e.age >= e.life then
+            e:Hide()
+            table.remove(live, i)
+            pool[#pool + 1] = e
+        else
+            -- Crits pop (1.7 -> 1 in 0.1 s) and hang a little before rising.
+            local slow = 1
+            if e.kind == "crit" then
+                e:SetScale(e.age < 0.1 and 1.7 - 7 * e.age or 1)
+                if e.age < 0.5 then slow = 0.15 end
+            end
+            e.x, e.y = e.x + e.vx * dt * slow, e.y + e.vy * dt * slow
+            local a = F.STYLE[e.kind][3]
+            if e.age > e.life - F.FADE then a = a * (e.life - e.age) / F.FADE end
+            e:SetAlpha(a)
+            e:ClearAllPoints()
+            if not (e.anchor and pcall(e.SetPoint, e, "BOTTOM", e.anchor, "TOP", e.x, e.y)) then
+                e:SetPoint("CENTER", UIParent, "CENTER", e.x, 120 + e.y)
+            end
+            i = i + 1
+        end
+    end
+    if #live == 0 and driver then driver:Hide() end
+end
+
+function F.Clear()
+    for i = #live, 1, -1 do
+        live[i]:Hide()
+        pool[#pool + 1] = live[i]
+        live[i] = nil
+    end
+    if driver then driver:Hide() end
+end
+
+---------------------------------------------------------------------------
+-- Which spell did it
+---------------------------------------------------------------------------
+local function grouped() return ns.Bool(Call(IsInGroup)) == true end
+
+-- One of our bleeds ticking now on this target: its spell id.
+function F.BleedTick(now)
+    local K = ns.modules.Kill
+    local M = K and K.Model
+    local id = K and K.TargetId and K.TargetId()
+    local dots = M and id and M.dots and M.dots[id]
+    if not dots then return nil end
+    local best, bestD
+    for _, dot in pairs(dots) do
+        if dot.interval and dot.appliedAt and now <= (dot.expiresAt or 0) + dot.interval / 2 then
+            local k = math.max(1, math.floor((now - dot.appliedAt) / dot.interval + 0.5))
+            local d = math.abs(now - (dot.appliedAt + k * dot.interval))
+            if d <= F.TICK_WINDOW and (not bestD or d < bestD) then best, bestD = dot, d end
+        end
+    end
+    return best and best.spellID or nil
+end
+
+-- The Death Mark burst landing now on this target: its spell id.
+function F.MarkBurst(now)
+    local K = ns.modules.Kill
+    local M = K and K.Model
+    local id = K and K.TargetId and K.TargetId()
+    local mark = M and id and M.marks and M.marks[id]
+    if mark and mark.expiresAt and math.abs(now - mark.expiresAt) <= F.DM_WINDOW then
+        return ns.SPELLS.deathmark and ns.SPELLS.deathmark.known or 1325758
+    end
+end
+
+-- A fresh strike of ours, used once.
+local function strike(now)
+    if lastCast and not lastCast.used and now - lastCast.at <= F.AFTER then
+        lastCast.used = true
+        return lastCast.id
+    end
+end
+
+function F.OnCombat(action, flag, amount, school)
+    if not on() or IsSecret(action) then return end
+    action = Str(action)
+    local now = GetTime()
+    flag = not IsSecret(flag) and Str(flag) or nil
+    school = not IsSecret(school) and Num(school) or nil
+    if F.AVOIDS[action] then
+        local id = strike(now)
+        if not id and grouped() then return end      -- maybe not ours
+        return F.Spawn("avoid", nil, L[F.AVOIDS[action]], id)
+    end
+    if action ~= "WOUND" then return end
+    local crit = flag == "CRITICAL"
+    local id = strike(now)
+    if id then return F.Spawn(crit and "crit" or "hit", amount, nil, id) end
+    if school == 1 then
+        local burst = F.MarkBurst(now)
+        if burst then return F.Spawn(crit and "crit" or "hit", amount, nil, burst) end
+        local tick = F.BleedTick(now)
+        if tick then return F.Spawn(crit and "crit" or "tick", amount, nil, tick) end
+    end
+    local alone = not grouped()
+    if school == 8 and alone then return F.Spawn(crit and "crit" or "poison", amount, nil, nil, F.POISON_ICON) end
+    local kind = alone and (crit and "crit" or "white") or "other"
+    local e = F.Spawn(kind, amount)
+    -- The cast event may come just after its hit: it can still claim it.
+    if e and alone then lastPlain = { e = e, at = now } end
+end
+
+function F.OnCast(spellID)
+    local id = Num(spellID)
+    local key = id and ns.SPELL_KEY[id]
+    if not (key and F.STRIKES[key]) then return end
+    local now = GetTime()
+    if lastPlain and now - lastPlain.at <= F.BEFORE and lastPlain.e:IsShown() and lastPlain.e.tex == nil then
+        local e = lastPlain.e
+        lastPlain = nil
+        e.kind = e.kind == "crit" and "crit" or "hit"
+        e.tex, e.name = ns.SpellTexture(id), ns.SpellName(id)
+        e.life = F.STYLE[e.kind][4]
+        dress(e)
+        lastCast = { id = id, key = key, at = now, used = true }
+        return
+    end
+    lastCast = { id = id, key = key, at = now }
+end
+
+ns.On("UNIT_COMBAT", function(_, unit, action, flag, amount, school)
+    if unit ~= nil and not IsSecret(unit) and unit ~= "target" then return end
+    F.OnCombat(action, flag, amount, school)
+end, "target")
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+    if unit ~= nil and not IsSecret(unit) and unit ~= "player" then return end
+    F.OnCast(spellID)
+end, "player")
+ns.On("PLAYER_TARGET_CHANGED", function() lastPlain = nil end)
+
+---------------------------------------------------------------------------
+-- Preview (/rhud test): a short made-up fight, plain numbers.
+---------------------------------------------------------------------------
+F.DEMO = {
+    { 0.2, "hit", 412, "sinister" }, { 0.8, "white", 138 }, { 1.5, "crit", 806, "hemo" },
+    { 1.9, "poison", 96 }, { 2.6, "avoid", nil, "sinister", "Dodge" }, { 3.2, "tick", 164, "rupture" },
+    { 3.9, "white", 141 }, { 4.6, "crit", 1648, "evis" }, { 5.3, "tick", 164, "rupture" },
+    { 6.0, "hit", 455, "ghostly" }, { 6.6, "tick", 92, "garrote" }, { 7.3, "other", 522 },
+}
+function F.Demo()
+    if not (on() and driver and C_Timer and C_Timer.After) then return false end
+    for _, d in ipairs(F.DEMO) do
+        C_Timer.After(d[1], function()
+            local sp = d[4] and ns.SPELLS[d[4]]
+            local id = sp and (sp.known or (sp.ids and sp.ids[#sp.ids])) or nil
+            F.Spawn(d[2], d[3], d[5] and L[d[5]] or nil, id, d[2] == "poison" and F.POISON_ICON or nil)
+        end)
+    end
+    return true
+end
+
+---------------------------------------------------------------------------
+-- The game's own numbers over enemies (a game setting: changed only when the
+-- player clicks our check box).
+---------------------------------------------------------------------------
+F.CVARS = { "floatingCombatTextCombatDamage_v2", "floatingCombatTextCombatLogPeriodicSpells_v2",
+            "floatingCombatTextCombatDamage", "floatingCombatTextCombatLogPeriodicSpells" }
+
+local function getCVar(name)
+    local v = C_CVar and C_CVar.GetCVar and Call(C_CVar.GetCVar, name)
+    if v == nil and GetCVar then v = Call(GetCVar, name) end
+    return Str(v)
+end
+
+-- true / false: shown or not; nil: the client has none of these settings.
+function F.GameNumbersShown()
+    for _, name in ipairs(F.CVARS) do
+        local v = getCVar(name)
+        if v ~= nil then return v ~= "0" end
+    end
+    return nil
+end
+
+-- Returns true when every setting the client has took the value.
+function F.SetGameNumbers(show)
+    if ns.InCombat() then return false end
+    local want, any, ok = show and "1" or "0", false, true
+    for _, name in ipairs(F.CVARS) do
+        if getCVar(name) ~= nil then
+            any = true
+            local set = C_CVar and C_CVar.SetCVar or SetCVar
+            pcall(set, name, want)
+            if getCVar(name) ~= want then ok = false end
+            local d = ns.Diag and ns.Diag.Root and ns.Diag.Root()
+            if type(d) == "table" then
+                d.gameNumbers = d.gameNumbers or {}
+                d.gameNumbers[name] = { want = want, now = getCVar(name) or "nil" }
+            end
+        end
+    end
+    return any and ok
+end

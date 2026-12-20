@@ -332,6 +332,25 @@ def cooldown_and_aura_runs():
              "4 bleeds + 2 controls fit the column")
     r.expect(f"{AUR}.containers.bleeds.frame.unit == 'target' and {AUR}.containers.bleeds.frame.enabled == true",
              "bleed container watches the target")
+    O = f"{AUR}.containers.others.frame"
+    r.expect(f"{O}.unit == 'target' and {O}.enabled == true and {O}.points[1][2] == RH.modules.Console.foe.icons"
+             f" and {O}.points[1][3] == 'BOTTOMLEFT'", "1.1.0: second row under the target's icons, on the target")
+    r.expect(f"{O}.groups.rhudmypoisons.filter == 'HARMFUL|PLAYER' and {O}.groups.rhudmypoisons.opts.candidateFilters.excludeSpellIDs[1943]"
+             f" and {O}.groups.rhudmypoisons.opts.candidateFilters.excludeSpellIDs[408]"
+             f" and {O}.groups.rhudmypoisons.opts.layout.layoutIndex == 1",
+             "1.1.0: my poisons first: my debuffs minus bleeds and crowd control")
+    r.expect(f"{O}.groups.rhudothers.filter == 'HARMFUL' and {O}.groups.rhudothers.opts.candidateFilters.isFromPlayerOrPlayerPet == false"
+             f" and {O}.groups.rhudothers.opts.layout.layoutIndex == 2",
+             "1.1.0: then everybody else's debuffs")
+    r.expect(f"{AUR}.otherIconSize == 26 and {AUR}.OtherIconSize(250) == 22 and {O}.groups.rhudothers.buttons[1].width == 26"
+             f" and {AUR}.initCount.poison == 3 and {AUR}.initCount.other == 7 and next({AUR}.initFailed) == nil",
+             "1.1.0: ten small icons across the column, styled")
+    r.do("RogueHUDDB.foePoisons = false; RH.Apply.targetDebuffs()")
+    r.expect(f"{O}.groups.rhudmypoisons.enabled == false and {O}.groups.rhudothers.enabled == true and {O}.enabled == true",
+             "1.1.0: poisons can be turned off")
+    r.do("RogueHUDDB.foeOthers = false; RH.Apply.targetDebuffs()")
+    r.expect(f"{O}.enabled == false and {O}.shown == false", "1.1.0: both off: the row is gone")
+    r.do("RogueHUDDB.foeOthers = true; RogueHUDDB.foePoisons = true; RH.Apply.targetDebuffs()")
     r.do("""
 STATE.target = true; Fire("PLAYER_TARGET_CHANGED")
 inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.3)
@@ -340,6 +359,7 @@ REF0 = f.refreshes
 Fire("UNIT_AURA", "target"); Advance(2); Fire("UNIT_AURA", "target")
 """)
     r.expect("RH.modules.Auras.containers.bleeds.frame.refreshes >= REF0 + 2", "target UNIT_AURA refreshes the container")
+    r.expect("RH.modules.Auras.containers.others.frame.refreshes >= 3", "1.1.0: the second row refreshes with the target")
     r.expect("#RogueHUDDB.diag.aura > 0", "diag: aura snapshot on target UNIT_AURA")
     r.expect("RH.cd.shank.cooling == false and RH.modules.Reminders.layers.shank.shown", "shank suggested")
     r.do("""
@@ -2712,6 +2732,74 @@ RogueHUD_BackhandCharDB = {BH_CHAR}
     r.check()
 
 
+def float_runs():
+    """1.1.0: floating damage over the target, with the spell worked out from our casts, bleeds, school."""
+    FT = "RH.modules.FloatText"
+    last = f"{FT}.live[#{FT}.live]"
+    r = Run("floating damage", lang="en")
+    r.do(LOGIN + 'STATE.target = true; Fire("PLAYER_TARGET_CHANGED"); inCombat = true; Fire("PLAYER_REGEN_DISABLED")')
+    r.lua.globals().RH = r.ns
+    r.expect(f"#{FT}.pool == {FT}.MAX and #{FT}.live == 0", "a pool of entries, none in flight")
+    # A strike, then its hit: the strike's icon, gold and big when critical, the amount written though secret.
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1752); Advance(0.2); Fire("UNIT_COMBAT", "target", "WOUND", "CRITICAL", MakeSecret(806), 1)')
+    r.expect(f"#{FT}.live == 1 and {last}.kind == 'crit' and {last}.tex == RH.SpellTexture(1752) and {last}.num.text == '<secret>'"
+             f" and {last}.icon.shown ~= false and {FT}.driver.shown", "strike + critical hit: icon, gold, amount")
+    # The next swing is white: the strike was used once.
+    r.do('Advance(0.1); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(138), 1)')
+    r.expect(f"{last}.kind == 'white' and {last}.tex == nil", "a strike counts for one hit only")
+    # The hit came before the cast event: the cast still claims it.
+    r.do('Advance(1); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(500), 1); Advance(0.1); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 16511)')
+    r.expect(f"{last}.kind == 'hit' and {last}.tex == RH.SpellTexture(16511)", "cast event just after its hit")
+    # A Nature hit alone is a poison; an avoid after a strike is written out.
+    r.do('Advance(1); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(96), 8)')
+    r.expect(f"{last}.kind == 'poison' and {last}.tex == {FT}.POISON_ICON", "Nature: poison")
+    r.do('Advance(1); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1752); Fire("UNIT_COMBAT", "target", "DODGE", "", nil, 1)')
+    r.expect(f"{last}.kind == 'avoid' and {last}.num.text == 'Dodge' and {last}.tex == RH.SpellTexture(1752)", "avoid with its strike")
+    # A Physical hit on one of our bleeds' ticks.
+    r.do(f"""Advance(1); local M = RH.modules.Kill.Model; M.dots[RH.modules.Kill.TargetId()] = {{ rupture = M.NewDot("rupture", 1943, 600, 10, 3, GetTime() - 4.1) }}; Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(164), 1)""")
+    r.expect(f"{last}.kind == 'tick' and {last}.tex == RH.SpellTexture(1943)", "bleed tick on its schedule")
+    r.do('RH.modules.Kill.Model.dots = {}')
+    # Everything fades out and the driver stops.
+    r.do("Advance(2.5)")
+    r.expect(f"#{FT}.live == 0 and not {FT}.driver.shown and #{FT}.pool == {FT}.MAX", "entries fade out and return to the pool")
+    # In a group: unattributed hits grey, unattributed avoids hidden, Nature not taken for a poison.
+    r.do('STATE.inGroup = true; Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(522), 1); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(80), 8)')
+    r.expect(f"#{FT}.live == 2 and {FT}.live[1].kind == 'other' and {FT}.live[2].kind == 'other' and {FT}.live[1].tex == nil", "group: others' hits grey")
+    r.do('Fire("UNIT_COMBAT", "target", "PARRY", "", nil, 1)')
+    r.expect(f"#{FT}.live == 2", "group: an avoid that may not be ours is not shown")
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1752); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(400), 1)')
+    r.expect(f"{last}.kind == 'hit'", "group: our strike still has its icon")
+    r.do(f'STATE.inGroup = false; Advance(3)')
+    # Settings: column path, icon and name, off.
+    r.do('RogueHUDDB.floatPath = "column"; RogueHUDDB.floatLabel = "name"; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1752); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(400), 1)')
+    r.expect(f"{last}.x == 60 and {last}.vx == 0 and {last}.lbl.shown ~= false and {last}.lbl.text == RH.SpellName(1752)",
+             "column on the right, with the spell's name")
+    r.do('RogueHUDDB.floatPath = "fan"; RogueHUDDB.floatLabel = "icon"; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1752); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(400), 1)')
+    r.expect(f"{last}.vx ~= 0 and {last}.lbl.shown == false", "fan, icon only")
+    r.do(f'Advance(3); RogueHUDDB.floatDamage = false; Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(400), 1)')
+    r.expect(f"#{FT}.live == 0", "off: nothing shown")
+    r.do('RogueHUDDB.floatDamage = true')
+    # Over the nameplate when the target has one.
+    r.do('PLATE = CreateFrame("Frame"); C_NamePlate.GetNamePlateForUnit = function(u) if u == "target" then return PLATE end end')
+    r.do('Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(400), 1)')
+    r.expect(f"{last}.anchor == PLATE and {last}.points[1][2] == PLATE", "anchored over the target's nameplate")
+    # The game's numbers: a game setting, changed on our check box only, out of combat.
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED")')
+    r.expect(f"{FT}.GameNumbersShown() == nil", "no such setting on this client: nothing to change")
+    r.do('CVARS.floatingCombatTextCombatDamage_v2 = "1"; CVARS.floatingCombatTextCombatLogPeriodicSpells_v2 = "1"')
+    r.expect(f"{FT}.GameNumbersShown() == true and {FT}.SetGameNumbers(false) == true and CVARS.floatingCombatTextCombatDamage_v2 == '0'"
+             f" and CVARS.floatingCombatTextCombatLogPeriodicSpells_v2 == '0' and {FT}.GameNumbersShown() == false",
+             "the game's numbers turned off on request")
+    r.do('CVAR_LOCKED = { floatingCombatTextCombatDamage_v2 = true }')
+    r.expect(f"{FT}.SetGameNumbers(true) == false", "a refused setting is reported")
+    r.do('CVAR_LOCKED = nil')
+    # Preview.
+    r.do(f'Advance(3); RH.slashCommands.test(""); Advance(0.3)')
+    r.expect(f"#{FT}.live >= 1", "/rhud test previews the floating damage")
+    r.do("Advance(9)")
+    r.expect(f"#{FT}.live == 0", "preview over")
+
+
 def licence_runs():
     """0.9.0: GPL-3.0-or-later, credits, adapted-file header."""
     def read(name):
@@ -2722,7 +2810,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.0.5" not in read("RogueHUD.toc"):
+    if "## Version: 1.1.0" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -3075,6 +3163,7 @@ if __name__ == "__main__":
     kill_rotation_english_runs()
     hud_language_runs()
     options_tabs_runs()
+    float_runs()
     licence_runs()
     s = static_review()
     print("static review, lines to inspect by hand:", len(s))

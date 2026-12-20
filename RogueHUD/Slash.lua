@@ -243,6 +243,7 @@ function commands.test(arg)
     ns.modules.Shields.SetTest(true)
     ns.modules.RotationUI.SetTest(true)
     ns.modules.Kill.SetTest(true, 1)
+    if ns.modules.FloatText then ns.modules.FloatText.Demo() end
     if C_Timer and C_Timer.After then
         C_Timer.After(10, function()
             if ns.modules.Edit.active then return end

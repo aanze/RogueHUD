@@ -12,6 +12,9 @@ local BLEED_SIZE, GAP = 44, 5
 -- Hemorrhage, Rupture, Garrote and Death Mark can all be up at once.
 local BLEED_MAX, CC_MAX = 4, 2
 local SND_SIZE = 30
+-- Second row under the target's icons: my other debuffs (poisons, green)
+-- first, then the debuffs others put on the target (grey), one flow.
+local OTHER_GAP, MYPOISON_MAX, OTHERS_MAX = 3, 3, 7
 
 A.status = { bleeds = "absent", cc = "absent", snd = "absent" }
 
@@ -58,6 +61,8 @@ local function styleButton(button, kind, size)
     local bg = button:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     if kind == "cc" then bg:SetColorTexture(0.063, 0.118, 0.204, 0.82)
+    elseif kind == "poison" then bg:SetColorTexture(0.063, 0.125, 0.071, 0.85)
+    elseif kind == "other" then bg:SetColorTexture(0.082, 0.09, 0.11, 0.85)
     elseif kind == "snd" then bg:SetColorTexture(COL.back[1], COL.back[2], COL.back[3], COL.back[4])
     else bg:SetColorTexture(0.235, 0.055, 0.047, 0.82) end
     local icon = button:CreateTexture(nil, "ARTWORK")
@@ -69,6 +74,8 @@ local function styleButton(button, kind, size)
     for i = 1, 4 do border[i] = button:CreateTexture(nil, "OVERLAY", nil, 7) end
     local r, g, b, a
     if kind == "cc" then r, g, b, a = 0.494, 0.651, 0.839, 0.7
+    elseif kind == "poison" then r, g, b, a = 0.486, 0.761, 0.416, 0.7
+    elseif kind == "other" then r, g, b, a = 0.553, 0.569, 0.608, 0.6
     elseif kind == "snd" then r, g, b, a = COL.line[1], COL.line[2], COL.line[3], COL.line[4]   -- same as the cooldown icons
     else r, g, b, a = 0.788, 0.278, 0.239, 0.75 end
     for i = 1, 4 do border[i]:SetColorTexture(r, g, b, a) end
@@ -103,12 +110,13 @@ local function styleButton(button, kind, size)
     else
         note(kind, "cooldown", "no Cooldown frame")
     end
-    local fsize = kind == "snd" and 12 or 15
+    local small = size < 30
+    local fsize = (kind == "snd" or small) and (small and 11 or 12) or 15
     local dur = textParent:CreateFontString(nil, "OVERLAY")
     if not pcall(dur.SetFont, dur, C.FONT, fsize, "OUTLINE") then dur:SetFontObject("NumberFontNormalSmall") end
     dur:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 1)
     local count = textParent:CreateFontString(nil, "OVERLAY")
-    if not pcall(count.SetFont, count, C.FONT, 11, "OUTLINE") then count:SetFontObject("NumberFontNormalSmall") end
+    if not pcall(count.SetFont, count, C.FONT, small and 10 or 11, "OUTLINE") then count:SetFontObject("NumberFontNormalSmall") end
     count:SetPoint("TOPLEFT", button, "TOPLEFT", 2, -1)
     if not pcall(button.SetDurationText, button, dur, {}) then
         if not try(kind, "text", button.SetDurationText, button, dur) then dur:Hide() end
@@ -148,7 +156,11 @@ end
 -- made inside AddAuraGroup and take the container's level then), group added;
 -- the unit is set and the container enabled once the block is built.
 A.containers = {}
-local function makeContainer(name, parent, filter, ids, max, size, kind, anchor)
+-- groups: list of { key, filter, filters (candidate filters), max, kind,
+-- size, gap, index }; one flow, in list order.
+local function makeContainer(name, parent, filter, ids, max, size, kind, anchor, groups)
+    groups = groups or { { key = "rhud" .. name, filter = filter, max = max, kind = kind, size = size, gap = GAP,
+        filters = { includeSpellIDs = ids, isFromPlayerOrPlayerPet = true } } }
     local info = { kind = kind, filter = filter }
     A.containers[name] = info
     loadContainerAddon()
@@ -168,22 +180,30 @@ local function makeContainer(name, parent, filter, ids, max, size, kind, anchor)
     Call(f.SetSize, f, size, size)
     anchor(f)
     Call(f.SetFrameLevel, f, (Num(Call(parent.GetFrameLevel, parent)) or 1) + 5)
-    local added, err = pcall(f.AddAuraGroup, f, "rhud" .. name, filter, {
-        maxFrameCount = max,
-        candidateFilters = { includeSpellIDs = ids, isFromPlayerOrPlayerPet = true },
-        sortMethod = AuraContainerSortMethod.ExpirationOnly,
-        layout = { elementWidth = size, elementHeight = size, elementSpacing = GAP },
-        initializeFrame = initializer(kind, size),
-    })
-    if not added then
-        info.err = "AddAuraGroup: " .. (IsSecret(err) and "secret" or tostring(err))
-        Call(f.SetEnabled, f, false)
-        Call(f.Hide, f)
-        return nil
+    info.groups = {}
+    for i, g in ipairs(groups) do
+        local added, err = pcall(f.AddAuraGroup, f, g.key, g.filter, {
+            maxFrameCount = g.max,
+            candidateFilters = g.filters,
+            sortMethod = AuraContainerSortMethod.ExpirationOnly,
+            layout = { elementWidth = g.size, elementHeight = g.size, elementSpacing = g.gap,
+                groupSpacing = g.gap, layoutIndex = i },
+            initializeFrame = initializer(g.kind, g.size),
+        })
+        if not added then
+            info.err = "AddAuraGroup " .. g.key .. ": " .. (IsSecret(err) and "secret" or tostring(err))
+            if i == 1 then
+                Call(f.SetEnabled, f, false)
+                Call(f.Hide, f)
+                return nil
+            end
+        else
+            info.groups[#info.groups + 1] = g.key
+        end
     end
     info.created = true
     info.frame = f
-    info.group = "rhud" .. name
+    info.group = info.groups[1]
     return f
 end
 
@@ -192,7 +212,7 @@ end
 -- One group cannot be ordered by spell: within the bleeds group the order is
 -- by expiration (soonest first), not Hemorrhage / Rupture / Garrote.
 ---------------------------------------------------------------------------
-local bleeds, cc
+local bleeds, cc, others
 
 ---------------------------------------------------------------------------
 -- Slice and Dice: fixed slot nearest the centre on the player's icon row.
@@ -202,6 +222,30 @@ local snd, sndHolder, sndFallback
 
 -- Target icon size: 44 px when bleeds + crowd control fit the column, smaller
 -- otherwise (fixed at build: the buttons are sized by their initializer).
+-- Second-row icon size: 10 icons across the column, at most 26 px.
+function A.OtherIconSize(width)
+    local fit = math.floor((width + OTHER_GAP) / (MYPOISON_MAX + OTHERS_MAX)) - OTHER_GAP
+    return math.max(16, math.min(26, fit))
+end
+
+-- Which groups of the second row are on (settings; out of combat only).
+function A.ApplyOthers()
+    local info = A.containers.others
+    local f = info and info.frame
+    if not f then return true end
+    if ns.InCombat() then return false end
+    local db = ns.db
+    local mine, theirs = db.foePoisons ~= false, db.foeOthers ~= false
+    for _, key in ipairs(info.groups) do
+        local on = (key == "rhudmypoisons" and mine) or (key == "rhudothers" and theirs)
+        Call(f.SetAuraGroupEnabled, f, key, on and true or false)
+    end
+    local any = mine or theirs
+    Call(f.SetEnabled, f, any)
+    if any then Call(f.Show, f) Call(f.UpdateAllAuras, f) else Call(f.Hide, f) end
+    return true
+end
+
 function A.TargetIconSize(width)
     local n = BLEED_MAX + CC_MAX
     local fit = math.floor((width + GAP) / n) - GAP
@@ -238,6 +282,22 @@ local function build()
         function(f) f:SetPoint("TOPLEFT", foe.icons, "TOPLEFT", BLEED_MAX * (size + GAP), 0) end)
     if cc then A.status.cc = "natif" end
 
+    -- Second row: my poisons (any of my debuffs that is not a bleed or a
+    -- crowd control), then everybody else's debuffs.
+    local osize = A.OtherIconSize(ns.db.width or 300)
+    A.otherIconSize = osize
+    local mineOnly = {}
+    for id in pairs(ns.BLEED_IDS) do mineOnly[id] = true end
+    for id in pairs(ns.CC_IDS) do mineOnly[id] = true end
+    others = makeContainer("others", foe.icons, nil, nil, nil, osize, "other",
+        function(f) f:SetPoint("TOPLEFT", foe.icons, "BOTTOMLEFT", 0, -4) end, {
+            { key = "rhudmypoisons", filter = "HARMFUL|PLAYER", max = MYPOISON_MAX, kind = "poison", size = osize, gap = OTHER_GAP,
+              filters = { excludeSpellIDs = mineOnly, isFromPlayerOrPlayerPet = true } },
+            { key = "rhudothers", filter = "HARMFUL", max = OTHERS_MAX, kind = "other", size = osize, gap = OTHER_GAP,
+              filters = { isFromPlayerOrPlayerPet = false } },
+        })
+    A.status.others = others and "natif" or "absent"
+
     -- Same size as the cooldown icons of the row (Cooldowns.IconSize).
     local CDM = ns.modules.Cooldowns
     local sndSize = CDM and CDM.IconSize and CDM.IconSize() or SND_SIZE
@@ -273,6 +333,7 @@ end
 local function refreshTarget()
     if bleeds then Call(bleeds.UpdateAllAuras, bleeds) end
     if cc then Call(cc.UpdateAllAuras, cc) end
+    if others then Call(others.UpdateAllAuras, others) end
 end
 A.RefreshTarget = refreshTarget
 local lastTargetRefresh = 0
@@ -318,6 +379,8 @@ end
 ns.Listen("BUILT", function()
     enable(bleeds, "target")
     enable(cc, "target")
+    enable(others, "target")
+    A.ApplyOthers()
     enable(snd, "player")
     readSnd()
 end)

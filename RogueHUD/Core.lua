@@ -1,6 +1,6 @@
 -- RogueHUD core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "1.0.5"
+ns.VERSION = "1.1.0"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 -- Written once the saved language is known (ADDON_LOADED, see below): the
@@ -154,6 +154,11 @@ ns.DEFAULTS = {
     killOwnNumbers = false,  --   use our own numbers even when DoesItDiePlus is loaded
     shields = true,          -- absorb shields: thin line on the player / target bars
     shieldsNumber = true,    --   and the amount in the middle of the bar
+    foeOthers = true,        -- second row under the target: debuffs from others
+    foePoisons = true,       --   and my poisons first (green)
+    floatDamage = true,      -- our floating damage over the target (FloatText.lua)
+    floatPath = "fan",       --   "fan" or "column"
+    floatLabel = "icon",     --   "icon" or "name" (icon and spell name)
     width = 300,             -- side columns: 250, 300 or 340
     scale = 1,
     x = 0, y = 190,          -- offset of the block's bottom centre from the screen's bottom centre
@@ -613,6 +618,7 @@ local function deferred(key, fn)
     return ns.OutOfCombat(key, fn)
 end
 function ns.Apply.layout() return deferred("layout", function() ns.modules.Console.Layout() end) end
+function ns.Apply.targetDebuffs() return deferred("targetDebuffs", function() ns.modules.Auras.ApplyOthers() end) end
 function ns.Apply.skin()
     return deferred("skin", function()
         ns.modules.Bars.ApplyAll()

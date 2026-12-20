@@ -2,7 +2,7 @@
 ## Title: RogueHUD
 ## Notes: Single player / target block for rogues (WoW Forever)
 ## Notes-frFR: Bloc unique joueur / cible pour voleur (WoW Forever)
-## Version: 1.0.5
+## Version: 1.1.0
 ## X-License: GPL-3.0-or-later
 ## SavedVariables: RogueHUDDB, RogueHUD_BackhandDB
 ## SavedVariablesPerCharacter: RogueHUDCharDB, RogueHUD_BackhandCharDB
@@ -49,6 +49,7 @@ RotationUI.lua
 Kill.lua
 KillModel.lua
 Parity.lua
+FloatText.lua
 Reminders.lua
 BagGuard.lua
 Poisons.lua

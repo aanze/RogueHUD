@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette effets de groupe et dégâts flottants</title>
+<meta name="claude:search" content="Maquette interactive pour un addon de voleur sur WoW Forever, en deux parties. La première montre où afficher sur la cible les effets posés par les autres joueurs du groupe, à côté des saignements du voleur. La seconde simule des dégâts flottants au-dessus d'un ennemi, avec l'icône du sort, des critiques plus gros et dorés, les tics de saignement et les esquives. Fond sombre de jeu, accents or et rouge, boutons de variantes au-dessus de chaque scène.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #0d0f13; --bone: #ebe6dc; --mute: #8d919b; --gold: #e3bd5b; --blood: #c9473d;
+  --steel: #7ea6d6; --venom: #7cc26a; --line: rgba(235, 230, 220, .18); --back: rgba(9, 11, 15, .8);
+  --hud: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ink); color: var(--bone); font: 16px/1.55 var(--body); overflow-x: clip; }
+main { max-width: 1240px; margin: 0 auto; padding: 28px 18px 64px; }
+h1 { font: 600 40px/1.05 var(--hud); margin: 0 0 8px; }
+h2 { font: 600 30px/1.1 var(--hud); margin: 48px 0 6px; }
+h3 { font: 600 19px/1.2 var(--hud); margin: 18px 0 6px; color: var(--gold); }
+p { max-width: 72ch; margin: 6px 0; }
+.lead { color: var(--mute); }
+.note { font-size: 14px; color: var(--mute); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin: 16px 0 12px; }
+.group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.group > span { color: var(--mute); font-size: 14px; }
+.seg { display: flex; flex-wrap: wrap; border: 1px solid var(--line); }
+button { font: 500 15px/1 var(--body); color: var(--bone); background: transparent; border: 0; padding: 0 14px; min-height: 44px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+button:hover { background: rgba(235, 230, 220, .07); }
+button[aria-pressed="true"] { background: var(--bone); color: var(--ink); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* Scenes: a fixed-size game picture scaled to the page width. */
+.stage { position: relative; width: 100%; border: 1px solid var(--line); overflow: hidden; background: #000; }
+.stage.s1 { aspect-ratio: 1280 / 500; }
+.stage.s2 { aspect-ratio: 860 / 470; }
+.scene { position: absolute; left: 0; top: 0; width: 1280px; transform-origin: 0 0; overflow: hidden; font-family: var(--hud); font-variant-numeric: tabular-nums; }
+.s1 .scene { height: 500px; } .s2 .scene { width: 860px; height: 470px; }
+.sky { position: absolute; inset: 0; background:
+  radial-gradient(62% 40% at 52% 40%, rgba(214, 150, 96, .2), transparent 70%),
+  linear-gradient(#131924 0%, #222734 40%, #3b3238 50%, #16181d 50.3%, #0a0b0e 100%); }
+
+/* --- target side of the HUD (scene 1, drawn at 1.7x) --- */
+.side { position: absolute; left: 50%; top: 80px; width: 300px; transform: translateX(-50%) scale(2.3); transform-origin: 50% 0; }
+.head { display: flex; align-items: baseline; gap: 6px; height: 18px; font-size: 14px; }
+.head b { font-weight: 600; } .head i { font-style: normal; color: var(--mute); margin-left: auto; font-size: 12px; }
+.bar { position: relative; height: 26px; background: rgba(9, 11, 15, .85); border: 1px solid rgba(235, 230, 220, .25); margin-top: 3px; }
+.bar > b { position: absolute; inset: 0 auto 0 0; width: 58%; background: linear-gradient(#d64d42, #a6352d); }
+.bar > span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; font-weight: 600; text-shadow: 0 1px 2px #000, 0 0 2px #000; }
+.sub { position: relative; height: 10px; background: rgba(9, 11, 15, .85); border: 1px solid rgba(235, 230, 220, .2); margin-top: 3px; }
+.sub > b { position: absolute; inset: 0 auto 0 0; width: 72%; background: linear-gradient(#c8a74e, #9c7f33); }
+.row { display: flex; gap: 5px; margin-top: 6px; }
+.row.others { gap: 3px; margin-top: 4px; }
+.above { position: absolute; right: 0; top: -26px; display: flex; gap: 3px; }
+
+.ico { position: relative; width: 44px; height: 44px; border: 1px solid; flex: none; overflow: hidden; }
+.ico svg { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); }
+.ico .sw { position: absolute; inset: 1px; }
+.ico .t { position: absolute; right: 2px; bottom: 0; font-size: 15px; font-weight: 600; text-shadow: 0 0 2px #000, 0 1px 2px #000; }
+.ico .c { position: absolute; left: 2px; top: 0; font-size: 11px; font-weight: 600; text-shadow: 0 0 2px #000; }
+.ico.bleed { background: #3c0e0c; border-color: rgba(201, 71, 61, .8); color: #f08277; }
+.ico.cc { background: #101e34; border-color: rgba(126, 166, 214, .75); color: #9cc0ea; }
+.ico.oth { width: 26px; height: 26px; background: #15171c; border-color: rgba(141, 145, 155, .6); color: #c4c7ce; }
+.ico.oth.mine { border-color: rgba(124, 194, 106, .7); color: #a6dc95; background: #102012; }
+.ico.oth .t { font-size: 11px; right: 1px; }
+.ico.oth .c { font-size: 10px; }
+.ico.oth svg { inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); }
+
+/* --- scene 2: the mob, its plate, the floating text --- */
+.mob { position: absolute; left: 345px; top: 225px; width: 170px; height: 230px; }
+.mob svg { width: 100%; height: 100%; }
+.plate { position: absolute; left: 330px; top: 189px; width: 200px; }
+.plate .nm { font-size: 14px; text-align: center; text-shadow: 0 1px 2px #000; }
+.plate .hp { height: 9px; border: 1px solid rgba(235, 230, 220, .3); background: rgba(9, 11, 15, .85); margin-top: 2px; }
+.plate .hp b { display: block; height: 100%; width: 64%; background: linear-gradient(#d64d42, #a6352d); }
+.mini { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); width: 620px; display: flex; gap: 20px; }
+.mini > div { flex: 1; }
+.fly { position: absolute; display: flex; align-items: center; gap: 6px; white-space: nowrap; pointer-events: none;
+  text-shadow: 0 0 3px #000, 0 2px 3px #000; font-weight: 700; will-change: transform, opacity; }
+.fly .i { width: 1em; height: 1em; border: 1px solid; flex: none; position: relative; background: #15171c; }
+.fly .i svg { position: absolute; inset: 1px; width: calc(100% - 2px); height: calc(100% - 2px); }
+.fly.crit { color: var(--gold); }
+.fly.crit .n::after { content: ""; }
+.fly .lbl { font-weight: 600; font-size: .62em; color: var(--bone); opacity: .85; letter-spacing: .02em; }
+.fly.who { opacity: .6; }
+@keyframes pop { 0% { transform: translate(-50%, 0) scale(1.7); } 18% { transform: translate(-50%, -4px) scale(1); } 100% { transform: translate(-50%, -6px) scale(1); } }
+
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px 28px; margin-top: 18px; }
+.legend { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.legend li { display: flex; gap: 10px; align-items: baseline; }
+.legend b { flex: none; width: 7.5em; font: 600 17px/1.2 var(--hud); }
+.box { border-left: 2px solid var(--gold); padding: 2px 0 2px 14px; margin-top: 14px; }
+@media (prefers-reduced-motion: reduce) { .fly { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Effets du groupe et dégâts flottants</h1>
+<p class="lead">Deux propositions avant de coder, à choisir avec les boutons au-dessus de chaque scène. Les chiffres, sorts et durées sont des exemples.</p>
+
+<h2>1. Les effets des autres sur la cible</h2>
+<p>Aujourd'hui, la rangée sous la cible ne montre que tes saignements et tes contrôles. Les effets posés par le groupe (Fracasser armure, malédictions, ralentissements, effets des PNJ) viendraient en plus, plus petits et en gris pour ne pas les confondre avec les tiens. Le jeu les affiche lui-même via son conteneur natif, donc ils marchent en combat, avec balayage, durée et nombre de charges.</p>
+<div class="controls">
+  <div class="group"><span>Place</span><div class="seg" id="place">
+    <button data-v="row" aria-pressed="true">Deuxième rangée (recommandé)</button>
+    <button data-v="above">Au-dessus de la barre</button>
+  </div></div>
+  <div class="group"><span>Mes poisons</span><div class="seg" id="poi">
+    <button data-v="0" aria-pressed="true">Non</button>
+    <button data-v="1">Oui, liseré vert</button>
+  </div></div>
+</div>
+<div class="stage s1"><div class="scene" id="sc1"><div class="sky"></div>
+  <div class="side">
+    <div class="above" id="above"></div>
+    <div class="head"><b>Ogre Mosh'Ogg</b><span>42</span><i>élite</i></div>
+    <div class="bar"><b></b><span>4 812 / 8 300</span></div>
+    <div class="sub"><b></b></div>
+    <div class="row" id="mine"></div>
+    <div class="row others" id="others"></div>
+  </div>
+</div></div>
+<div class="cols">
+  <div>
+    <h3>Deuxième rangée</h3>
+    <p>Une rangée d'icônes de 26 px sous tes saignements, jusqu'à 10 effets, triés par fin la plus proche. Le bloc grandit de 30 px vers le bas seulement quand la cible porte un effet d'un autre.</p>
+  </div>
+  <div>
+    <h3>Au-dessus de la barre</h3>
+    <p>Petites icônes alignées à droite sur la ligne du nom, comme l'ancien cadre de cible. Rien ne bouge en dessous, mais la place est limitée à 6 effets et le nom peut être raccourci.</p>
+  </div>
+</div>
+<p class="note">Limite du jeu : on ne sait pas qui a posé l'effet. Pas de couleur par classe, et un effet de PNJ apparaît comme celui d'un joueur.</p>
+
+<h2>2. Dégâts flottants avec le sort</h2>
+<p>Les chiffres du jeu au-dessus de l'ennemi seraient coupés et remplacés par les nôtres : l'icône du sort devant le chiffre, les critiques plus gros, dorés et avec un rebond, les tics de saignement plus petits en rouge, les poisons en vert, les coups blancs discrets, les esquives et parades écrites.</p>
+<div class="controls">
+  <div class="group"><span>Trajet</span><div class="seg" id="path">
+    <button data-v="fan" aria-pressed="true">Éventail</button>
+    <button data-v="col">Colonne à droite</button>
+  </div></div>
+  <div class="group"><span>Nom du sort</span><div class="seg" id="lbl">
+    <button data-v="0" aria-pressed="true">Icône seule</button>
+    <button data-v="1">Icône et nom</button>
+  </div></div>
+  <div class="group"><span>Situation</span><div class="seg" id="grp">
+    <button data-v="solo" aria-pressed="true">Seul</button>
+    <button data-v="group">En groupe</button>
+  </div></div>
+</div>
+<div class="stage s2"><div class="scene" id="sc2"><div class="sky"></div>
+  <div class="mob"><svg viewBox="0 0 170 230" aria-hidden="true">
+    <ellipse cx="85" cy="222" rx="70" ry="8" fill="#000" opacity=".5"/>
+    <path d="M40 220 L52 150 Q30 120 38 86 Q46 50 85 46 Q124 50 132 86 Q140 120 118 150 L130 220 L104 220 L96 168 L74 168 L66 220 Z" fill="#3a3f35"/>
+    <circle cx="85" cy="34" r="24" fill="#4a5142"/>
+    <path d="M20 96 Q8 140 26 170 L38 164 Q28 136 40 104 Z M150 96 Q162 140 144 170 L132 164 Q142 136 130 104 Z" fill="#323729"/>
+    <circle cx="76" cy="30" r="3" fill="#e3bd5b"/><circle cx="94" cy="30" r="3" fill="#e3bd5b"/>
+  </svg></div>
+  <div class="plate"><div class="nm">Ogre Mosh'Ogg</div><div class="hp"><b></b></div></div>
+  <div id="fx"></div>
+</div></div>
+<div class="cols">
+  <div>
+    <h3>Ce que le jeu donne</h3>
+    <ul class="legend">
+      <li><b>Montant</b><span>Lisible à l'écran mais scellé : on peut l'écrire, pas le comparer. Pas de « plus gros coup », pas de total par sort.</span></li>
+      <li><b>Critique</b><span>Lisible : taille, couleur et rebond possibles.</span></li>
+      <li><b>Évités</b><span>Esquive, parade, raté, absorbé, résisté : lisibles.</span></li>
+      <li><b>École</b><span>Physique, nature… : lisible la plupart du temps.</span></li>
+      <li><b>Sort</b><span>Non fourni. Déduit : un coup juste après ton lancer prend son icône, un coup physique au rythme d'un de tes saignements est un tic, un coup nature est un poison, le reste est un coup blanc.</span></li>
+    </ul>
+  </div>
+  <div>
+    <h3>En groupe</h3>
+    <p>Le jeu signale tous les coups reçus par la cible, sans dire qui frappe. En groupe, les coups des autres arrivent donc aussi, et la déduction du sort peut se tromper.</p>
+    <p>Proposition : en groupe, les coups qui ne correspondent à aucun de tes lancers ou saignements s'affichent petits et gris, sans icône (scène « En groupe »). Variante possible : ne rien afficher en groupe.</p>
+    <div class="box"><p>Il faut couper les chiffres du jeu au-dessus des ennemis. Un bouton dans nos réglages le ferait sur ton clic, si le jeu laisse un addon changer ce réglage (à vérifier en jeu). Sinon : Options, Combat, décocher les dégâts sur la cible.</p></div>
+  </div>
+</div>
+<p class="note">Point d'ancrage : la plaque de l'ennemi ciblé, qui doit donc être affichée. Sans plaque, les chiffres montent au-dessus de la barre de la cible dans notre bloc.</p>
+</main>
+
+<script>
+{
+const ICONS = {
+  hemo: ['#c9473d', '<path d="M12 3 C8 9 6 12 6 15 a6 6 0 0 0 12 0 C18 12 16 9 12 3Z" fill="currentColor"/>'],
+  rup: ['#c9473d', '<path d="M5 19 L19 5 M8 5 L19 16 M5 10 L14 19" stroke="currentColor" stroke-width="2.4" fill="none"/>'],
+  gar: ['#c9473d', '<path d="M4 12 Q12 4 20 12 Q12 20 4 12Z" stroke="currentColor" stroke-width="2.2" fill="none"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/>'],
+  ks: ['#7ea6d6', '<path d="M12 3 L14 10 L21 12 L14 14 L12 21 L10 14 L3 12 L10 10Z" fill="currentColor"/>'],
+  sunder: ['#8d919b', '<path d="M6 4 H18 V12 Q18 18 12 21 Q6 18 6 12Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 8 L15 16" stroke="currentColor" stroke-width="2"/>'],
+  swp: ['#8d919b', '<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 5 V12 L17 15" stroke="currentColor" stroke-width="2" fill="none"/>'],
+  agony: ['#8d919b', '<path d="M6 18 Q12 2 18 18 M9 13 H15" stroke="currentColor" stroke-width="2.2" fill="none"/>'],
+  frost: ['#8d919b', '<path d="M12 3 V21 M4 7.5 L20 16.5 M4 16.5 L20 7.5" stroke="currentColor" stroke-width="2"/>'],
+  shout: ['#8d919b', '<path d="M5 9 H9 L15 4 V20 L9 15 H5Z" fill="currentColor"/>'],
+  dp: ['#7cc26a', '<path d="M12 3 Q18 10 18 14 a6 6 0 0 1 -12 0 Q6 10 12 3Z M10 13 h4" fill="currentColor"/>'],
+  cp: ['#7cc26a', '<path d="M6 18 L18 6 M10 18 H18 V10" stroke="currentColor" stroke-width="2.4" fill="none"/>'],
+  ss: ['#e3bd5b', '<path d="M5 19 L16 8 L19 5 L16 5 L5 16Z M7 17 L4 20" stroke="currentColor" stroke-width="1.8" fill="currentColor"/>'],
+  evis: ['#e3bd5b', '<path d="M4 20 L20 4 M4 4 L20 20" stroke="currentColor" stroke-width="2.8"/>'],
+  ghost: ['#e3bd5b', '<path d="M7 20 V10 a5 5 0 0 1 10 0 V20 L14.5 18 L12 20 L9.5 18Z" fill="currentColor"/>'],
+  white: ['#8d919b', '<path d="M6 18 L18 6" stroke="currentColor" stroke-width="2.6"/>'],
+};
+const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true" style="color:${ICONS[k][0]}">${ICONS[k][1]}</svg>`;
+
+function fit(stage) {
+  const sc = stage.querySelector('.scene');
+  const s = stage.clientWidth / (stage.classList.contains('s2') ? 860 : 1280);
+  sc.style.transform = `scale(${s})`;
+}
+const stages = [...document.querySelectorAll('.stage')];
+const ro = new ResizeObserver(() => stages.forEach(fit));
+stages.forEach(st => ro.observe(st));
+
+function seg(id, cb) {
+  const el = document.getElementById(id);
+  el.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    el.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    cb(b.dataset.v);
+  });
+  return el.querySelector('[aria-pressed="true"]').dataset.v;
+}
+
+/* ---------- scene 1 ---------- */
+const S1 = { place: 'row', poi: '0' };
+const MINE = [
+  { k: 'hemo', cls: 'bleed', dur: 15, left: 9 },
+  { k: 'rup', cls: 'bleed', dur: 16, left: 12 },
+  { k: 'gar', cls: 'bleed', dur: 18, left: 5 },
+  { k: 'ks', cls: 'cc', dur: 6, left: 3 },
+];
+const OTHERS = [
+  { k: 'sunder', dur: 30, left: 22, c: 5 },
+  { k: 'swp', dur: 18, left: 11 },
+  { k: 'agony', dur: 24, left: 17 },
+  { k: 'frost', dur: 9, left: 4 },
+  { k: 'shout', dur: 30, left: 26 },
+];
+const POISONS = [ { k: 'dp', dur: 12, left: 8, c: 3, mine: true }, { k: 'cp', dur: 12, left: 10, mine: true } ];
+let t0 = performance.now();
+function iconHTML(a, cls, left) {
+  const frac = Math.max(0, 1 - left / a.dur);
+  const t = left >= 1 ? Math.ceil(left) : '';
+  return `<div class="ico ${cls}">${svg(a.k)}<div class="sw" style="background:conic-gradient(rgba(4,5,7,.84) ${frac * 360}deg, transparent 0)"></div>`
+    + (a.c ? `<span class="c">${a.c}</span>` : '') + `<span class="t">${t}</span></div>`;
+}
+function left(a, now) { const l = a.left - (now - t0) / 1000; return ((l % a.dur) + a.dur) % a.dur; }
+function draw1(now) {
+  document.getElementById('mine').innerHTML = MINE.map(a => iconHTML(a, a.cls, left(a, now))).join('');
+  let list = OTHERS.slice();
+  if (S1.poi === '1') list = POISONS.concat(list);
+  list = list.map(a => ({ a, l: left(a, now) })).sort((x, y) => x.l - y.l);
+  const html = list.slice(0, S1.place === 'row' ? 10 : 6).map(({ a, l }) => iconHTML(a, 'oth' + (a.mine ? ' mine' : ''), l)).join('');
+  document.getElementById('others').innerHTML = S1.place === 'row' ? html : '';
+  document.getElementById('above').innerHTML = S1.place === 'above' ? html : '';
+  document.querySelector('.head i').style.visibility = S1.place === 'above' ? 'hidden' : 'visible';
+}
+S1.place = seg('place', v => S1.place = v);
+S1.poi = seg('poi', v => S1.poi = v);
+
+/* ---------- scene 2 ---------- */
+const S2 = { path: 'fan', lbl: '0', grp: 'solo' };
+S2.path = seg('path', v => S2.path = v);
+S2.lbl = seg('lbl', v => S2.lbl = v);
+S2.grp = seg('grp', v => S2.grp = v);
+const NAMES = { ss: 'Attaque pernicieuse', hemo: 'Hémorragie', ghost: 'Frappe fantomatique', evis: 'Éviscération', rup: 'Rupture', gar: 'Garrot', dp: 'Poison mortel', white: '' };
+const fx = document.getElementById('fx');
+const live = [];
+let colY = 0, fanSide = 1;
+// kind: hit | crit | tick | poison | white | avoid | other
+function spawn(kind, k, amount, text) {
+  const el = document.createElement('div');
+  el.className = 'fly' + (kind === 'crit' ? ' crit' : '') + (kind === 'other' ? ' who' : '');
+  const size = { hit: 26, crit: 40, tick: 18, poison: 19, white: 17, avoid: 20, other: 15 }[kind];
+  const color = { hit: '#ebe6dc', crit: '#e3bd5b', tick: '#f08277', poison: '#a6dc95', white: '#b9bcc4', avoid: '#9cc0ea', other: '#8d919b' }[kind];
+  el.style.fontSize = size + 'px';
+  el.style.color = color;
+  const showIcon = k && kind !== 'white' && kind !== 'other';
+  const label = S2.lbl === '1' && NAMES[k] && (kind === 'hit' || kind === 'crit') ? `<span class="lbl">${NAMES[k]}</span>` : '';
+  const num = text || amount.toLocaleString('fr-FR');
+  el.innerHTML = (showIcon ? `<span class="i" style="border-color:${ICONS[k][0]}">${svg(k)}</span>` : '') + `<span class="n">${num}</span>` + label;
+  let x, y, vx, vy;
+  if (S2.path === 'fan') {
+    fanSide = -fanSide;
+    x = 430 + fanSide * (10 + Math.random() * 40); y = 165;
+    vx = fanSide * (14 + Math.random() * 22); vy = -(58 + Math.random() * 18);
+    if (kind === 'crit') { x = 430; y = 150; vx = 0; vy = -40; }
+  } else {
+    x = 580; y = 290 - colY; vx = 0; vy = -46; colY = (colY + 34) % 170;
+    if (kind === 'crit') { x = 596; }
+  }
+  el.style.left = x + 'px'; el.style.top = y + 'px';
+  el.style.transform = 'translate(-50%,0)';
+  if (kind === 'crit') el.style.animation = 'pop .5s ease-out';
+  fx.appendChild(el);
+  live.push({ el, x, y, vx, vy, born: performance.now(), life: kind === 'crit' ? 1900 : 1400, kind, anchor: S2.path });
+}
+function step2(now, dt) {
+  for (let i = live.length - 1; i >= 0; i--) {
+    const f = live[i], age = now - f.born;
+    if (age > f.life) { f.el.remove(); live.splice(i, 1); continue; }
+    const slow = f.kind === 'crit' && age < 500 ? 0.15 : 1;
+    f.x += f.vx * dt * slow; f.y += f.vy * dt * slow;
+    f.el.style.left = f.x + 'px'; f.el.style.top = f.y + 'px';
+    const fade = age > f.life - 400 ? (f.life - age) / 400 : 1;
+    f.el.style.opacity = (f.kind === 'other' ? 0.6 : 1) * fade;
+  }
+}
+// A short fight on a loop (made-up numbers).
+const SCRIPT = [
+  [0, 'hit', 'ss', 412], [0.5, 'white', 'white', 138], [1.4, 'white', 'white', 141],
+  [2.0, 'crit', 'hemo', 806], [2.3, 'poison', 'dp', 96], [2.9, 'white', 'white', 133],
+  [3.6, 'hit', 'ghost', 455], [4.2, 'avoid', 'white', 0, 'Esquive'], [4.9, 'tick', 'rup', 164],
+  [5.4, 'white', 'white', 145], [6.0, 'hit', 'gar', 0, 'Garrot'], [6.9, 'tick', 'rup', 164],
+  [7.2, 'tick', 'gar', 92], [7.6, 'crit', 'white', 284], [8.4, 'poison', 'dp', 101],
+  [8.9, 'tick', 'rup', 164], [9.2, 'tick', 'gar', 92], [9.8, 'crit', 'evis', 1648],
+  [10.4, 'avoid', 'ss', 0, 'Parade'], [10.9, 'tick', 'rup', 164], [11.2, 'tick', 'gar', 92],
+];
+const GROUP = [[0.8, 'other', null, 522], [1.9, 'other', null, 1104], [3.1, 'other', null, 498], [5.0, 'other', null, 611], [6.6, 'other', null, 977], [8.1, 'other', null, 540], [9.5, 'other', null, 1230], [11.6, 'other', null, 505]];
+const LOOP = 12.5;
+let lastT = 0, cycle = 0, prev = performance.now();
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function frame(now) {
+  const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+  draw1(now);
+  const t = ((now - t0) / 1000) % LOOP;
+  const fired = (at) => (t >= lastT ? at > lastT && at <= t : at > lastT || at <= t);
+  for (const ev of SCRIPT) if (fired(ev[0])) spawn(ev[1], ev[2], ev[3], ev[4]);
+  if (S2.grp === 'group') for (const ev of GROUP) if (fired(ev[0])) spawn(ev[1], ev[2], ev[3]);
+  lastT = t;
+  step2(now, reduce ? 0 : dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

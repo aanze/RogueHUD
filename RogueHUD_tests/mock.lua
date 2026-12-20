@@ -465,7 +465,9 @@ function methods:AddAuraGroup(key, filter, opts)
     assert(type(key) == "string" and type(filter) == "string" and type(opts) == "table", "AddAuraGroup args")
     assert(type(opts.initializeFrame) == "function", "initializeFrame")
     assert(type(opts.layout) == "table" and opts.layout.elementWidth, "layout")
-    assert(type(opts.candidateFilters) == "table" and type(opts.candidateFilters.includeSpellIDs) == "table", "filters")
+    local cf = opts.candidateFilters
+    assert(type(cf) == "table" and (type(cf.includeSpellIDs) == "table" or type(cf.excludeSpellIDs) == "table"
+        or cf.isFromPlayerOrPlayerPet ~= nil), "filters")
     self.groups = self.groups or {}
     self.groups[key] = { filter = filter, opts = opts, buttons = {} }
     for i = 1, opts.maxFrameCount or 1 do
@@ -478,6 +480,10 @@ function methods:AddAuraGroup(key, filter, opts)
         if not (b.width and b.width >= 1 and b.height and b.height >= 1) then violation("aura button not sized") end
         self.groups[key].buttons[i] = b
     end
+end
+function methods:SetAuraGroupEnabled(key, on)
+    if inCombat then violation("aura group toggled in combat") end
+    self.groups[key].enabled = on
 end
 function methods:SetUnit(u) self.unit = u end
 function methods:GetUnit() return self.unit end
@@ -745,7 +751,12 @@ CVARS = { GamepadStanceBarOverride = "0", GamepadShowActionBarScaling = "1" }
 UNITWATCH = {}
 function RegisterUnitWatch(f) if inCombat then violation("RegisterUnitWatch in combat") end UNITWATCH[#UNITWATCH + 1] = f end
 C_CVar = { GetCVar = function(n) return CVARS[n] end,
-           GetCVarBool = function(n) return CVARS[n] == "1" end }
+           GetCVarBool = function(n) return CVARS[n] == "1" end,
+           SetCVar = function(n, v)
+               if inCombat then violation("SetCVar in combat") end
+               if CVARS[n] ~= nil and not (CVAR_LOCKED and CVAR_LOCKED[n]) then CVARS[n] = tostring(v) end
+           end }
+function IsInGroup() return STATE.inGroup == true end
 MODIFIED = {}
 function IsModifiedClick(k) return MODIFIED[k] == true end
 function methods:GetCenter() return self.cx, self.cy end
