@@ -1644,6 +1644,10 @@ def kill_runs():
     # a fill sized from the secret max health is laid out but never drawn, so it
     # runs on a max learned out of combat (0.11.13).
     r.do('STATE.target = true; STATE.tHealth = 700; STATE.tMaxHealth = 1000; inCombat = false; Fire("PLAYER_TARGET_CHANGED")')
+    r.expect("(RH.db.maxHP == nil or next(RH.db.maxHP) == nil) and (function() for _, e in ipairs(RogueHUDDB.diag.kill) do "
+             "if e.ev == 'max not learned' and e.why == 'max' and e.max == 'secret' then return true end end end)()",
+             "as in game: the max hidden out of combat too, nothing learned, said why")
+    r.do('STATE.plainTargetMax = true; Fire("PLAYER_TARGET_CHANGED")')
     r.expect("RH.db.maxHP['1:61'] == 1000", "max health learned out of combat, keyed by creature id and level")
     r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Fire("PLAYER_TARGET_CHANGED"); STATE.targetCP = 5; Advance(0.2)')
     r.expect("issecretvalue(UnitHealthMax('target')) and RH.db.maxHP['1:61'] == 1000",

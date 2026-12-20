@@ -149,7 +149,9 @@ end
 function UnitHealthMax(u)
     if u == "player" then return 1000 end
     local m = STATE.tMaxHealth or 1000
-    if u == "target" and not inCombat then return m end
+    -- In game the target's max is hidden even out of combat (0.11.13 never
+    -- learned one); STATE.plainTargetMax stands for a client that shows it.
+    if u == "target" and not inCombat and STATE.plainTargetMax then return m end
     return MakeSecret(m)
 end
 if not CONFIG.noHealthPercent then
