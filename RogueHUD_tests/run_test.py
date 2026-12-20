@@ -2697,7 +2697,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.0.0" not in read("RogueHUD.toc"):
+    if "## Version: 1.0.1" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -2812,6 +2812,21 @@ def language_runs():
     r.expect("RH.L['No translation'] == 'No translation'", "French: a missing translation falls back to English")
     r.do("RogueHUDDB.lang = 'xx'")
     r.expect("RH.Lang() == 'en'", "an unknown language: English")
+    # 1.0.1: game names (spells, classes, poisons) in the addon's language when the client speaks another.
+    r = Run("noms du jeu", lang="en")
+    r.do("GetLocale = function() return 'frFR' end" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.SpellName(1766) == 'Kick' and RH.SpellName(1325758) == 'Death Mark' and RH.GameSpellName(1766) == 'Sort1766'",
+             "French client, addon in English: our English spell names; the game's name kept for comparisons")
+    r.expect("RH.modules.RotationAuto.KindName('WARRIOR') == 'warrior'", "class name in English, not the client's")
+    r.expect("RH.modules.Poisons.ItemName(8928) == 'Instant Poison VI' and RH.modules.Poisons.ItemName(6947) == 'Instant Poison'",
+             "poison name: family and rank in English")
+    r.do("RogueHUDDB.lang = 'fr'")
+    r.expect("RH.SpellName(1766) == 'Sort1766' and RH.modules.RotationAuto.KindName('WARRIOR') == 'guerrier'",
+             "French client, addon in French: the game's own names")
+    r.do("GetLocale = function() return 'enUS' end")
+    r.expect("RH.SpellName(1766) == 'Coup de pied' and RH.modules.Poisons.ItemName(8928) == 'Poison instantané VI'",
+             "English client, addon in French: our French names")
 
 
 def misc_language_runs():

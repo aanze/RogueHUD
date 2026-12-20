@@ -77,10 +77,18 @@ function C.Border(frame, color)
     color = color or COL.line
     local b = {}
     for i = 1, 4 do b[i] = C.Fill(frame, "OVERLAY", color, 7) end
-    b[1]:SetPoint("TOPLEFT") b[1]:SetPoint("TOPRIGHT") b[1]:SetHeight(1)
-    b[2]:SetPoint("BOTTOMLEFT") b[2]:SetPoint("BOTTOMRIGHT") b[2]:SetHeight(1)
-    b[3]:SetPoint("TOPLEFT") b[3]:SetPoint("BOTTOMLEFT") b[3]:SetWidth(1)
-    b[4]:SetPoint("TOPRIGHT") b[4]:SetPoint("BOTTOMRIGHT") b[4]:SetWidth(1)
+    b[1]:SetPoint("TOPLEFT") b[1]:SetPoint("TOPRIGHT")
+    b[2]:SetPoint("BOTTOMLEFT") b[2]:SetPoint("BOTTOMRIGHT")
+    b[3]:SetPoint("TOPLEFT") b[3]:SetPoint("BOTTOMLEFT")
+    b[4]:SetPoint("TOPRIGHT") b[4]:SetPoint("BOTTOMRIGHT")
+    -- One unit thick, but never less than one screen pixel: with a UI scale
+    -- under 1 a 1-unit line falling between two pixels was rounded to none
+    -- (seen in game: a check box missing its bottom edge, 1.0.0).
+    local PU = PixelUtil
+    for i = 1, 4 do
+        local set = i <= 2 and "SetHeight" or "SetWidth"
+        if not (PU and PU[set] and pcall(PU[set], b[i], 1, 1)) then b[i][set](b[i], 1) end
+    end
     frame.border = b
     return b
 end

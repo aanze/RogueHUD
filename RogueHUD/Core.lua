@@ -1,6 +1,6 @@
 -- RogueHUD core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "1.0.0"
+ns.VERSION = "1.0.1"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 -- Written once the saved language is known (ADDON_LOADED, see below): the
@@ -274,13 +274,45 @@ function ns.SpellTexture(id)
     return tex
 end
 
-function ns.SpellName(id)
+-- The spell's name as the game gives it (the client's language): for
+-- comparisons with other game text.
+function ns.GameSpellName(id)
     if not id then return nil end
     local name
     if C_Spell and C_Spell.GetSpellName then name = Call(C_Spell.GetSpellName, id) end
     if IsSecret(name) then return nil end
     if name == nil and GetSpellInfo then name = Call(GetSpellInfo, id) end
     return ns.Str(name)
+end
+
+-- Whether game texts (spell, class, item names) are in another language
+-- than the addon's: then the names we show are our own (1.0.1; a French
+-- client with the addon in English showed French spell names).
+function ns.ForeignClient()
+    local loc = ns.Str(Call(GetLocale))
+    if not loc then return false end
+    return loc:sub(1, 2) ~= ns.Lang()
+end
+
+-- English names of the spells we show, by key (French in Locales\fr_misc.lua).
+ns.SPELL_LABELS = {
+    kick = "Kick", kidney = "Kidney Shot", shank = "Shank", ghostly = "Ghostly Strike",
+    garrote = "Garrote", gouge = "Gouge", evasion = "Evasion", sprint = "Sprint",
+    vanish = "Vanish", blind = "Blind", snd = "Slice and Dice", cheap = "Cheap Shot",
+    hemo = "Hemorrhage", rupture = "Rupture", deathmark = "Death Mark", evis = "Eviscerate",
+    sinister = "Sinister Strike", backstab = "Backstab", ambush = "Ambush",
+}
+
+-- The spell's name for display: the game's, or ours in the addon's language
+-- when the client speaks another one.
+function ns.SpellName(id)
+    local name = ns.GameSpellName(id)
+    if id and ns.ForeignClient() then
+        local key = ns.SPELL_KEY and ns.SPELL_KEY[id]
+        local label = key and ns.SPELL_LABELS[key]
+        if label then return ns.L[label] end
+    end
+    return name
 end
 
 ---------------------------------------------------------------------------

@@ -40,6 +40,11 @@ P.FAMILIES = {
     { key = "mind",     5237, 6951, 9186 },
     { key = "wound",    10918, 10920, 10921, 10922 },
 }
+-- English family names (French in Locales\fr_misc.lua), for the poison's
+-- name when the client speaks another language than the addon (1.0.1).
+P.FAMILY_NAMES = { instant = "Instant Poison", deadly = "Deadly Poison", crippling = "Crippling Poison",
+                   mind = "Mind-numbing Poison", wound = "Wound Poison" }
+local ROMAN = { "", " II", " III", " IV", " V", " VI", " VII" }
 P.FAMILY_OF, P.ALL = {}, {}
 for _, f in ipairs(P.FAMILIES) do
     for _, id in ipairs(f) do P.FAMILY_OF[id] = f P.ALL[#P.ALL + 1] = id end
@@ -611,12 +616,25 @@ end
 
 ns.On("PLAYER_REGEN_DISABLED", function() if picker and picker:IsShown() then P.ClosePicker() end end)
 
+-- A poison item's name for display: the game's, or family + rank in the
+-- addon's language when the client speaks another one.
+function P.ItemName(id)
+    if not id then return nil end
+    local f = P.FAMILY_OF[id]
+    if f and ns.ForeignClient() and P.FAMILY_NAMES[f.key] then
+        for rank, x in ipairs(f) do
+            if x == id then return ns.L[P.FAMILY_NAMES[f.key]] .. (ROMAN[rank] or "") end
+        end
+    end
+    return ns.Str(Call(C_Item and C_Item.GetItemNameByID, id))
+end
+
 function P.Tooltip(b)
     if not GameTooltip then return end
     GameTooltip:SetOwner(b, "ANCHOR_LEFT")
     GameTooltip:AddLine(b.hand.key == "mh" and L["Main hand (I)"] or L["Off hand (II)"])
     local item = store()[b.hand.key]
-    local name = ns.Str(item and Call(C_Item and C_Item.GetItemNameByID, item))
+    local name = P.ItemName(item)
     if b.state == "on" then GameTooltip:AddLine(L["Poison applied."], 1, 1, 1)
     elseif b.state == "other" then GameTooltip:AddLine(L["Another temporary effect on the weapon (not a known poison)."], 1, 1, 1)
     elseif b.state == "soon" then GameTooltip:AddLine(L["Ending soon. Click: reapply."], 1, 1, 1)

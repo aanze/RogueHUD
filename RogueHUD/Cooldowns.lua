@@ -224,11 +224,11 @@ local function onCast(_, unit, _, spellID)
     local key = ns.SPELL_KEY[id]
     if not key then
         -- Unknown id: maybe another rank of a tracked spell, matched by name.
-        local name = ns.SpellName(id)
+        local name = ns.GameSpellName(id)
         if name then
             for _, k in ipairs(ns.COOLDOWN_ORDER) do
                 local known = ns.SPELLS[k].known
-                if known and ns.SpellName(known) == name then key = k break end
+                if known and ns.GameSpellName(known) == name then key = k break end
             end
         end
     end

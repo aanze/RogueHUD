@@ -60,11 +60,12 @@ function A.Kind()
     return kind, rec
 end
 
--- Localized class name when the client has it, else our own text (Rotation.KIND_TEXT, translated).
+-- The class name: the client's when it speaks the addon's language, else
+-- our own text (Rotation.KIND_TEXT, translated; 1.0.1).
 function A.KindName(kind)
     if not kind then return "" end
     local loc = _G.LOCALIZED_CLASS_NAMES_MALE
-    if type(loc) == "table" and type(loc[kind]) == "string" then return loc[kind]:lower() end
+    if not ns.ForeignClient() and type(loc) == "table" and type(loc[kind]) == "string" then return loc[kind]:lower() end
     return Rot().KIND_TEXT[kind] or kind
 end
 
