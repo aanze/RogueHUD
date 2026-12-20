@@ -22,6 +22,7 @@ local P = {}
 ns.modules.Poisons = P
 
 local Call, IsSecret, Num, Bool = ns.Call, ns.IsSecret, ns.Num, ns.Bool
+local L = ns.L
 local C = ns.modules.Console
 local COL = C.COLORS
 
@@ -92,7 +93,7 @@ end
 ---------------------------------------------------------------------------
 -- Weapon enchant reading (classic layout: 4 values per hand)
 ---------------------------------------------------------------------------
--- The weapon's tooltip time ("Poison instantané VI (29 min) (98 charges)"),
+-- The weapon's tooltip time ("Instant Poison VI (29 min) (98 charges)"),
 -- read with the game's own ITEM_ENCHANT_TIME_LEFT_* formats: seconds or nil.
 -- Used to check GetWeaponEnchantInfo's unit (documented as milliseconds).
 local timeFormats
@@ -534,8 +535,8 @@ end
 local function placePicker(hand)
     local slot = P.slots[hand.key]
     local slotY = hand.key == "mh" and 0 or -(P.SIZE + P.GAP)
-    local L = ns.modules.Lockpick
-    local lock = L and L.button
+    local LP = ns.modules.Lockpick
+    local lock = LP and LP.button
     local leftMost = box
     local bl = Num(Call(box.GetLeft, box))
     if lock and lock:IsShown() then
@@ -565,7 +566,7 @@ function P.OpenPicker(hand)
     local list = P.Carried()
     if not picker then makePicker() end
     picker.hand = hand
-    picker.title:SetText(hand.key == "mh" and "Poison pour la main droite" or "Poison pour la main gauche")
+    picker.title:SetText(hand.key == "mh" and L["Poison for the main hand"] or L["Poison for the off hand"])
     for i, id in ipairs(list) do
         local pb = picker.buttons[i]
         if not pb then
@@ -613,18 +614,18 @@ ns.On("PLAYER_REGEN_DISABLED", function() if picker and picker:IsShown() then P.
 function P.Tooltip(b)
     if not GameTooltip then return end
     GameTooltip:SetOwner(b, "ANCHOR_LEFT")
-    GameTooltip:AddLine(b.hand.key == "mh" and "Main droite (I)" or "Main gauche (II)")
+    GameTooltip:AddLine(b.hand.key == "mh" and L["Main hand (I)"] or L["Off hand (II)"])
     local item = store()[b.hand.key]
-    local name = item and Call(C_Item and C_Item.GetItemNameByID, item)
-    if b.state == "on" then GameTooltip:AddLine("Poison appliqué.", 1, 1, 1)
-    elseif b.state == "other" then GameTooltip:AddLine("Autre effet temporaire sur l'arme (pas un poison connu).", 1, 1, 1)
-    elseif b.state == "soon" then GameTooltip:AddLine("Bientôt fini. Clic : réappliquer.", 1, 1, 1)
+    local name = ns.Str(item and Call(C_Item and C_Item.GetItemNameByID, item))
+    if b.state == "on" then GameTooltip:AddLine(L["Poison applied."], 1, 1, 1)
+    elseif b.state == "other" then GameTooltip:AddLine(L["Another temporary effect on the weapon (not a known poison)."], 1, 1, 1)
+    elseif b.state == "soon" then GameTooltip:AddLine(L["Ending soon. Click: reapply."], 1, 1, 1)
     elseif b.state == "empty" then
-        GameTooltip:AddLine(name and ("Aucun poison. Clic : appliquer " .. name .. ".") or "Aucun poison. Clic : choisir un poison.", 1, 1, 1)
-    else GameTooltip:AddLine("Plus de poison dans les sacs.", 1, 1, 1) end
-    GameTooltip:AddLine("Maj-clic : appliquer quand même.", 0.55, 0.57, 0.61)
-    GameTooltip:AddLine("Clic droit : choisir un autre poison (appliqué aussitôt).", 0.55, 0.57, 0.61)
-    if ns.InCombat() then GameTooltip:AddLine("Indisponible en combat.", 0.84, 0.3, 0.26) end
+        GameTooltip:AddLine(name and L("No poison. Click: apply %s.", name) or L["No poison. Click: choose a poison."], 1, 1, 1)
+    else GameTooltip:AddLine(L["No poison left in the bags."], 1, 1, 1) end
+    GameTooltip:AddLine(L["Shift-click: apply anyway."], 0.55, 0.57, 0.61)
+    GameTooltip:AddLine(L["Right click: choose another poison (applied at once)."], 0.55, 0.57, 0.61)
+    if ns.InCombat() then GameTooltip:AddLine(L["Unavailable in combat."], 0.84, 0.3, 0.26) end
     GameTooltip:Show()
 end
 

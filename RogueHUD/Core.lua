@@ -3,11 +3,19 @@ local ADDON, ns = ...
 ns.VERSION = "0.11.21"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
+-- Written once the saved language is known (ADDON_LOADED, see below): the
+-- game reads these globals only when its key binding list opens.
 BINDING_HEADER_ROGUEHUD = "RogueHUD"
-_G["BINDING_NAME_CLICK RogueHUDPoisonNext:LeftButton"] = "Appliquer le poison manquant"
-_G["BINDING_NAME_CLICK RogueHUDPoisonMH:LeftButton"] = "Poison : main droite (I)"
-_G["BINDING_NAME_CLICK RogueHUDPoisonOH:LeftButton"] = "Poison : main gauche (II)"
-_G["BINDING_NAME_CLICK RogueHUDLockpick:LeftButton"] = "Crochetage rapide"
+local BINDING_NAMES = {
+    ["BINDING_NAME_CLICK RogueHUDPoisonNext:LeftButton"] = "Apply the missing poison",
+    ["BINDING_NAME_CLICK RogueHUDPoisonMH:LeftButton"] = "Poison: main hand (I)",
+    ["BINDING_NAME_CLICK RogueHUDPoisonOH:LeftButton"] = "Poison: off hand (II)",
+    ["BINDING_NAME_CLICK RogueHUDLockpick:LeftButton"] = "Quick lockpick",
+}
+function ns.SetBindingNames()
+    local L = ns.L
+    for global, text in pairs(BINDING_NAMES) do _G[global] = L[text] end
+end
 ns.modules = {}
 
 ---------------------------------------------------------------------------
@@ -110,10 +118,11 @@ end
 ---------------------------------------------------------------------------
 -- Chat
 ---------------------------------------------------------------------------
-local PREFIX = "|cffe3bd5bRogueHUD|r : "
+-- The prefix goes through L too: French puts a space before the colon.
 function ns.Print(msg)
+    local prefix = ns.L["|cffe3bd5bRogueHUD|r: "]
     local frame = DEFAULT_CHAT_FRAME
-    if frame and frame.AddMessage then frame:AddMessage(PREFIX .. msg) else print(PREFIX .. msg) end
+    if frame and frame.AddMessage then frame:AddMessage(prefix .. msg) else print(prefix .. msg) end
 end
 
 ---------------------------------------------------------------------------
@@ -135,10 +144,10 @@ ns.DEFAULTS = {
     healOverlay = true,      -- heal watermark on the player's health bar
     garroteWindow = 7,       -- seconds Garrote stays usable after Ghostly Strike (3-15)
     rotationLabel = true,    -- the rotation's name under the block (toggle on click)
-    killSlice = true,        -- « Mise à mort »: bleed slice on the target bar
+    killSlice = true,        -- kill section (Kill.lua): bleed slice on the target bar
     killSkull = true,        --   skull in the kill slot when the bleeds kill
     killExec = true,         --   Eviscerate execute marker and mark
-    killSuggest = true,      --   Éviscération over the centre slot when it kills
+    killSuggest = true,      --   Eviscerate over the centre slot when it kills
     killSize = 24,           --   kill slot icon size (14-40)
     killMargin = 10,         --   safety margin, % taken off description-only estimates
     killMarginMeasured = 5,  --   safety margin for DoesItDie-level numbers (its API, or ours with its method)
@@ -219,8 +228,8 @@ ns.BLEED_IDS = {}
 for _, id in ipairs({ 16511, 17347, 17348,                          -- Hemorrhage
                       1943, 8639, 8640, 11273, 11274, 11275,        -- Rupture
                       703, 8631, 8632, 8633, 11289, 11290,          -- Garrote
-                      -- Death Mark (WoW Forever), ranks 1-4; the player casts 1325758
-                      -- ("Marque de mort"). Aura id assumed equal to the cast id
+                      -- Death Mark (WoW Forever), ranks 1-4; the player casts 1325758.
+                      -- Aura id assumed equal to the cast id
                       -- (the probe could not read target auras: see RogueProbe notes).
                       1316709, 1325756, 1325757, 1325758 }) do
     ns.BLEED_IDS[id] = true
@@ -486,7 +495,7 @@ local function start()
                 local root = ns.modules.Console and ns.modules.Console.root
                 if root then Call(root.Hide, root) end
                 ns.ReportError(err)
-                ns.Print("erreur à la construction du bloc ; les cadres Blizzard restent affichés.")
+                ns.Print(ns.L["error while building the block; the Blizzard frames stay shown."])
                 return
             end
             ns.built = true
@@ -495,7 +504,7 @@ local function start()
         end
     end)
     if not ns.built and not ns.buildFailed then
-        ns.Print("en combat au chargement : le bloc sera construit à la fin du combat.")
+        ns.Print(ns.L["in combat at load: the block will be built when combat ends."])
     end
 end
 
@@ -553,6 +562,7 @@ ns.On("ADDON_LOADED", function(_, name)
     merge(RogueHUDDB, ns.DEFAULTS)
     ns.Migrate(RogueHUDDB)
     ns.db = RogueHUDDB
+    ns.SetBindingNames()
 end)
 
 ---------------------------------------------------------------------------
@@ -617,6 +627,7 @@ ns.On("PLAYER_LOGIN", function()
         merge(RogueHUDDB, ns.DEFAULTS)
         ns.Migrate(RogueHUDDB)
         ns.db = RogueHUDDB
+        ns.SetBindingNames()
     end
     start()
 end)

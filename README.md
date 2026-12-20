@@ -1,43 +1,45 @@
 # RogueHUD
 
-Un bloc unique joueur / cible pour **voleur** sur **WoW Forever** (interface 16001), pensé pour le jeu à la manette : tout ce qu'il faut regarder en combat au même endroit.
+A single player / target block for the **rogue** on **WoW Forever** (interface 16001), designed for gamepad play: everything worth watching in combat, in one place.
 
-> Projet personnel en développement actif. Le nom est provisoire.
+> Personal project under active development. The name is provisional.
 
-## Ce que fait l'addon
+## What the addon does
 
-- **Barres de vie et d'énergie** du joueur et de la cible, animées, avec les points de vie dans la barre et plusieurs habillages (Satin, Aplat, Lame…).
-- **Points de combo** stylisés, avec code couleur à 4 et 5 points.
-- **Saignements et effets** posés sur la cible, en icônes à progression horaire.
-- **Suggestions** : interruption (Coup de pied, Suriner, Aiguillon perfide), Débiter, Garrot après Frappe fantomatique.
-- **Mode rotation** : séquences modifiables (modèles « Faire fondre » et « Stun lock »), choix automatique selon la cible, bascule rapide.
-- **Mise à mort** : part de vie que les saignements vont encore enlever (zone hachurée), marque « va mourir des saignements », repère d'exécution selon les points de combo et les dégâts d'Éviscération.
-- **Soins entrants et boucliers** sur les barres, bandage et nourriture compris.
-- **Utilitaires** : poisons des armes en un clic, crochetage rapide des coffres (déverrouillage, ouverture et butin en un clic).
-- **Mode édition** pour déplacer chaque élément, et fenêtre de réglages (`/rhud`).
+- **Health and energy bars** for the player and the target, animated, with the hit points inside the bar and several bar dressings to choose from.
+- **Combo points**, styled, colour-coded at 4 and 5 points.
+- **Bleeds and effects** applied to the target, as icons with a clockwise sweep.
+- **Suggestions**: interrupt (Kick, Gouge, Kidney Shot), Slice and Dice, Garrote after Ghostly Strike.
+- **Rotation mode**: editable sequences (built from templates), automatic choice by target, quick switching.
+- **Kill estimate**: the share of health the bleeds will still take (hatched area), a "will die from the bleeds" mark, an execute marker based on combo points and Eviscerate damage.
+- **Incoming heals and shields** on the bars, bandages and food included.
+- **Utilities**: weapon poisons in one click, quick lockpicking of boxes (unlock, open and loot in one click).
+- **Gamepad**: the game's gamepad bars drawn in the same style, and an embedded copy of Backhand for the paddle slots when the standalone addon is not enabled.
+- **Edit mode** to move each element, and a settings window organised in tabs (`/rhud`).
+- **Languages**: English by default; French is available through the Language setting or `/rhud lang fr` (then `/reload`).
 
 ## Installation
 
-Copier le dossier `RogueHUD` dans `World of Warcraft/_forever_/Interface/AddOns/`, puis `/reload`.
+Copy the `RogueHUD` folder into `World of Warcraft/_forever_/Interface/AddOns/`, then `/reload`.
 
-Commandes : `/rhud` (réglages), `/rhud test` (aperçu), `/rhud rotation on|off|suivante|auto on|off`.
+Commands: `/rhud` (settings), `/rhud test` (preview), `/rhud rotation on|off|next|auto on|off`, `/rhud lang en|fr`.
 
-## Contraintes du client
+## Client constraints
 
-WoW Forever « scelle » en combat la plupart des valeurs (vie, énergie, auras, montants de dégâts) : un addon peut les afficher, pas les lire ni les comparer. Tout l'addon est écrit autour de cette règle ; les comparaisons du type « ces dégâts tuent-ils la cible ? » sont faites par l'affichage lui-même (barres d'état), jamais par le code.
+In combat, WoW Forever "seals" most values (health, energy, auras, damage amounts): an addon may display them, but not read or compare them. The whole addon is written around this rule; comparisons such as "does this damage kill the target?" are made by the display itself (status bars), never by the code.
 
-## Dépôt
+## Repository
 
-| Dossier | Contenu |
+| Folder | Contents |
 |---|---|
-| `RogueHUD/` | l'addon |
-| `RogueHUD_tests/` | banc de test hors ligne (`python RogueHUD_tests/run_test.py`, nécessite `lupa`) |
-| `RogueProbe/` | petit addon de relevés qui a servi à mesurer ce que le client laisse lire |
-| `tools/textures/` | scripts qui génèrent les textures (`Media/*.tga`) |
-| `mockups/` | maquettes HTML des écrans |
+| `RogueHUD/` | the addon |
+| `RogueHUD_tests/` | offline test bench (`python RogueHUD_tests/run_test.py`, requires `lupa`) |
+| `RogueProbe/` | small probe addon used to measure what the client lets addons read |
+| `tools/textures/` | scripts that generate the textures (`Media/*.tga`) |
+| `mockups/` | HTML mockups of the screens |
 
-## Licence et crédits
+## Licence and credits
 
-GPL-3.0-or-later, voir [RogueHUD/LICENSE](RogueHUD/LICENSE).
+GPL-3.0-or-later, see [RogueHUD/LICENSE](RogueHUD/LICENSE).
 
-Les calculs de saignements et d'exécution sont adaptés de **UsefulPlatesAndTooltips / DoesItDiePlus** par Ironship (GPL-3.0-or-later), lui-même issu de **Does It Die** par Joe Greive (MIT). L'animation des barres s'inspire de **SmoothAnimatedBars** (MIT). Détails dans [RogueHUD/CREDITS.md](RogueHUD/CREDITS.md).
+The bleed and execute calculations are adapted from **UsefulPlatesAndTooltips / DoesItDiePlus** by Ironship (GPL-3.0-or-later), itself derived from **Does It Die** by Joe Greive (MIT). The shields and incoming-heals display follow the same addon's ShieldsInfo and HealPrediction modules. The bar animation is inspired by **SmoothAnimatedBars** by Jordan (MIT), whose approach the bandage / food heal watermark also follows. The paddle slots run an embedded copy of **Backhand** by SillyNameRandomNumber (MIT, notice kept in `RogueHUD/Backhand/LICENSE`). Details in [RogueHUD/CREDITS.md](RogueHUD/CREDITS.md).

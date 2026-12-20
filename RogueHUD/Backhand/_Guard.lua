@@ -290,44 +290,45 @@ ns.On("PLAYER_LOGOUT", function()
 end)
 
 ---------------------------------------------------------------------------
--- Status line for the settings (French)
+-- Status line for the settings (player-facing: looked up through ns.L)
 ---------------------------------------------------------------------------
 local function day(at)
     if type(at) ~= "number" or not date then return "?" end
-    return date("%d/%m/%Y à %H:%M", at)
+    return date(ns.L["%Y-%m-%d at %H:%M"], at)
 end
 
 function BH.Running() return BH.mode == "embedded" end
 
 function BH.StatusText()
+    local L = ns.L
     local imp = type(RogueHUDDB) == "table" and type(RogueHUDDB.backhandImport) == "table" and RogueHUDDB.backhandImport or nil
     local cimp = type(RogueHUDCharDB) == "table" and type(RogueHUDCharDB.backhandImport) == "table" and RogueHUDCharDB.backhandImport or nil
     local mode = BH.mode
     if mode == "standalone" then
         if not isLoaded(STANDALONE) then
-            return "Backhand (addon séparé) est activé mais n'est pas chargé : aucune palette active. Désactive-le pour utiliser la copie intégrée."
+            return L["Backhand (standalone addon) is enabled but not loaded: no paddle is active. Disable it to use the embedded copy."]
         end
         if imp then
-            return "Backhand (addon séparé) est actif : la copie intégrée est en veille. Réglages importés le " .. day(imp.at) .. "."
+            return L("Backhand (standalone addon) is active: the embedded copy is on standby. Settings imported on %s.", day(imp.at))
         end
-        return "Backhand (addon séparé) est actif : la copie intégrée est en veille. Import à la prochaine connexion ou déconnexion."
+        return L["Backhand (standalone addon) is active: the embedded copy is on standby. Import at the next login or logout."]
     elseif mode == "embedded" then
         local s
         if imp then
-            s = "Backhand intégré actif (réglages importés le " .. day(imp.at) .. ")."
+            s = L("Embedded Backhand active (settings imported on %s).", day(imp.at))
             if not cimp then
-                s = s .. " Aucun import pour ce personnage : ses palettes repartent de zéro (réactiver Backhand une fois sur ce personnage pour les importer)."
+                s = s .. " " .. L["No import for this character: its paddles start from scratch (enable Backhand once on this character to import them)."]
             end
         elseif BH.seeded and BH.seeded.db == false then
-            s = "Backhand intégré actif, réglages par défaut : aucun import trouvé. Pour importer : réactive Backhand (addon séparé), connecte-toi, déconnecte-toi, puis désactive-le."
+            s = L["Embedded Backhand active, default settings: no import found. To import: re-enable Backhand (standalone addon), log in, log out, then disable it."]
         else
-            s = "Backhand intégré actif (réglages gardés par RogueHUD)."
+            s = L["Embedded Backhand active (settings kept by RogueHUD)."]
         end
         return s
     elseif mode == "off" then
-        return "Backhand intégré désactivé." .. (isLoaded(STANDALONE) and "" or " Aucune palette active (Backhand séparé désactivé lui aussi).")
+        return L["Embedded Backhand disabled."] .. (isLoaded(STANDALONE) and "" or " " .. L["No paddle is active (standalone Backhand disabled too)."])
     elseif mode == "error" then
-        return "Backhand intégré : erreur au démarrage, palettes inactives (détail : /rhud diag, RogueHUDDB.diag.bh)."
+        return L["Embedded Backhand: start-up error, paddles inactive (details: /rhud diag, RogueHUDDB.diag.bh)."]
     end
-    return "Backhand intégré : en attente du chargement."
+    return L["Embedded Backhand: waiting to load."]
 end

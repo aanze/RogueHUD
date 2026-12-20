@@ -2740,6 +2740,36 @@ def language_runs():
     r.expect("RH.Lang() == 'en'", "an unknown language: English")
 
 
+def misc_language_runs():
+    """1.0: utilities, reminders, auras, core messages and the Backhand status in English by default, French on the setting."""
+    TIP = "TIP = {}; GameTooltip.AddLine = function(_, t) TIP[#TIP + 1] = t end; "
+    tip_has = lambda text: f"(function() for _, t in ipairs(TIP) do if t == {text!r} then return true end end end)()"
+    for lang in ("en", "fr"):
+        en = lang == "en"
+        r = Run(f"misc texts ({lang})", lang=lang)
+        r.do("STATE.items = { [2892] = 5 }; STATE.bags = { [0] = { [3] = { id = 4633, locked = true } } }" + LOGIN)
+        r.lua.globals().RH = r.ns
+        r.expect("_G['BINDING_NAME_CLICK RogueHUDPoisonNext:LeftButton'] == " + repr("Apply the missing poison" if en else "Appliquer le poison manquant")
+                 + " and _G['BINDING_NAME_CLICK RogueHUDLockpick:LeftButton'] == " + repr("Quick lockpick" if en else "Crochetage rapide"),
+                 "key binding names")
+        r.do("RH.Print('x')")
+        r.expect("CHAT[#CHAT] == " + repr("|cffe3bd5bRogueHUD|r: x" if en else "|cffe3bd5bRogueHUD|r : x"), "chat prefix")
+        r.expect("RH.modules.Reminders.popLabel.text == " + repr("READY" if en else "PRÊT"), "ready pops label")
+        r.expect("RH.modules.Auras.Describe():find(" + repr("^bleeds: native, crowd control: native" if en else "^saignements : natif, contrôles : natif") + ") ~= nil",
+                 "aura status line")
+        r.expect("RH.BH.StatusText() == " + repr("Backhand (standalone addon) is active: the embedded copy is on standby. Import at the next login or logout." if en
+                 else "Backhand (addon séparé) est actif : la copie intégrée est en veille. Import à la prochaine connexion ou déconnexion."),
+                 "Backhand status")
+        r.do(TIP + "RH.modules.Poisons.Tooltip(RogueHUDPoisonMH)")
+        r.expect(tip_has("Main hand (I)" if en else "Main droite (I)") + " and " + tip_has("Shift-click: apply anyway." if en else "Maj-clic : appliquer quand même."),
+                 "poison tooltip")
+        r.do(TIP + "RH.modules.Lockpick.Tooltip(RogueHUDLockpick)")
+        r.expect(tip_has("Box locked. Click: pick the lock." if en else "Coffre verrouillé. Clic : crocheter.") + " and "
+                 + tip_has("1 box(es) to process." if en else "1 coffre(s) à traiter."), "lockpick tooltip")
+        r.do(TIP + "RH.modules.Poisons.OpenPicker(RH.modules.Poisons.HANDS[2])")
+        r.expect("RogueHUDPoisonPicker.title.text == " + repr("Poison for the off hand" if en else "Poison pour la main gauche"), "picker title")
+
+
 def static_review():
     """Flags lines worth a second look: a plain truth test or nil comparison on
     a name that was just read from the game without IsSecret/Num/Str/Bool."""
@@ -2780,6 +2810,7 @@ if __name__ == "__main__":
     pad_runs()
     backhand_embed_runs()
     language_runs()
+    misc_language_runs()
     licence_runs()
     s = static_review()
     print("static review, lines to inspect by hand:", len(s))

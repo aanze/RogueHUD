@@ -333,9 +333,15 @@ ns.On("PLAYER_REGEN_DISABLED", function() refreshTarget() end)
 ns.On("UNIT_AURA", function() readSnd() end, "player")
 ns.On("PLAYER_REGEN_ENABLED", function() readSnd() refreshTarget() end)
 
+-- Status words for the internal codes in A.status ("natif": the game's own
+-- aura container, "lecture": our own reading, "absent": nothing).
+local STATUS_WORDS = { natif = "native", lecture = "read by the addon", absent = "absent" }
 function A.Describe()
+    local L = ns.L
     local s = A.status
-    local text = string.format("saignements : %s, contrôles : %s, Débiter : %s", s.bleeds, s.cc, s.snd)
-    if next(initFailed) then text = text .. " (habillage des icônes en échec partiel, voir /rhud diag)" end
+    local function word(code) return L[STATUS_WORDS[code] or tostring(code)] end
+    local sndName = ns.SpellName(ns.SPELLS.snd.ids[1]) or L["Slice and Dice"]
+    local text = L("bleeds: %s, crowd control: %s, %s: %s", word(s.bleeds), word(s.cc), sndName, word(s.snd))
+    if next(initFailed) then text = text .. " " .. L["(icon dressing partly failed, see /rhud diag)"] end
     return text
 end

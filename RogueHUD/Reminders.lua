@@ -17,6 +17,7 @@ local R = {}
 ns.modules.Reminders = R
 
 local Call, IsSecret, Bool, Num = ns.Call, ns.IsSecret, ns.Bool, ns.Num
+local L = ns.L
 R.INTERRUPTS = { "kick", "gouge", "kidney" }      -- priority order
 local TRIPLE_ORDER = { "gouge", "kick", "kidney" } -- left to right in the "nothing ready" icon
 local C = ns.modules.Console
@@ -35,53 +36,53 @@ local function build()
     local COL = C.COLORS
     local n = #ORDER
     for i, key in ipairs(ORDER) do
-        local L = CreateFrame("Frame", nil, core.slot)
-        L:EnableMouse(false)
-        L:SetAllPoints(core.slot)
-        L:SetFrameLevel(core.slot:GetFrameLevel() + 1 + (n - i) * 2)
-        L.inner = CreateFrame("Frame", nil, L)       -- second alpha level (usable)
-        L.inner:SetAllPoints()
-        L.icon = L.inner:CreateTexture(nil, "ARTWORK")
-        L.icon:SetPoint("TOPLEFT", 2, -2)
-        L.icon:SetPoint("BOTTOMRIGHT", -2, 2)
-        L.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        local lay = CreateFrame("Frame", nil, core.slot)
+        lay:EnableMouse(false)
+        lay:SetAllPoints(core.slot)
+        lay:SetFrameLevel(core.slot:GetFrameLevel() + 1 + (n - i) * 2)
+        lay.inner = CreateFrame("Frame", nil, lay)       -- second alpha level (usable)
+        lay.inner:SetAllPoints()
+        lay.icon = lay.inner:CreateTexture(nil, "ARTWORK")
+        lay.icon:SetPoint("TOPLEFT", 2, -2)
+        lay.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+        lay.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         local edge = key == "kick" and COL.steel or COL.bone
-        C.Border(L, { edge[1], edge[2], edge[3], 1 })
-        L.name = C.Font(L, 19, key == "kick" and { 0.663, 0.784, 0.933 } or COL.bone, "CENTER")
-        L.name:SetPoint("BOTTOM", core, "TOP", 0, 8)
-        L:Hide()
-        layers[key] = L
+        C.Border(lay, { edge[1], edge[2], edge[3], 1 })
+        lay.name = C.Font(lay, 19, key == "kick" and { 0.663, 0.784, 0.933 } or COL.bone, "CENTER")
+        lay.name:SetPoint("BOTTOM", core, "TOP", 0, 8)
+        lay:Hide()
+        layers[key] = lay
     end
     -- Garrote after Ghostly Strike: its own layer above the attack layers,
     -- with a thin line under the icon draining as the window closes.
     do
-        local L = CreateFrame("Frame", nil, core.slot)
-        L:EnableMouse(false)
-        L:SetAllPoints(core.slot)
-        L:SetFrameLevel(core.slot:GetFrameLevel() + 2 + n * 2)
-        L.inner = CreateFrame("Frame", nil, L)
-        L.inner:SetAllPoints()
-        L.icon = L.inner:CreateTexture(nil, "ARTWORK")
-        L.icon:SetPoint("TOPLEFT", 2, -2)
-        L.icon:SetPoint("BOTTOMRIGHT", -2, 2)
-        L.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        C.Border(L, { COL.bone[1], COL.bone[2], COL.bone[3], 1 })
-        L.name = C.Font(L, 19, COL.bone, "CENTER")
-        L.name:SetPoint("BOTTOM", core, "TOP", 0, 8)
-        L.drain = L:CreateTexture(nil, "OVERLAY", nil, 7)
-        L.drain:SetTexture(C.WHITE)
-        L.drain:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3])
-        L.drain:SetHeight(2)
-        L.drain:SetPoint("BOTTOMLEFT", L, "BOTTOMLEFT", 2, 2)
-        L:SetScript("OnUpdate", function(self)
+        local lay = CreateFrame("Frame", nil, core.slot)
+        lay:EnableMouse(false)
+        lay:SetAllPoints(core.slot)
+        lay:SetFrameLevel(core.slot:GetFrameLevel() + 2 + n * 2)
+        lay.inner = CreateFrame("Frame", nil, lay)
+        lay.inner:SetAllPoints()
+        lay.icon = lay.inner:CreateTexture(nil, "ARTWORK")
+        lay.icon:SetPoint("TOPLEFT", 2, -2)
+        lay.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+        lay.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        C.Border(lay, { COL.bone[1], COL.bone[2], COL.bone[3], 1 })
+        lay.name = C.Font(lay, 19, COL.bone, "CENTER")
+        lay.name:SetPoint("BOTTOM", core, "TOP", 0, 8)
+        lay.drain = lay:CreateTexture(nil, "OVERLAY", nil, 7)
+        lay.drain:SetTexture(C.WHITE)
+        lay.drain:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3])
+        lay.drain:SetHeight(2)
+        lay.drain:SetPoint("BOTTOMLEFT", lay, "BOTTOMLEFT", 2, 2)
+        lay:SetScript("OnUpdate", function(self)
             local G = ns.modules.Garrote
             local w = (ns.Num(Call(self.GetWidth, self)) or C.SlotSize()) - 4
             local k = G and G.Left() or 0
             self.drain:SetWidth(math.max(0.001, w * k))
             self.drainLeft = k
         end)
-        L:Hide()
-        R.garrote = L
+        lay:Hide()
+        R.garrote = lay
     end
     -- Interrupt bubble above the slot (core.intr, its own component): a
     -- 40 px icon with the spell name above it, a soft halo and a border that
@@ -125,9 +126,10 @@ local function build()
     Bub:SetScript("OnUpdate", function(self) R.Pulse(self) end)
     R.bubble = Bub
     popLabel = C.Font(core.pops, 11, COL.bone, "LEFT")
-    popLabel:SetText("PRÊT")
+    popLabel:SetText(L["READY"])
     popLabel:SetPoint("LEFT", core.pops, "LEFT", 0, 0)
     popLabel:Hide()
+    R.popLabel = popLabel
     for i = 1, MAX_POPS do
         local p = C.Icon(core.pops, POP_SIZE, false)
         C.BorderColor(p, COL.bone[1], COL.bone[2], COL.bone[3], 1)
@@ -142,17 +144,17 @@ table.insert(ns.builders, build)
 
 local function refreshTextures()
     for _, key in ipairs(ORDER) do
-        local L, id = layers[key], ns.SPELLS[key].known
-        if L and id then
-            L.icon:SetTexture(ns.SpellTexture(id) or 134400)
-            L.name:SetText(ns.SpellName(id) or "")
+        local lay, id = layers[key], ns.SPELLS[key].known
+        if lay and id then
+            lay.icon:SetTexture(ns.SpellTexture(id) or 134400)
+            lay.name:SetText(ns.SpellName(id) or "")
         end
     end
     do
-        local L, id = R.garrote, ns.SPELLS.garrote.known
-        if L and id then
-            L.icon:SetTexture(ns.SpellTexture(id) or 134400)
-            L.name:SetText(ns.SpellName(id) or "")
+        local lay, id = R.garrote, ns.SPELLS.garrote.known
+        if lay and id then
+            lay.icon:SetTexture(ns.SpellTexture(id) or 134400)
+            lay.name:SetText(ns.SpellName(id) or "")
         end
     end
     -- Trio: known interrupts only, packed and centred.
@@ -197,15 +199,15 @@ local function level(key)
     return ns.db.reminders[key] or "off"
 end
 
-local function usableAlpha(L, id)
+local function usableAlpha(lay, id)
     local fn = (C_Spell and C_Spell.IsSpellUsable) or IsUsableSpell
     local usable = Call(fn, id)
     if IsSecret(usable) then
-        if not (L.inner.SetAlphaFromBoolean and pcall(L.inner.SetAlphaFromBoolean, L.inner, usable, 1, 0.4)) then
-            L.inner:SetAlpha(1)
+        if not (lay.inner.SetAlphaFromBoolean and pcall(lay.inner.SetAlphaFromBoolean, lay.inner, usable, 1, 0.4)) then
+            lay.inner:SetAlpha(1)
         end
     else
-        L.inner:SetAlpha(usable and 1 or 0.4)
+        lay.inner:SetAlpha(usable and 1 or 0.4)
     end
 end
 
@@ -255,12 +257,12 @@ function R.InterruptChoice()
 end
 
 -- notInterruptible hidden: the game sets the opacity (0 when true).
-local function gate(L)
+local function gate(lay)
     local n = ns.cast.notInt
     if IsSecret(n) then
-        return L.SetAlphaFromBoolean and pcall(L.SetAlphaFromBoolean, L, n, 0, 1)
+        return lay.SetAlphaFromBoolean and pcall(lay.SetAlphaFromBoolean, lay, n, 0, 1)
     end
-    L:SetAlpha(1)
+    lay:SetAlpha(1)
     return true
 end
 
@@ -290,7 +292,7 @@ function R.PlaceBubble(inSlot)
     name:Show()
 end
 
--- The "PRÊT" pops step aside while the bubble stands above the slot.
+-- The "READY" pops step aside while the bubble stands above the slot.
 local function bubbleState(shown, inSlot)
     R.bubbleShown = shown or nil
     R.bubbleInSlot = (shown and inSlot) and true or false
@@ -367,7 +369,7 @@ function R.SetBubbleTest(on)
         b.box.icon:SetTexture(ns.SpellTexture(id) or 134400)
         b.box:Show() b.halo:Show() b.trio:Hide()
         for i = 1, 4 do b.edge[i]:Show() end
-        b.name:SetText(ns.SpellName(id) or "Coup de pied")
+        b.name:SetText(ns.SpellName(id) or L["Kick"])
         b:SetAlpha(1)
         b.urgent = true
         b:Show()
@@ -419,27 +421,27 @@ function R.UpdateSlot()
     -- Garrote in Ghostly Strike's window outranks the other attack suggestions.
     local G, gid = ns.modules.Garrote, ns.SPELLS.garrote.known
     if allowed and gid and G and G.Active() and level("garrote") == "lancer" then
-        local L = R.garrote
-        L:SetAlpha(1)
-        usableAlpha(L, gid)
-        L.name:SetShown(not covered and namesFree())
-        L:Show()
+        local lay = R.garrote
+        lay:SetAlpha(1)
+        usableAlpha(lay, gid)
+        lay.name:SetShown(not covered and namesFree())
+        lay:Show()
         shown = true
     else
         R.garrote:Hide()
     end
     for _, key in ipairs(ORDER) do
-        local L, id = layers[key], ns.SPELLS[key].known
+        local lay, id = layers[key], ns.SPELLS[key].known
         local show = not shown and allowed and key ~= "kick" and id and level(key) == "lancer"
             and ns.cd[key].cooling == false
         if show then
-            L:SetAlpha(1)
-            usableAlpha(L, id)
-            L.name:SetShown(not covered and namesFree())   -- a bubble above: its name sits there
-            L:Show()
+            lay:SetAlpha(1)
+            usableAlpha(lay, id)
+            lay.name:SetShown(not covered and namesFree())   -- a bubble above: its name sits there
+            lay:Show()
             shown = true
         else
-            L:Hide()
+            lay:Hide()
         end
     end
     -- No suggestion: the slot (background, border) disappears entirely.
@@ -527,15 +529,15 @@ function R.SetTest(on, duration)
     R.garrote:Hide()
     local shown = false
     for _, key in ipairs(ORDER) do
-        local L = layers[key]
+        local lay = layers[key]
         if not shown and level(key) == "lancer" and key ~= "kick" then
             local id = ns.SPELLS[key].known or ns.SPELLS[key].ids[1]
-            L.icon:SetTexture(ns.SpellTexture(id) or 134400)
-            L.name:SetText(ns.SpellName(id) or key)
-            L:SetAlpha(1) L.inner:SetAlpha(1) L.name:Show() L:Show()
+            lay.icon:SetTexture(ns.SpellTexture(id) or 134400)
+            lay.name:SetText(ns.SpellName(id) or key)
+            lay:SetAlpha(1) lay.inner:SetAlpha(1) lay.name:Show() lay:Show()
             shown = true
         else
-            L:Hide()
+            lay:Hide()
         end
     end
     C.core.slot:SetAlpha(shown and 1 or 0)
