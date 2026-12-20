@@ -754,7 +754,7 @@ function K.Diag(ev, extra)
     local ring, cap = db.kill, 60
     if ev == "thresholds" then
         db.killThresholds = db.killThresholds or {}
-        ring, cap = db.killThresholds, 40
+        ring, cap = db.killThresholds, 200
     end
     if #ring >= cap then table.remove(ring, 1) end
     ring[#ring + 1] = e

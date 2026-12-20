@@ -1957,6 +1957,18 @@ def parity_runs():
     r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
     r.expect(f"{M}.marks[UnitGUID('target')] == nil and {M}.dmTally.n == 0 and {M}.DMRatio() == 0.8",
              "E-dm5 fight over before the burst (the mob died): dropped, not counted")
+    # 0.11.21: a burst that kills its mob removes the plate within the grace: still counted.
+    r = run("parité marque tue")
+    r.do("STATE.secretGuid = true; STATE.plateToken = 'nameplate4'")
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(4.23)")
+    r.expect(f"{M}.marks['plate:nameplate4'] ~= nil and {M}.dmTally.n == 0", "E-dm6 burst just due, still within the grace")
+    r.do("Fire('NAME_PLATE_UNIT_REMOVED', 'nameplate4')")
+    r.expect(f"{M}.marks['plate:nameplate4'] == nil and {M}.dmTally.n == 1", "E-dm7 the mob died of the burst (plate gone): the burst is counted")
+    r.do(f"{M}.Store().dmRatio = {{ ratio = 1.437, weight = 1 }}")
+    r.expect(f"{M}.DMRatio() == 1 and {M}.Store().dmRatio == nil", "E-dm8 a ratio learned before 0.11.21 is dropped")
 
     # Coup de grâce (0.11.19): +7/13/20 % storage when the text shows the base 12 % per point.
     DM_BASE = DM_FR.replace("10 %", "12 %").replace("20 %", "24 %").replace("30 %", "36 %").replace("40 %", "48 %").replace("50 %", "60 %")
@@ -2680,7 +2692,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.20" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.21" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

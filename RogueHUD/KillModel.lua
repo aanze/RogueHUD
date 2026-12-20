@@ -466,6 +466,12 @@ end, "player")
 -- is gone the token may go to another mob, so what was kept under it goes.
 ns.On("NAME_PLATE_UNIT_REMOVED", function(_, token)
     local k = "plate:" .. tostring(token)
+    -- A burst that killed the mob removes its plate at once, before the
+    -- grace after the burst: it did happen, so it is counted (0.11.21; up
+    -- to 0.11.20 it was dropped, and the learned ratio doubled: the meter
+    -- had two bursts for one estimate).
+    local mark = M.marks[k]
+    if mark and GetTime() >= mark.expiresAt then M.FinishMark(k, "plaque retirée après l'explosion") end
     M.dots[k], M.amps[k], M.marks[k] = nil, nil, nil
 end)
 
@@ -535,10 +541,13 @@ M.dmTally = dmTally
 
 function M.DMRatio()
     local s = M.Store().dmRatio
+    -- Ratios learned before 0.11.21 counted a burst that killed its mob as
+    -- never dealt (doubling the ratio): not used, learned again.
+    if type(s) == "table" and s.v ~= 2 then M.Store().dmRatio = nil return 1 end
     return type(s) == "table" and s.ratio or 1
 end
 
-function M.FinishMark(guid)
+function M.FinishMark(guid, why)
     local mark = M.marks[guid]
     M.marks[guid] = nil
     if mark and mark.est and mark.est >= 1 and not mark.tallied then
@@ -546,6 +555,7 @@ function M.FinishMark(guid)
         -- The estimate without the learned ratio: the ratio is learned on it.
         dmTally.expected = dmTally.expected + mark.est / M.DMRatio()
         dmTally.n = dmTally.n + 1
+        diag("dm burst", { est = math.floor(mark.est), raw = math.floor(mark.est / M.DMRatio()), cap = mark.cap, pct = mark.pct, why = why or "fin de la marque" })
     end
 end
 
@@ -566,10 +576,11 @@ function M.LearnDM(totals, counted)
         return
     end
     local s = M.Store()
+    M.DMRatio()                          -- drops a ratio from before 0.11.21
     local old = type(s.dmRatio) == "table" and s.dmRatio or nil
     local w = old and math.min(old.weight or 0, M.DMLEARN.cap) or 0
     local blended = ((old and old.ratio or 0) * w + ratio * counted.n) / (w + counted.n)
-    s.dmRatio = { ratio = math.floor(blended * 1000 + 0.5) / 1000, weight = w + counted.n }
+    s.dmRatio = { ratio = math.floor(blended * 1000 + 0.5) / 1000, weight = w + counted.n, v = 2 }
     diag("dm learn", { meter = total, expected = math.floor(counted.expected), bursts = counted.n, fight = math.floor(ratio * 1000 + 0.5) / 1000, ratio = s.dmRatio.ratio })
 end
 
