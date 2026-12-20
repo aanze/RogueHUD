@@ -411,7 +411,9 @@ function F.SyncGameNumbers()
     local now = F.GameNumbersShown()
     if now == nil then return true end
     if now == want then
-        db.gameNumbersHidden = (want == false) or nil
+        -- Already as wanted: numbers the player had turned off themself are
+        -- not ours to turn back on later (1.1.7).
+        if want == true then db.gameNumbersHidden = nil end
         return true
     end
     if ns.InCombat() then return false end
@@ -420,6 +422,21 @@ function F.SyncGameNumbers()
     return ok
 end
 ns.Listen("BUILT", function() if ns.Apply and ns.Apply.gameNumbers then ns.Apply.gameNumbers() end end)
+
+-- 1.1.7: the game setting is shared by every character. What we turned off
+-- is turned back on at logout (any class), and at login on a character that
+-- does not run the HUD (a crash skipped the logout), so other classes, or
+-- the game without this addon, keep their damage numbers. The next rogue
+-- login turns them off again.
+function F.RestoreGameNumbers()
+    local db = ns.db
+    if not (db and db.gameNumbersHidden) or ns.InCombat() then return false end
+    if F.GameNumbersShown() == false and not F.SetGameNumbers(true) then return false end
+    db.gameNumbersHidden = nil
+    return true
+end
+ns.On("PLAYER_LOGOUT", function() F.RestoreGameNumbers() end)
+ns.On("PLAYER_ENTERING_WORLD", function() if not ns.isRogue then F.RestoreGameNumbers() end end)
 
 -- Returns true when every setting the client has took the value.
 function F.SetGameNumbers(show)

@@ -2850,6 +2850,19 @@ def game_numbers_login_runs():
     r = Run("game numbers at login, ours off", lang="en")
     r.do('RogueHUDDB = { floatDamage = false }; CVARS.floatingCombatTextCombatDamage_v2 = "1"' + LOGIN + 'Advance(0.2)')
     r.expect("CVARS.floatingCombatTextCombatDamage_v2 == '1'", "login, ours off: the game's numbers untouched")
+    # 1.1.7: what we turned off comes back at logout, and on another class.
+    r = Run("game numbers back at logout", lang="en")
+    r.do('CVARS.floatingCombatTextCombatDamage_v2 = "1"' + LOGIN + 'Advance(0.2)')
+    r.expect("CVARS.floatingCombatTextCombatDamage_v2 == '0'", "rogue: off")
+    r.do('Fire("PLAYER_LOGOUT")')
+    r.expect("CVARS.floatingCombatTextCombatDamage_v2 == '1' and RogueHUDDB.gameNumbersHidden == nil", "1.1.7: back on at logout")
+    r = Run("game numbers back on another class", lang="en")
+    r.do('RogueHUDDB = { gameNumbersHidden = true }; STATE.class = "MAGE"; CVARS.floatingCombatTextCombatDamage_v2 = "0"' + LOGIN)
+    r.expect("CVARS.floatingCombatTextCombatDamage_v2 == '1' and RogueHUDDB.gameNumbersHidden == nil", "1.1.7: a mage after a crash gets them back")
+    r = Run("game numbers already off", lang="en")
+    r.do('CVARS.floatingCombatTextCombatDamage_v2 = "0"' + LOGIN + 'Advance(0.2); Fire("PLAYER_LOGOUT")')
+    r.expect("CVARS.floatingCombatTextCombatDamage_v2 == '0' and RogueHUDDB.gameNumbersHidden == nil",
+             "1.1.7: numbers the player had turned off stay off")
 
 
 def licence_runs():
@@ -2862,7 +2875,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.1.6" not in read("RogueHUD.toc"):
+    if "## Version: 1.1.7" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
