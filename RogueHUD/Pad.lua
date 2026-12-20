@@ -31,13 +31,14 @@ ns.modules.Pad = P
 
 local Call, IsSecret, Num, Str, Bool, Present = ns.Call, ns.IsSecret, ns.Num, ns.Str, ns.Bool, ns.Present
 local RawField = ns.RawField
+local L = ns.L
 local C = ns.modules.Console
 local COL = C.COLORS
 local blzActionOf          -- set below (blizzAction), used by the drag-and-drop helpers
 local WHITE = C.WHITE
 
 ---------------------------------------------------------------------------
--- Geometry (game UI units, from mockups/barres-manette.html, "Deux étages")
+-- Geometry (game UI units, from mockups/barres-manette.html, "Two tiers")
 ---------------------------------------------------------------------------
 P.SLOT, P.PITCH, P.GROUP_GAP = 32, 34, 12
 P.GROUP_W = 4 * P.PITCH - 2                       -- 134: four slots
@@ -57,7 +58,7 @@ P.POLL = 0.2                                      -- range / action re-read (5 H
 P.ORDER = { 1, 2, 4, 3 }
 P.DPAD = { "l", "u", "r", "d" }                   -- by Blizzard index in the D-pad group
 P.FACE = { "x", "y", "b", "a" }                   -- by Blizzard index in the face group
-P.LABELS = { "SANS GÂCHETTE", "LT", "RT", "LT + RT" }
+P.LABELS = { "NO TRIGGER", "LT", "RT", "LT + RT" }   -- English keys, shown through L
 P.TRIG = { { false, false }, { true, false }, { false, true }, { true, true } }
 P.ANCHORS = { "TopCenteredAnchor", "LeftCenteredAnchor", "RightCenteredAnchor", "BottomCenteredAnchor" }
 P.STYLES = { filet = true, ecrin = true, galet = true }
@@ -570,7 +571,7 @@ local function dressSlot(s, style, on, quiet)
     end
     s.sheen:SetVertexColor(1, 1, 1)
     s.sheen:SetAlpha((style == "ecrin" and not empty and not sys) and 0.1 or 0)
-    -- Frame: 1 px hairline (Filet, Écrin) or the rounded ring (Galet).
+    -- Frame: 1 px hairline (filet, ecrin styles) or the rounded ring (galet).
     local r, g, b, a = COL.line[1], COL.line[2], COL.line[3], COL.line[4]
     if empty then a = 0.1
     elseif st.range then r, g, b, a = BLOOD[1], BLOOD[2], BLOOD[3], 0.6
@@ -877,7 +878,7 @@ local function newGroup(parent, index, isSection)
     local f = CreateFrame("Frame", nil, parent)
     f:EnableMouse(false)
     g.frame = f
-    -- Écrin case
+    -- Case of the "ecrin" style
     g.tray = CreateFrame("Frame", nil, f)
     g.tray:EnableMouse(false)
     g.tray.bg = tex(g.tray, "BACKGROUND", -1)
@@ -905,7 +906,7 @@ local function newGroup(parent, index, isSection)
         g.text = C.Font(g.label, 12, COL.mute, "LEFT")
         g.glyph:Hide()                          -- judged ugly in game: the label alone
         g.text:SetPoint("LEFT", g.label, "LEFT", 0, 0)
-        g.text:SetText(P.LABELS[index])
+        g.text:SetText(L[P.LABELS[index]])
         if index == #P.LABELS then P.BuildPager(g) end
         g.div = tex(f, "ARTWORK")
         g.div:SetVertexColor(COL.line[1], COL.line[2], COL.line[3])
@@ -958,7 +959,7 @@ local function layoutGroup(g, withPads)
     g.row:ClearAllPoints()
     g.row:SetSize(w, rowsH)
     g.row:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
-    -- Rule 5 px above the slots (Filet: 2 px; Écrin: 1 px on the case's top edge).
+    -- Rule 5 px above the slots (filet: 2 px; ecrin: 1 px on the case's top edge).
     g.acc:ClearAllPoints()
     g.acc:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -(top - 5))
     g.tray:ClearAllPoints()
@@ -1180,7 +1181,7 @@ function P.BuildPager(g)
     pg:SetPoint("RIGHT", g.label, "RIGHT", 0, 0)
     pg.digits = {}
     pg.caption = C.Font(pg, 10, COL.mute, "RIGHT")
-    pg.caption:SetText("PAGE")
+    pg.caption:SetText(L["PAGE"])
     pg:Hide()
     g.pager = pg
     P.pager = pg
@@ -1563,32 +1564,32 @@ function P.ReleaseAll()
 end
 
 ---------------------------------------------------------------------------
--- Status line for the settings (French)
+-- Status line for the settings (through L)
 ---------------------------------------------------------------------------
 function P.StatusText()
     local d = db() or {}
     local parts = {}
     if d.sections then
         if P.why.sections == "TriggerBar loaded" then
-            parts[#parts + 1] = "TriggerBar est actif : désactive-le pour utiliser notre barre des gâchettes."
+            parts[#parts + 1] = L["TriggerBar is active: disable it to use our trigger bar."]
         elseif P.why.sections then
-            parts[#parts + 1] = "Barre manette de Blizzard introuvable (interface manette désactivée ?)."
+            parts[#parts + 1] = L["Blizzard gamepad bar not found (gamepad interface disabled?)."]
         elseif P.sections then
-            parts[#parts + 1] = "Barre des gâchettes : en service."
+            parts[#parts + 1] = L["Trigger bar: in use."]
         end
     elseif loaded("TriggerBar") then
-        parts[#parts + 1] = "TriggerBar est actif."
+        parts[#parts + 1] = L["TriggerBar is active."]
     end
     if d.paddles then
         if P.why.paddles then
-            parts[#parts + 1] = "Backhand introuvable."
+            parts[#parts + 1] = L["Backhand not found."]
         elseif P.paddles then
-            parts[#parts + 1] = P.mode == "sections" and "Palettes : sous les sections." or "Palettes : à la place des panneaux de Backhand."
+            parts[#parts + 1] = P.mode == "sections" and L["Paddles: under the sections."] or L["Paddles: in place of Backhand's panels."]
         end
     elseif not (P.haveBackhand or backhandOn()) then
-        parts[#parts + 1] = "Backhand introuvable."
+        parts[#parts + 1] = L["Backhand not found."]
     end
-    if #parts == 0 then return "Barres de Blizzard et de Backhand inchangées." end
+    if #parts == 0 then return L["Blizzard and Backhand bars unchanged."] end
     return table.concat(parts, " ")
 end
 

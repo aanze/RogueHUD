@@ -1,10 +1,11 @@
--- Target cast bar with the gold "Coup de pied" tag when Kick is ready.
+-- Target cast bar with the gold "Kick" tag when Kick is ready.
 local ADDON, ns = ...
 local CB = {}
 ns.modules.CastBar = CB
 
 local Call, IsSecret, Num, Bool, Present = ns.Call, ns.IsSecret, ns.Num, ns.Bool, ns.Present
 local C = ns.modules.Console
+local L = ns.L
 
 -- Current target cast, read by Reminders too.
 -- active: a cast or channel is going; notInt: raw "not interruptible" (maybe secret).
@@ -33,7 +34,7 @@ local function build()
     tag.text = C.Font(tag, 12, { 0.09, 0.075, 0.04 }, "CENTER")
     tag.text:SetShadowOffset(0, 0)
     tag.text:SetPoint("CENTER")
-    tag.text:SetText("COUP DE PIED")
+    tag.text:SetText(L["KICK"])
     tag:Hide()
     bar:Hide()
     CB.bar, CB.tag = bar, tag
@@ -96,7 +97,7 @@ function CB.UpdateKick()
     local id = choice and choice ~= "none" and ns.SPELLS[choice] and ns.SPELLS[choice].known
     if not id then tag:Hide() return end
     local name = ns.SpellName(id)
-    tag.text:SetText(name and name:upper() or "COUP DE PIED")
+    tag.text:SetText(name and name:upper() or L["KICK"])
     local w = Call(tag.text.GetStringWidth, tag.text)
     tag:SetWidth(math.max(90, (Num(w) or 80) + 16))
     local n = cast.notInt
@@ -110,7 +111,7 @@ function CB.UpdateKick()
 end
 
 ---------------------------------------------------------------------------
--- Interrupted: the bar freezes full in the blood colour with "INTERROMPU"
+-- Interrupted: the bar freezes full in the blood colour with "INTERRUPTED"
 -- and fades out over FADE seconds (alpha only, safe in combat). A cast that
 -- ends normally just disappears.
 ---------------------------------------------------------------------------
@@ -151,7 +152,7 @@ function CB.Interrupted()
     bar:SetMinMaxValues(0, 1)
     bar:SetValue(1)
     bar:SetStatusBarColor(BLOOD[1], BLOOD[2], BLOOD[3], BLOOD[4])
-    label:SetText("INTERROMPU")
+    label:SetText(L["INTERRUPTED"])
     tag:Hide()
     cast.active, cast.channel, cast.notInt = false, false, nil
     CB.interrupted = true
@@ -249,7 +250,7 @@ function CB.SetTest(on, duration, static)
     bar:SetMinMaxValues(0, 1)
     bar:SetValue(0.6)
     bar:SetStatusBarColor(COL.steel[1], COL.steel[2], COL.steel[3], 0.42)
-    label:SetText("Éclair de l'ombre")
+    label:SetText(L["Shadow Bolt"])      -- sample cast name (preview only)
     tag:SetAlpha(1)
     tag:Show()
     bar:SetAlpha(1)

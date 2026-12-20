@@ -5,6 +5,7 @@ local C = {}
 ns.modules.Console = C
 
 local Call, IsSecret, Num, Str, Bool, Present = ns.Call, ns.IsSecret, ns.Num, ns.Str, ns.Bool, ns.Present
+local L = ns.L
 
 C.FONT = "Fonts\\ARIALN.TTF"   -- condensed
 C.MEDIA = "Interface\\AddOns\\RogueHUD\\Media\\"
@@ -463,7 +464,7 @@ function C.Place()
     end
 end
 
--- "PRÊT" pops: their place, or beside the interrupt bubble while it is shown
+-- "READY" pops: their place, or beside the interrupt bubble while it is shown
 -- (plain frames: allowed in combat).
 function C.PlacePops(aside)
     if not core then return end
@@ -613,13 +614,13 @@ function C.UpdateState()
     if not me then return end
     local inCombat = ns.InCombat() or Bool(Call(UnitAffectingCombat, "player")) == true
     if inCombat then
-        me.state:SetText("EN COMBAT")
+        me.state:SetText(L["IN COMBAT"])
         me.state:SetTextColor(COL.bone[1], COL.bone[2], COL.bone[3], 1)
     elseif Bool(Call(IsStealthed)) == true then
-        me.state:SetText("CAMOUFLAGE")
+        me.state:SetText(L["STEALTH"])
         me.state:SetTextColor(COL.steel[1], COL.steel[2], COL.steel[3], 1)
     else
-        me.state:SetText("HORS COMBAT")
+        me.state:SetText(L["OUT OF COMBAT"])
         me.state:SetTextColor(COL.mute[1], COL.mute[2], COL.mute[3], 1)
     end
 end
@@ -644,10 +645,11 @@ function ns.HostileTarget()
     return Bool(Call(UnitIsDeadOrGhost, "target")) ~= true
 end
 
+-- label: English key, shown through L.
 local RANKS = {
-    elite     = { label = "ÉLITE", color = "gold", mark = "chevron", ornament = "elite" },
-    worldboss = { label = "ÉLITE", color = "gold", mark = "chevron", ornament = "elite" },
-    rareelite = { label = "RARE ÉLITE", color = "brightSilver", mark = "chevron", ornament = "rareelite" },
+    elite     = { label = "ELITE", color = "gold", mark = "chevron", ornament = "elite" },
+    worldboss = { label = "ELITE", color = "gold", mark = "chevron", ornament = "elite" },
+    rareelite = { label = "RARE ELITE", color = "brightSilver", mark = "chevron", ornament = "rareelite" },
     rare      = { label = "RARE", color = "silver", mark = "diamond", ornament = "rare" },
 }
 
@@ -682,9 +684,9 @@ local function applyOrnament(kind)
     return true
 end
 
--- Long names are cut (ellipsis) so the level and the ÉLITE / RARE word always
+-- Long names are cut (ellipsis) so the level and the ELITE / RARE word always
 -- fit in the column, also at width 250 with the ornament's name shift.
-C.NAME_ROOM = 104             -- level + gap + "RARE ÉLITE"
+C.NAME_ROOM = 104             -- level + gap + "RARE ELITE"
 function C.FitName()
     if not foe then return end
     Call(foe.name.SetWidth, foe.name, 0)
@@ -707,7 +709,7 @@ local function applyRank(r)
         return
     end
     local color = COL[r.color]
-    foe.rank:SetText(r.label)
+    foe.rank:SetText(L[r.label])
     foe.rank:SetTextColor(color[1], color[2], color[3], 1)
     if applyOrnament(r.ornament) then
         -- The ornament replaces the small emblem; the word stays, in the metal's colour.
@@ -805,7 +807,7 @@ function C.SetTest(on, rank, duration)
         C.testUntil = GetTime() + (duration or 10)
         foe:SetAlpha(1)
         applyRank(rank and RANKS[rank] or nil)
-        foe.name:SetText("Cible de test")
+        foe.name:SetText(L["Test target"])
         C.FitName()
         foe.level:SetText("60")
         ns.modules.Bars.SetValue(foe.hp, 62, 100, true)

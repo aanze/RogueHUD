@@ -8,6 +8,7 @@ ns.modules.PlayerCast = PC
 
 local Call, IsSecret, Num, Present = ns.Call, ns.IsSecret, ns.Num, ns.Present
 local C = ns.modules.Console
+local L = ns.L
 
 local bar, label, timeText
 local dur                 -- duration object of the running cast (maybe nil)
@@ -47,7 +48,7 @@ local function build()
     label:SetPoint("RIGHT", bar, "RIGHT", -40, 0)
     timeText = C.Font(bar, 10, COL.bone, "RIGHT", "OUTLINE")
     timeText:SetPoint("RIGHT", bar, "RIGHT", -6, 0)
-    -- Crafting in a row: "60 restants", gold, left of the time (which then
+    -- Crafting in a row: "60 left", gold, left of the time (which then
     -- counts down the whole series).
     PC.count = C.Font(bar, 10, COL.gold or COL.bone, "RIGHT", "OUTLINE")
     PC.count:SetPoint("RIGHT", timeText, "LEFT", -8, 0)
@@ -65,7 +66,7 @@ local function seriesText()
     if not sr then return false end
     local left = sr.finishAt - GetTime()
     if left < 0 then left = 0 end
-    PC.count:SetFormattedText("%d restants", sr.n)
+    PC.count:SetFormattedText(L["%d left"], sr.n)
     timeText:SetFormattedText("%d:%02d", math.floor(left / 60), math.floor(left % 60))
     return true
 end
@@ -164,7 +165,7 @@ function PC.SetTest(on)
     if not bar then return end
     PC.testing = on and true or false
     if on then
-        label:SetText("Cannibalisme")
+        label:SetText(L["Cannibalize"])      -- sample cast name (edit mode only)
         timeText:SetText("6.2")
         PC.count:SetText("")
         bar:SetMinMaxValues(0, 1) bar:SetValue(0.6)

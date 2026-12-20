@@ -9,6 +9,7 @@ local M = {}
 ns.modules.Minimap = M
 
 local Call, Num = ns.Call, ns.Num
+local L = ns.L
 M.ICON = "Interface\\Icons\\Ability_Stealth"
 M.NAME = "RogueHUDMinimapButton"
 
@@ -23,8 +24,8 @@ M.OnClick = onClick
 
 local function tooltip(tt)
     tt:AddLine("RogueHUD")
-    tt:AddLine("Clic gauche : réglages", 1, 1, 1)
-    tt:AddLine("Clic droit : mode édition (hors combat)", 1, 1, 1)
+    tt:AddLine(L["Left click: settings"], 1, 1, 1)
+    tt:AddLine(L["Right click: edit mode (out of combat)"], 1, 1, 1)
 end
 M.Tooltip = tooltip
 
