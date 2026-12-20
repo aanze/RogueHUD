@@ -2796,6 +2796,10 @@ def float_runs():
     r.do('PLATE = CreateFrame("Frame"); C_NamePlate.GetNamePlateForUnit = function(u) if u == "target" then return PLATE end end')
     r.do('Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(400), 1)')
     r.expect(f"{last}.anchor == PLATE and {last}.points[1][2] == PLATE", "anchored over the target's nameplate")
+    r.do('RogueHUDDB.floatPath = "column"; Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(400), 1)')
+    r.expect(f"{last}.anchor == RH.modules.Console.foe.hp and {last}.x == 60", "1.1.5: column: over our target bar even with a nameplate")
+    r.expect("RogueHUDDB.diag.floatAnchors.plate >= 1 and RogueHUDDB.diag.floatAnchors.bar >= 1", "1.1.5: anchors journaled")
+    r.do('RogueHUDDB.floatPath = "fan"')
     # The game's numbers: a game setting, changed on our check box only, out of combat.
     r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED")')
     r.expect(f"{FT}.GameNumbersShown() == nil", "no such setting on this client: nothing to change")
@@ -2851,7 +2855,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.1.4" not in read("RogueHUD.toc"):
+    if "## Version: 1.1.5" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

@@ -143,6 +143,15 @@ local function take()
     return e
 end
 
+-- Journal: where the entries were anchored (diag.floatAnchors), to see in
+-- game whether the nameplate anchor holds.
+function F.NoteAnchor(where)
+    local d = ns.Diag and ns.Diag.Root and ns.Diag.Root()
+    if type(d) ~= "table" then return end
+    d.floatAnchors = d.floatAnchors or {}
+    d.floatAnchors[where] = (d.floatAnchors[where] or 0) + 1
+end
+
 -- kind, amount (secret or nil), text (avoids), spell id (icon and name)
 function F.Spawn(kind, amount, text, spellID, tex)
     if not driver then return nil end
@@ -154,11 +163,16 @@ function F.Spawn(kind, amount, text, spellID, tex)
     dress(e)
     if text then e.num:SetText(text)
     elseif not (Present(amount) and pcall(e.num.SetFormattedText, e.num, "%.0f", amount)) then e.num:SetText("") end
-    local anchor, where = F.Anchor()
-    e.anchor = anchor
+    -- Column: a fixed place over our target bar (as in /rhud test, 1.1.5);
+    -- fan: over the mob's nameplate.
     local column = ns.db.floatPath == "column"
+    local anchor, where
+    if column then anchor, where = C.foe and C.foe.hp, "bar"
+    else anchor, where = F.Anchor() end
+    e.anchor = anchor
+    F.NoteAnchor(where)
     if column then
-        e.x, e.y = (where == "plate" and 70 or 60), 10 + colStep * 30
+        e.x, e.y = 60, 10 + colStep * 30
         e.vx, e.vy = 0, 46
         colStep = (colStep + 1) % 5
         if kind == "crit" then e.x = e.x + 14 end
@@ -175,6 +189,8 @@ function F.Spawn(kind, amount, text, spellID, tex)
     e:SetAlpha(F.STYLE[kind][3])
     e:ClearAllPoints()
     if not (anchor and pcall(e.SetPoint, e, "BOTTOM", anchor, "TOP", e.x, e.y)) then
+        e.anchor = nil
+        F.NoteAnchor("screen")
         e:SetPoint("CENTER", UIParent, "CENTER", e.x, 120 + e.y)
     end
     e:Show()
