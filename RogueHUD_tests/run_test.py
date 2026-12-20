@@ -1938,6 +1938,26 @@ def parity_runs():
     r.expect(f"math.abs({M}.WhiteDps() - 60) < 0.01", "E-white6 weapon damage up 20 %: 60 per second")
     r.do("STATE.weapon = nil; Fire('UNIT_ATTACK_POWER', 'player')")
 
+    # Real bursts learned from the meter (0.11.20).
+    r = run("parité marque apprise")
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.expect(near(DMV, 337.5), "E-dm1 estimate before any learning")
+    r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(4.6)")
+    r.expect(f"{M}.marks[UnitGUID('target')] == nil and {M}.dmTally.n == 1 and math.abs({M}.dmTally.expected - 337.5) < 0.01",
+             "E-dm2 the burst passed: its last estimate kept for learning")
+    r.do("METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
+    r.expect(f"{M}.DMRatio() == 0.8", "E-dm3 the meter's Death Mark total / the estimates: 270 / 337.5 = 0.8")
+    r.do(FIGHT)
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.expect(near(DMV, 337.5 * 0.8), "E-dm4 later bursts scaled by the learned ratio")
+    r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
+    r.expect(f"{M}.marks[UnitGUID('target')] == nil and {M}.dmTally.n == 0 and {M}.DMRatio() == 0.8",
+             "E-dm5 fight over before the burst (the mob died): dropped, not counted")
+
     # Coup de grâce (0.11.19): +7/13/20 % storage when the text shows the base 12 % per point.
     DM_BASE = DM_FR.replace("10 %", "12 %").replace("20 %", "24 %").replace("30 %", "36 %").replace("40 %", "48 %").replace("50 %", "60 %")
     def cdg(name, rank, talent_text):
@@ -2660,7 +2680,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.19" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.20" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

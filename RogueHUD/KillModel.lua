@@ -197,7 +197,7 @@ function M.Housekeep(now)
         if next(amps) == nil then M.amps[guid] = nil end
     end
     for guid, mark in pairs(M.marks) do
-        if now > mark.expiresAt + M.DM.grace then M.marks[guid] = nil end
+        if now > mark.expiresAt + M.DM.grace then M.FinishMark(guid) end
     end
 end
 
@@ -499,7 +499,7 @@ end
 function M.DeathMark(guid, now)
     local mark = guid and M.marks[guid]
     if not mark then return nil end
-    if now > mark.expiresAt + M.DM.grace then M.marks[guid] = nil return nil end
+    if now > mark.expiresAt + M.DM.grace then M.FinishMark(guid) return nil end
     local future = 0
     for _, dot in pairs(M.dots[guid] or {}) do
         local p, f = M.WindowDamage(dot, mark, guid, now)
@@ -513,9 +513,64 @@ function M.DeathMark(guid, now)
     if dps and M.Attacking() then whiteFuture = dps * math.max(0, mark.expiresAt - now) end
     local stored = future + (mark.direct or 0) + (mark.white or 0) + whiteFuture
     for _, p in pairs(mark.past) do stored = stored + p end
-    local burst = math.min(mark.cap, stored * mark.pct / 100)
+    local burst = math.min(mark.cap, stored * mark.pct / 100 * M.DMRatio())
+    if now <= mark.expiresAt then mark.est = burst end
     if burst < 1 then return nil end
     return burst
+end
+
+---------------------------------------------------------------------------
+-- Death Mark: learning from the real bursts (0.11.20). The burst's amount
+-- is hidden in combat, and what the mark really stores is not fully
+-- published (auto attacks? poisons? the Hemorrhage bonus?). A wrong guess
+-- showed in game as a change of mind: the slice covered the whole health
+-- until the burst, then fell short. So each burst's last estimate is kept;
+-- after the fight the damage meter's total for Death Mark divided by those
+-- estimates is blended into a ratio that scales every later estimate.
+-- A mark whose mob died or vanished before the burst is not counted.
+---------------------------------------------------------------------------
+M.DMLEARN = { min = 0.3, max = 3, cap = 10 }
+local dmTally = { expected = 0, n = 0 }
+M.dmTally = dmTally
+
+function M.DMRatio()
+    local s = M.Store().dmRatio
+    return type(s) == "table" and s.ratio or 1
+end
+
+function M.FinishMark(guid)
+    local mark = M.marks[guid]
+    M.marks[guid] = nil
+    if mark and mark.est and mark.est >= 1 and not mark.tallied then
+        mark.tallied = true
+        -- The estimate without the learned ratio: the ratio is learned on it.
+        dmTally.expected = dmTally.expected + mark.est / M.DMRatio()
+        dmTally.n = dmTally.n + 1
+    end
+end
+
+function M.LearnDM(totals, counted)
+    if not counted or counted.n == 0 or counted.expected <= 0 then return end
+    local name = Str(Call(C_Spell and C_Spell.GetSpellName, 1325758))
+    local ids = {}
+    for _, id in ipairs(ns.SPELLS.deathmark.ids) do ids[id] = true end
+    local total = 0
+    for id, amount in pairs(totals) do
+        local n = Str(Call(C_Spell and C_Spell.GetSpellName, id))
+        if ids[id] or (name and n == name) then total = total + amount end
+    end
+    if total <= 0 then diag("dm learn", { skipped = "pas de ligne Marque de mort au compteur", bursts = counted.n }) return end
+    local ratio = total / counted.expected
+    if ratio < M.DMLEARN.min or ratio > M.DMLEARN.max then
+        diag("dm learn", { skipped = string.format("%.2fx l'estimation", ratio), meter = total, expected = math.floor(counted.expected) })
+        return
+    end
+    local s = M.Store()
+    local old = type(s.dmRatio) == "table" and s.dmRatio or nil
+    local w = old and math.min(old.weight or 0, M.DMLEARN.cap) or 0
+    local blended = ((old and old.ratio or 0) * w + ratio * counted.n) / (w + counted.n)
+    s.dmRatio = { ratio = math.floor(blended * 1000 + 0.5) / 1000, weight = w + counted.n }
+    diag("dm learn", { meter = total, expected = math.floor(counted.expected), bursts = counted.n, fight = math.floor(ratio * 1000 + 0.5) / 1000, ratio = s.dmRatio.ratio })
 end
 
 ---------------------------------------------------------------------------
@@ -711,12 +766,12 @@ function M.LearnHits(totals, counted)
     end
 end
 
-local function learnHitsAfterCombat(counted, duration, triesLeft)
+local function learnHitsAfterCombat(counted, duration, triesLeft, dm)
     if ns.InCombat() then return end
     local totals, why = M.MeterTotals(triesLeft <= 0)
     if not totals then
         if why == "wait" and triesLeft > 0 and C_Timer and C_Timer.After then
-            C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, triesLeft - 1) end)
+            C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, triesLeft - 1, dm) end)
             return
         end
         diag("hit learn", { skipped = "compteur : " .. tostring(why) })
@@ -724,6 +779,7 @@ local function learnHitsAfterCombat(counted, duration, triesLeft)
     end
     if next(counted) then M.LearnHits(totals, counted) end
     M.LearnWhite(totals, duration)
+    M.LearnDM(totals, dm)
     diag("meter rows", { rows = meterRows(totals) })
 end
 
@@ -732,9 +788,17 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     for id, n in pairs(hitTally) do counted[id] = n hitTally[id] = nil end
     local duration = fightStart and (GetTime() - fightStart) or nil
     fightStart = nil
-    if next(counted) == nil and not (duration and duration >= M.WHITE.minFight) then return end
+    -- A burst already due is counted; one still to come when the fight ends
+    -- (the mob died first) never happened: dropped, not counted.
+    local nowEnd = GetTime()
+    for guid, mark in pairs(M.marks) do
+        if nowEnd >= mark.expiresAt then M.FinishMark(guid) else M.marks[guid] = nil end
+    end
+    local dm = { expected = dmTally.expected, n = dmTally.n }
+    dmTally.expected, dmTally.n = 0, 0
+    if next(counted) == nil and dm.n == 0 and not (duration and duration >= M.WHITE.minFight) then return end
     if C_Timer and C_Timer.After then
-        C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, M.LEARN.tries) end)
+        C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, M.LEARN.tries, dm) end)
     end
 end)
 
