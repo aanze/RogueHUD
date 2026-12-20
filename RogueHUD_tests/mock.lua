@@ -191,7 +191,8 @@ function UnitCastingInfo(u)
 end
 function UnitChannelInfo(u)
     if u == "player" and STATE.playerChannel then
-        return S("Cannibalisme"), S("Cannibalisme"), S(132088), S(now * 1000), S(now * 1000 + 10000), false, S(false), S(20577)
+        local st = STATE.channelStart or now
+        return S("Cannibalisme"), S("Cannibalisme"), S(132088), S(st * 1000), S(st * 1000 + 10000), false, S(false), S(20577)
     end
     return nil
 end

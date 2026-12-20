@@ -1136,7 +1136,7 @@ STATE.desc = { [18610] = 'Rend 2 000 points de vie en 8 s.', [10256] = 'Restaure
     r.do("Advance(0.7)")
     r.expect(f"{H}.hot.value == 1800", "second tick 0.2 s late and not seen yet: still waiting for it")
     r.do("Advance(0.25)")
-    r.expect(f"{H}.hot.value == 1600", "a tick whose health change never came (health full) is counted 0.35 s late")
+    r.expect(f"{H}.hot.value == 1800", "1.0.4: a tick whose health change never came is not counted by a timer (beyond full health the bar's end cuts the watermark)")
     r.do('STATE.playerChannel = false; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player"); Advance(0.1)')
     r.expect(f"{H}.Own() == nil and {H}.hot.value == 0 and not {H}.lead.shown and {C}.me.hp.noFlash == nil",
              "channel stopped (or broken): own heal dropped")
@@ -1451,7 +1451,7 @@ STATE.items = { [2892] = 3 }; STATE.enchant = { mh = { left = 900000, id = 7 } }
     r.do('Advance(0.5); Fire("UNIT_HEALTH", "player"); Advance(0.6)')
     r.expect(f"not {H}.lead.shown", "no lead piece between ticks")
     r.do("Advance(2)")
-    r.expect(f"not {H}.lead.shown and {H}.hot.value < 2504", "no tick for 1.5 periods (full health): no lead piece; watermark decays on the timer")
+    r.expect(f"not {H}.lead.shown and {H}.hot.value == 2504", "no tick for 1.5 periods (full health): no lead piece; 1.0.4: the watermark waits for the health (no timer)")
 
 
 def editor061_runs():
@@ -2309,6 +2309,16 @@ STATE.desc = { [20577] = "Lorsqu'il est activé, régénère 7% du total des poi
     r.expect(f"{H}.Own().done == 1 and {H}.hot.value == 280", "health moving between the ticks is not a tick")
     r.do('STATE.playerChannel = false; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "c", 20577)')
     r.expect(f"{H}.Own() == nil and {H}.hot.value == 0", "channel stopped (moved, hit): nothing left to come")
+    # 1.0.4: the same channel announced again 5 s in (seen in game): not a new heal.
+    r.do('STATE.playerChannel = true; STATE.channelStart = now; Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "c", 20577)')
+    r.do('Advance(2.0); Fire("UNIT_HEALTH", "player"); Advance(2.0); Fire("UNIT_HEALTH", "player"); Advance(1.3)')
+    r.do('Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "c", 20577)')
+    r.expect(f"{H}.Own().done == 2 and {H}.hot.value == 210", "announced again with the same end: the count goes on (2 ticks given up)")
+    r.do('Advance(1.4)')
+    r.expect(f"{H}.Own().done == 2 and {H}.hot.value == 210", "a tick due but no health change: the watermark keeps it (no timer)")
+    r.do('Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{H}.Own().done == 3 and {H}.hot.value == 140", "the health moves, 0.7 s late: the tick leaves the watermark")
+    r.do('STATE.playerChannel = false; STATE.channelStart = nil; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "c", 20577)')
     # Description without the numbers: the usual 7 % / 2 s.
     r.do("STATE.desc[20577] = 'Dévore un cadavre.'; STATE.playerChannel = true; Fire('UNIT_SPELLCAST_CHANNEL_START', 'player', 'c', 20577)")
     r.expect(f"{H}.Own().total == 350 and {H}.Own().interval == 2", "unreadable description: usual values")
@@ -2712,7 +2722,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.0.3" not in read("RogueHUD.toc"):
+    if "## Version: 1.0.4" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

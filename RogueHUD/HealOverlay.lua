@@ -137,7 +137,7 @@ H.Stop = stop
 -- catches up a tick whose health change never came (health already full).
 H.TICK_WINDOW = 0.3        -- seconds either side of a tick's expected time
 H.TICK_GRACE = 0.35        -- a tick not seen this long after its time is counted anyway (not food)
-H.TICK_LATE = 0.8          -- food: a health change up to this late is still the tick
+H.TICK_LATE = 0.8          -- a health change up to this late is still the tick
 function H.OwnRemaining(now)
     if not own then return 0, 0 end
     now = now or GetTime()
@@ -155,7 +155,8 @@ function H.OwnRemaining(now)
     -- food's rhythm; counted by the timer first, the watermark gave the tick
     -- up before the bar gained it and its far end went down. Beyond full
     -- health the watermark is cut by the bar's end anyway.
-    if own.kind ~= "food" and late > own.done then own.done = math.min(late, own.ticks) end
+    -- 1.0.4: no more for any heal (Cannibalize showed the same steps back).
+    if false and late > own.done then own.done = math.min(late, own.ticks) end
     local left = math.max(0, own.ticks - own.done)
     return per * left, per
 end
@@ -170,8 +171,7 @@ function H.OnHealth(now)
     if n < 1 or n <= own.done or n > own.ticks then return false end
     local off = now - (own.startAt + n * own.interval)
     -- A food tick may come late (no timer counts it any more): more room after.
-    local late = own.kind == "food" and H.TICK_LATE or H.TICK_WINDOW
-    if off < -H.TICK_WINDOW or off > late then return false end
+    if off < -H.TICK_WINDOW or off > H.TICK_LATE then return false end
     own.done = n
     own.lastTick = now
     return true
@@ -190,7 +190,16 @@ ns.On("UNIT_SPELLCAST_CHANNEL_START", function(_, unit, _, spellID)
     end
     local _, _, _, s, e = Call(UnitChannelInfo, "player")
     s, e = Num(s), Num(e)
+    -- The same channel announced again (seen in game 5 s into a
+    -- Cannibalize: same end, the channel went on): not a new heal (1.0.4;
+    -- up to 1.0.3 the estimate started over and lost the ticks' rhythm).
+    if own and own.channel and own.kind == kind and own.spellID == id and e and math.abs(e / 1000 - own.endsAt) < 0.3 then
+        H.Note("channel start again, same channel")
+        return
+    end
     start(kind, id, (s and e and e > s) and (e - s) / 1000 or nil)
+    -- The ticks follow the channel's own start (same clock as GetTime, in ms).
+    if own and own.kind == kind and s and e and e > s then own.startAt, own.endsAt = s / 1000, e / 1000 end
 end, "player")
 ns.On("UNIT_SPELLCAST_CHANNEL_UPDATE", function()
     if own and own.channel then
