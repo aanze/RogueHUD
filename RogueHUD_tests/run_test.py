@@ -2799,7 +2799,14 @@ def float_runs():
     r.do('RogueHUDDB.floatPath = "column"; Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(400), 1)')
     r.expect(f"{last}.anchor == RH.modules.Console.foe.hp and {last}.x == 60", "1.1.5: column: over our target bar even with a nameplate")
     r.expect("RogueHUDDB.diag.floatAnchors.plate >= 1 and RogueHUDDB.diag.floatAnchors.bar >= 1", "1.1.5: anchors journaled")
-    r.do('RogueHUDDB.floatPath = "fan"')
+    # 1.1.6: column lines stack (each new one pushes the others up by its height); fan uses lanes.
+    r.do('Advance(3); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(1), 1); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(2), 1); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(3), 1); Advance(0.5)')
+    r.expect(f"#{FT}.live == 3 and {FT}.live[1].y - {FT}.live[2].y >= 20 and {FT}.live[2].y - {FT}.live[3].y >= 20",
+             "1.1.6: column: three quick hits one above the other")
+    r.do('RogueHUDDB.floatPath = "fan"; Advance(3)')
+    r.do('for i = 1, 6 do Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(i), 1) end')
+    r.do(f"local a, b, c = math.abs({FT}.live[1].x), math.abs({FT}.live[3].x), math.abs({FT}.live[5].x); LANES_OK = math.abs(a - b) >= 20 and math.abs(b - c) >= 20 and math.abs(a - c) >= 20")
+    r.expect(f"#{FT}.live == 6 and LANES_OK and ({FT}.live[1].x > 0) ~= ({FT}.live[2].x > 0)", "1.1.6: fan: sides alternate, three lanes per side")
     # The game's numbers: a game setting, changed on our check box only, out of combat.
     r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED")')
     r.expect(f"{FT}.GameNumbersShown() == nil", "no such setting on this client: nothing to change")
@@ -2855,7 +2862,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.1.5" not in read("RogueHUD.toc"):
+    if "## Version: 1.1.6" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

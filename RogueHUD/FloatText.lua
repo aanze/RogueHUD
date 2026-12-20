@@ -48,7 +48,9 @@ local driver
 local lastCast                          -- { id, key, at, used }
 local lastPlain                         -- last unattributed entry { e, at }
 local fanSide = 1
-local colStep = 0
+local fanLane = { [1] = 0, [-1] = 0 }
+F.LANES = 3                             -- fan: lanes per side (1.1.6)
+F.COL_DRIFT = 18                        -- column: slow rise, px/s
 F.live, F.pool = live, pool
 
 local function on() return ns.db and ns.db.floatDamage ~= false end
@@ -171,19 +173,29 @@ function F.Spawn(kind, amount, text, spellID, tex)
     else anchor, where = F.Anchor() end
     e.anchor = anchor
     F.NoteAnchor(where)
+    local k = F.Scale()
+    e.col = column
     if column then
-        e.x, e.y = 60, 10 + colStep * 30
-        e.vx, e.vy = 0, 46
-        colStep = (colStep + 1) % 5
+        -- A stack: the new line starts at the bottom and pushes the lines
+        -- already there up by its own height (1.1.6: no overlap).
+        local h = (F.STYLE[kind][1] + 6) * k
+        for _, o in ipairs(live) do
+            if o.col and o.ty then o.ty = o.ty + h end
+        end
+        e.x, e.y = 60, 10
+        e.vx, e.vy = 0, F.COL_DRIFT
         if kind == "crit" then e.x = e.x + 14 end
     else
+        -- Alternate sides; on each side, three lanes further and further out.
         fanSide = -fanSide
-        e.x, e.y = fanSide * (10 + math.random() * 40), 6
-        e.vx, e.vy = fanSide * (14 + math.random() * 22), 58 + math.random() * 18
+        local lane = fanLane[fanSide]
+        fanLane[fanSide] = (lane + 1) % F.LANES
+        e.x, e.y = fanSide * (14 + lane * 34 + math.random() * 8), 6 + lane * 12
+        e.vx, e.vy = fanSide * (10 + lane * 8 + math.random() * 6), 60 + math.random() * 10
         if kind == "crit" then e.x, e.y, e.vx, e.vy = 0, 20, 0, 40 end
     end
-    local k = F.Scale()
     e.x, e.y, e.vx, e.vy = e.x * k, e.y * k, e.vx * k, e.vy * k
+    e.ty = column and e.y or nil
     e.age, e.life = 0, F.STYLE[kind][4]
     e:SetScale(kind == "crit" and 1.7 or 1)
     e:SetAlpha(F.STYLE[kind][3])
@@ -215,7 +227,13 @@ function F.Step(dt)
                 e:SetScale(e.age < 0.1 and 1.7 - 7 * e.age or 1)
                 if e.age < 0.5 then slow = 0.15 end
             end
-            e.x, e.y = e.x + e.vx * dt * slow, e.y + e.vy * dt * slow
+            if e.col and e.ty then
+                -- Drift up slowly; glide to the stacked place.
+                e.ty = e.ty + e.vy * dt * slow
+                e.y = e.y + (e.ty - e.y) * math.min(1, dt * 14)
+            else
+                e.x, e.y = e.x + e.vx * dt * slow, e.y + e.vy * dt * slow
+            end
             local a = F.STYLE[e.kind][3]
             if e.age > e.life - F.FADE then a = a * (e.life - e.age) / F.FADE end
             e:SetAlpha(a)
