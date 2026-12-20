@@ -254,8 +254,11 @@ C_UnitAuras = {
         return nil
     end,
     -- Measured: in combat the list readers raise instead of answering.
-    GetAuraDataByIndex = function()
+    GetAuraDataByIndex = function(...)
         if inCombat then error("GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'RogueHUD'") end
+        local unit, i, filter = ...
+        local list = STATE.targetAuras
+        if unit == "target" and list and filter == "HARMFUL" then return list[i] end
         return nil
     end,
     GetAuraDuration = function() return { kind = "duration" } end,
@@ -487,6 +490,7 @@ function methods:AddAuraGroup(key, filter, opts)
         self.groups[key].buttons[i] = b
     end
 end
+function methods:IsAuraGroupEnabled(key) return self.groups[key].enabled ~= false end
 function methods:SetAuraGroupEnabled(key, on)
     if inCombat then violation("aura group toggled in combat") end
     self.groups[key].enabled = on

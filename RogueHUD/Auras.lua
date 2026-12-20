@@ -385,12 +385,65 @@ ns.Listen("BUILT", function()
     readSnd()
 end)
 
-ns.On("PLAYER_TARGET_CHANGED", function() refreshTarget() end)
+-- Journal (diag.targetDebuffs), out of combat only (auras are readable
+-- then): every harmful aura on the target with whether it is ours, and how
+-- many icons each group of the second row shows. Answers "are the group's
+-- debuffs given by the game, and does the row show them?".
+local lastSnap, lastSig = 0, nil
+function A.SnapTargetDebuffs(reason)
+    if ns.InCombat() or not ns.Diag or not ns.Diag.Root then return end
+    local d = ns.Diag.Root()
+    if type(d) ~= "table" or ns.Bool(Call(UnitExists, "target")) ~= true then return end
+    local list, sig = {}, {}
+    local get = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
+    for i = 1, 16 do
+        local ok, a = pcall(get, "target", i, "HARMFUL")
+        if not ok then list.err = IsSecret(a) and "secret" or tostring(a) break end
+        if a == nil or IsSecret(a) or type(a) ~= "table" then break end
+        local id = Num(ns.RawField(a, "spellId"))
+        local mine = ns.RawField(a, "isFromPlayerOrPlayerPet")
+        local src = ns.RawField(a, "sourceUnit")
+        list[#list + 1] = { id = id, mine = IsSecret(mine) and "secret" or mine,
+            src = IsSecret(src) and "secret" or (src ~= nil and tostring(src) or "nil") }
+        sig[#sig + 1] = tostring(id) .. tostring(mine)
+    end
+    local shown = {}
+    local info = A.containers.others
+    local f = info and info.frame
+    if f then
+        for _, key in ipairs(info.groups or {}) do
+            local n, denied = 0, 0
+            local count = Num(Call(f.GetAuraGroupFrameCount, f, key)) or 0
+            for i = 1, count do
+                local b = Call(f.GetAuraGroupFrame, f, key, i)
+                local ok, v = pcall(function() return b:IsShown() end)
+                if not ok or IsSecret(v) then denied = denied + 1 elseif v then n = n + 1 end
+            end
+            shown[key] = { shown = n, denied = denied, on = ns.Bool(Call(f.IsAuraGroupEnabled, f, key)) }
+        end
+        shown.container = { enabled = ns.Bool(Call(f.IsEnabled, f)), visible = ns.Bool(Call(f.IsVisible, f)) }
+    end
+    local key = table.concat(sig, ",")
+    local now = GetTime()
+    if key == lastSig and now - lastSnap < 10 then return end
+    lastSig, lastSnap = key, now
+    d.targetDebuffs = d.targetDebuffs or {}
+    if ns.Diag.Push then
+        ns.Diag.Push(d.targetDebuffs, 20, { t = ns.Diag.Since(), reason = reason, auras = list, rows = shown,
+            group = ns.Bool(Call(IsInGroup)) })
+    end
+end
+
+ns.On("PLAYER_TARGET_CHANGED", function()
+    refreshTarget()
+    if C_Timer and C_Timer.After then C_Timer.After(0.3, function() A.SnapTargetDebuffs("target") end) end
+end)
 ns.On("UNIT_AURA", function()
     local now = GetTime()
     if now - lastTargetRefresh < 0.2 then return end
     lastTargetRefresh = now
     refreshTarget()
+    if C_Timer and C_Timer.After then C_Timer.After(0.3, function() A.SnapTargetDebuffs("aura") end) end
 end, "target")
 ns.On("PLAYER_REGEN_DISABLED", function() refreshTarget() end)
 ns.On("UNIT_AURA", function() readSnd() end, "player")

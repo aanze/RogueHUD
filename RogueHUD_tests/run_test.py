@@ -351,6 +351,13 @@ def cooldown_and_aura_runs():
     r.do("RogueHUDDB.foeOthers = false; RH.Apply.targetDebuffs()")
     r.expect(f"{O}.enabled == false and {O}.shown == false", "1.1.0: both off: the row is gone")
     r.do("RogueHUDDB.foeOthers = true; RogueHUDDB.foePoisons = true; RH.Apply.targetDebuffs()")
+    r.do("""STATE.target = true; STATE.targetAuras = { { spellId = 7386, isFromPlayerOrPlayerPet = false, sourceUnit = "party1" },
+        { spellId = 2818, isFromPlayerOrPlayerPet = true, sourceUnit = "player" } }; Fire("PLAYER_TARGET_CHANGED"); Advance(0.5)""")
+    TD = "RogueHUDDB.diag.targetDebuffs[#RogueHUDDB.diag.targetDebuffs]"
+    r.expect(f"{TD}.reason == 'target' and #{TD}.auras == 2 and {TD}.auras[1].id == 7386 and {TD}.auras[1].mine == false"
+             f" and {TD}.auras[1].src == 'party1' and {TD}.rows.rhudothers.on == true and {TD}.rows.container.enabled == true",
+             "1.1.2: out of combat, the target's debuffs and the second row are journaled")
+    r.do("STATE.target = nil; STATE.targetAuras = nil; Fire('PLAYER_TARGET_CHANGED'); Advance(0.5)")
     r.do("""
 STATE.target = true; Fire("PLAYER_TARGET_CHANGED")
 inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.3)
@@ -2813,7 +2820,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.1.1" not in read("RogueHUD.toc"):
+    if "## Version: 1.1.2" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
