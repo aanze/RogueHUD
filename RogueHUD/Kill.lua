@@ -175,6 +175,71 @@ end
 
 local function targetGuid() return Str(Call(UnitGUID, "target")) end
 
+---------------------------------------------------------------------------
+-- Learned maximum health
+--
+-- The bleed slice is the one kill marker whose *visible* rectangle is a
+-- status bar's own fill: a hatched band as wide as bleed / max health.
+-- Every other marker (skull, execute mark, Eviscerate) only anchors
+-- plain-sized art to the end of an invisible secret bar (ns.SecretGate),
+-- which the client draws without trouble. A fill whose own width comes from
+-- the secret max health is laid out but never drawn: in combat the slice was
+-- simply absent while IsVisible, GetEffectiveAlpha and the frame levels all
+-- read fine (0.8.0 - 0.11.12; the 1 px pale edge, a plain width, was the only
+-- part that ever showed). The preview, on plain numbers, drew it every time.
+--
+-- So the slice needs a plain max health. UnitHealthMax is readable out of
+-- combat: learn it there, keyed by creature id AND level - the same creature
+-- comes at several levels, and a wrong max gives a wrong width, which is
+-- worse than drawing nothing.
+---------------------------------------------------------------------------
+local function maxStore()
+    local db = RogueHUDDB
+    if type(db) ~= "table" then return nil end
+    if type(db.maxHP) ~= "table" then db.maxHP = {} end
+    return db.maxHP
+end
+
+-- "<creature id>:<level>" for the current target, or nil when anything needed
+-- is missing or hidden. Players and their pets are left out: their max health
+-- is not a property of a creature id.
+local function targetKey()
+    local guid = targetGuid()
+    if not guid then return nil end
+    local kind, _, _, _, _, npc = strsplit("-", guid)
+    if kind ~= "Creature" and kind ~= "Vehicle" then return nil end
+    npc = tonumber(npc)
+    if not npc then return nil end
+    local level = Num(Call(UnitLevel, "target"))
+    if not level or level <= 0 then return nil end      -- "??" or hidden: never store
+    return npc .. ":" .. level
+end
+K.TargetKey = targetKey
+
+-- Out of combat the target's max health is readable: keep it for later.
+function K.LearnMax()
+    if ns.InCombat() then return end
+    local key = targetKey()
+    if not key then return end
+    local max = Num(Call(UnitHealthMax, "target"))
+    if not max or max <= 1 then return end
+    local store = maxStore()
+    if not store or store[key] == max then return end
+    store[key] = max
+    K.Diag("max learned", { key = key, max = max })
+end
+
+-- The plain max health of the current target, or nil and why (then: nothing
+-- is drawn, rather than a slice of the wrong width).
+function K.KnownMax()
+    local key = targetKey()
+    if not key then return nil, "cle illisible" end
+    local store = maxStore()
+    local v = store and store[key]
+    if type(v) ~= "number" or v <= 1 then return nil, "jamais vu hors combat" end
+    return v, nil
+end
+
 -- "DoesItDiePlus" when its DoT tracking can follow the target and the
 -- setting « Utiliser nos propres chiffres » is off; else our own numbers
 -- ("parité": DoesItDiePlus's method, KillModel.lua).
@@ -256,6 +321,11 @@ end
 ns.On("PLAYER_REGEN_ENABLED", function()
     K.Diag("fight sources", { bleeds = K.source or "?", execute = K.evisSource or "?" })
 end)
+
+-- Learning the max health: on every chance to read it out of combat.
+ns.On("PLAYER_TARGET_CHANGED", function() K.LearnMax() end)
+ns.On("PLAYER_REGEN_ENABLED", function() K.LearnMax() end)
+ns.On("UNIT_MAXHEALTH", function() K.LearnMax() end, "target")
 
 ---------------------------------------------------------------------------
 -- Drawing
@@ -488,19 +558,22 @@ function K.Update()
     if hostile then bleed, src = K.Bleed() end
     K.source = src
     local margin = mMeas
-    -- 1. slice
-    if hostile and db.killSlice ~= false and bleed > 0 then
-        pcall(slice.bar.SetMinMaxValues, slice.bar, 0, max)
+    -- 1. slice: plain numbers only, both ends (see "Learned maximum health").
+    local plainMax, noMax
+    if hostile and db.killSlice ~= false and bleed > 0 then plainMax, noMax = K.KnownMax() end
+    if plainMax then
+        slice.bar:SetMinMaxValues(0, plainMax)
         slice.bar:SetValue(bleed)
-        pcall(slice.hatchBar.SetMinMaxValues, slice.hatchBar, 0, max)
+        slice.hatchBar:SetMinMaxValues(0, plainMax)
         slice.hatchBar:SetValue(bleed)
         slice:Show()
+        K.noMaxNoted = nil
         if not K.sliceNoted then
             K.sliceNoted = true
             -- Once per fight, for the journal: what the client says it draws.
             local function n(o, m) local v = o and Call(o[m], o) if v == nil then return "nil" end return IsSecret(v) and "secret" or v end
             local sf = slice.bar:GetStatusBarTexture()
-            K.Diag("slice drawn", { bleed = math.floor(bleed), combat = ns.InCombat(), maxSecret = IsSecret(max),
+            K.Diag("slice drawn", { bleed = math.floor(bleed), max = plainMax, combat = ns.InCombat(), maxSecret = IsSecret(max),
                 shown = n(slice, "IsShown"), visible = n(slice, "IsVisible"), alpha = n(slice, "GetEffectiveAlpha"),
                 windowW = n(slice, "GetWidth"), barW = n(slice.bar, "GetWidth"), fillW = n(sf, "GetWidth"),
                 level = n(slice, "GetFrameLevel"), hpLevel = n(C.foe.hp, "GetFrameLevel"), hatch = n(slice.hatchBar:GetStatusBarTexture(), "GetTexture"),
@@ -508,6 +581,14 @@ function K.Update()
         end
     else
         slice:Hide()
+        -- "No max for this creature" has to be told apart from "it did not draw".
+        if noMax then
+            local token = (targetKey() or "?") .. "/" .. noMax
+            if K.noMaxNoted ~= token then
+                K.noMaxNoted = token
+                K.Diag("no max", { reason = noMax, key = targetKey() or "?", bleed = math.floor(bleed) })
+            end
+        end
         if not ns.InCombat() then K.sliceNoted = nil end
     end
     -- 2. skull

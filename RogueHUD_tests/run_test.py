@@ -1640,16 +1640,26 @@ def kill_runs():
     r.do("STATE.desc[11299] = 'Finishing move: 1 point: 1,144-1,184 damage 2 points: 1,245-1,285 damage 3 points: 1,346-1,386 damage 4 points: 1,447-1,487 damage 5 points: 1,548-1,588 damage'")
     r.expect(f"{K}.PerPoint({K}.Numbers(11299), 3)[1][1] == 1144", "English text, thousands separators joined")
     # Bleed slice and skull (own estimate).
-    r.do('STATE.target = true; STATE.tHealth = 700; inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Fire("PLAYER_TARGET_CHANGED"); STATE.targetCP = 5; Advance(0.2)')
+    # The slice is the only marker whose visible rectangle is a status bar fill:
+    # a fill sized from the secret max health is laid out but never drawn, so it
+    # runs on a max learned out of combat (0.11.13).
+    r.do('STATE.target = true; STATE.tHealth = 700; STATE.tMaxHealth = 1000; inCombat = false; Fire("PLAYER_TARGET_CHANGED")')
+    r.expect("RH.db.maxHP['1:61'] == 1000", "max health learned out of combat, keyed by creature id and level")
+    r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Fire("PLAYER_TARGET_CHANGED"); STATE.targetCP = 5; Advance(0.2)')
+    r.expect("issecretvalue(UnitHealthMax('target')) and RH.db.maxHP['1:61'] == 1000",
+             "in combat the client hides the max; the learned one stays")
     r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11275); Advance(0.1)')
     r.expect(f"{K}.source == 'parité' and math.abs({K}.state.bleed - 900) < 20", "own estimate: Rupture 5 points = 900 over 16 s")
     sl = f"{K}.slice"
-    r.expect(f"{sl}.shown and {sl}.allPoints == RH.modules.Console.foe.hp and {sl}.bar.reverse and {sl}.bar.points[1][2] == RH.modules.Console.foe.hp.fill and issecretvalue({sl}.bar.max)",
-             "slice: inside the fill, at its leading edge, on the secret max")
+    r.expect(f"{sl}.shown and {sl}.allPoints == RH.modules.Console.foe.hp and {sl}.bar.reverse and {sl}.bar.points[1][2] == RH.modules.Console.foe.hp.fill",
+             "slice: inside the fill, at its leading edge")
+    r.expect(f"{sl}.bar.max == 1000 and not issecretvalue({sl}.bar.max) and math.abs({sl}.bar.value - 900) < 20",
+             "slice runs on the learned plain max, never the secret one (a secret-sized fill never drew)")
     r.expect(f"{K}.slice.bar.width == RH.modules.Console.foe.hp:GetWidth() and {K}.slice.bar.width > 0",
              "slice bar has the health bar's width (two right anchors alone drew nothing in game)")
     r.expect(f"{K}.slice.hatchBar.barTexture.texture:find('hatch%-wide$') ~= nil and {K}.slice.hatchBar.reverse "
-             f"and {K}.slice.hatchBar.value == {K}.slice.bar.value and issecretvalue({K}.slice.hatchBar.max) "
+             f"and {K}.slice.hatchBar.value == {K}.slice.bar.value and {K}.slice.hatchBar.max == {K}.slice.bar.max "
+             f"and not issecretvalue({K}.slice.hatchBar.max) "
              f"and {K}.slice.hatchBar.width == {K}.slice.bar.width",
              "slice is hatched: a status bar with the hatch as its own texture, same range and value (no tiled region)")
     r.expect(f"GateShows({K}.skull)", "skull: 900 x 0.95 = 855 >= 700 health")
@@ -1692,6 +1702,25 @@ def kill_runs():
         end
         for _, x in ipairs(RogueHUDDB.diag.killThresholds) do if x.ev == 'thresholds' then t = true end end
         return t and e and b end)()""", "diag: Eviscerate source and bleed casts kept apart from the many thresholds")
+    # Learned max health: the cases that decide whether a slice may be drawn.
+    r.do("RH.db.killSlice = true; RH.db.killSkull = true")
+    r.do("inCombat = false; STATE.targetGuid = 42; STATE.targetLevel = 61; STATE.tMaxHealth = 2200; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect("RH.db.maxHP['42:61'] == 2200", "another creature: its own max learned out of combat")
+    r.do("inCombat = true; Fire('PLAYER_REGEN_DISABLED'); STATE.targetCP = 5; Fire('UNIT_POWER_UPDATE', 'player', 'COMBO_POINTS')")
+    r.do("Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 11275); Advance(0.1)")
+    r.expect(f"{K}.slice.shown and {K}.slice.bar.max == 2200", "slice runs on the max learned for THIS creature")
+    r.do("RH.db.maxHP = {}; Fire('UNIT_HEALTH', 'target'); Advance(0.1)")
+    r.expect(f"not {K}.slice.shown", "bleeds but no learned max: nothing drawn rather than a wrong width")
+    r.expect("""(function()
+        for _, e in ipairs(RogueHUDDB.diag.kill) do if e.ev == 'no max' then return true end end
+        return false
+    end)()""", "no max: journalled, so a missing slice can be told from one that failed to draw")
+    r.do("inCombat = false; STATE.targetLevel = -1; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect("next(RH.db.maxHP) == nil", "level '??' is never stored: a wrong max is worse than none")
+    r.do("STATE.targetLevel = 61; STATE.tMaxHealth = 2200; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.do("STATE.targetLevel = 62; STATE.tMaxHealth = 2600; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect("RH.db.maxHP['42:61'] == 2200 and RH.db.maxHP['42:62'] == 2600",
+             "the same creature at another level is its own entry (levels differ on Forever)")
     # Ambiguous Eviscerate description -> table for the known rank.
     r2 = Run("mise à mort table")
     r2.do("STATE.desc = { [11300] = 'Finisseur qui inflige des dégâts.' }" + LOGIN)
@@ -1754,7 +1783,7 @@ def parity_runs():
     worked out by hand from its method (Core.lua remainingDamage/housekeep,
     Modifiers.lua amplifiers, DeathMark.lua, Execute.lua), see the report."""
     K, M = "RH.modules.Kill", "RH.modules.Kill.Model"
-    TOT = f"(select(1, {M}.Total('Creature-0-1')))"
+    TOT = f"(select(1, {M}.Total(UnitGUID('target'))))"
 
     def run(name, pre="", **cfg):
         r = Run(name, **cfg)
@@ -1773,7 +1802,7 @@ def parity_runs():
     cast(r, 11275)
     r.do("T0 = now")
     r.expect(near(TOT, 900), "A1 cast: 8 ticks x 112.5 = 900")
-    r.expect(f"(function() local d = {M}.dots['Creature-0-1'].rupture return d.totalTicks == 8 and d.interval == 2 and d.nextTickAt == T0 + 2 end)()",
+    r.expect(f"(function() local d = {M}.dots[UnitGUID('target')].rupture return d.totalTicks == 8 and d.interval == 2 and d.nextTickAt == T0 + 2 end)()",
              "A1 tick count and interval")
     r.do("Advance(2.3)")
     r.expect(near(TOT, 900), "A2 t+2.3: the tick due at 2 s still counted (gone only 0.45 s after its time)")
@@ -1782,19 +1811,19 @@ def parity_runs():
     r.do("Advance(1.2)")
     r.do('Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(118), 1)')
     r.expect(near(TOT, 675), "A4 t+3.7, hidden-amount hit 0.3 s before the 4 s tick: counted as it, 6 ticks = 675")
-    r.expect(f"{M}.dots['Creature-0-1'].rupture.ticksSeen == 1", "A4 tick seen by timing only")
+    r.expect(f"{M}.dots[UnitGUID('target')].rupture.ticksSeen == 1", "A4 tick seen by timing only")
     r.do('Advance(0.1); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(118), 1)')
-    r.expect(f"{M}.dots['Creature-0-1'].rupture.ticksSeen == 1", "A5 second hit in the same slot: not a tick")
+    r.expect(f"{M}.dots[UnitGUID('target')].rupture.ticksSeen == 1", "A5 second hit in the same slot: not a tick")
     cast(r, 17348)
     r.expect(near(TOT, 945), "A6 Hemorrhage: remaining ticks x 1.40 = 945")
     r.do("Advance(13)")
-    r.expect(near(TOT, 0) + f" and {M}.dots['Creature-0-1'] == nil", "A7 past expiry + 0.45 s: gone")
+    r.expect(near(TOT, 0) + f" and {M}.dots[UnitGUID('target')] == nil", "A7 past expiry + 0.45 s: gone")
     r.expect(f"select(2, {K}.Bleed()) == 'parité'", "source: our numbers")
 
     # B. Garrote: 600 over 18 s, every 3 s (6 x 100); refresh resets.
     r = run("parité garrot")
     cast(r, 11290)
-    r.expect(near(TOT, 600) + f" and {M}.dots['Creature-0-1'].garrote.totalTicks == 6", "B1 Garrote 6 x 100 = 600")
+    r.expect(near(TOT, 600) + f" and {M}.dots[UnitGUID('target')].garrote.totalTicks == 6", "B1 Garrote 6 x 100 = 600")
     r.do("Advance(3.5)")
     r.expect(near(TOT, 500), "B2 t+3.5: 5 ticks = 500")
     cast(r, 11290)
@@ -1804,13 +1833,13 @@ def parity_runs():
     r = run("parité aiguillon", pre="STATE.known[14174] = true\n")
     cast(r, 11275)
     cast(r, 8643, cp=3)
-    r.expect(f"{M}.amps['Creature-0-1'].kidney.factor == 1.05", "C1 amp read from the talent (rank 1 known)")
+    r.expect(f"{M}.amps[UnitGUID('target')].kidney.factor == 1.05", "C1 amp read from the talent (rank 1 known)")
     r.expect(near(TOT, 112.5 * 1.05 * 2 + 112.5 * 6), "C2 ticks at 2 and 4 s in the 4 s stun: 911.25")
     r.expect(near(f"{K}.Execute(3)", 300 * 1.05), "C3 Eviscerate in the stun: low end 300 x 1.05")
     r2 = run("parité aiguillon absent")
     cast(r2, 11275)
     cast(r2, 8643, cp=3)
-    r2.expect(f"{M}.amps['Creature-0-1'] == nil and " + near(TOT.replace("Creature", "Creature"), 900), "C4 talent not known: nothing added")
+    r2.expect(f"{M}.amps[UnitGUID('target')] == nil and " + near(TOT.replace("Creature", "Creature"), 900), "C4 talent not known: nothing added")
 
     # D. Avoids.
     r = run("parité esquive")
@@ -1830,15 +1859,15 @@ def parity_runs():
     r.expect(near(TOT, 900), "D5 a hit first: landed, a later miss is a white swing")
     r.do('Advance(1); Fire("UNIT_COMBAT", "target", "DODGE", "", nil, 1); Advance(0.05)')
     cast(r, 17348)
-    r.expect(f"{M}.amps['Creature-0-1'] == nil", "D6 Hemorrhage right after a dodge: not applied")
+    r.expect(f"{M}.amps[UnitGUID('target')] == nil", "D6 Hemorrhage right after a dodge: not applied")
 
     # E. Death Mark: 50 % of what the bleeds deal in 6 s (doubled), capped.
     r = run("parité marque")
     cast(r, 11275)
     r.do("Advance(0.1)")
     cast(r, 1325758, cp=5)
-    r.expect(f"{M}.marks['Creature-0-1'].pct == 50 and {M}.marks['Creature-0-1'].cap == 1500", "E1 description read: 5 points, 50 %, cap 1500")
-    r.expect(near(f"select(2, {M}.Total('Creature-0-1')).deathmark", 337.5), "E2 ticks at 2, 4, 6 s: 3 x 112.5 x 2 x 50 % = 337.5")
+    r.expect(f"{M}.marks[UnitGUID('target')].pct == 50 and {M}.marks[UnitGUID('target')].cap == 1500", "E1 description read: 5 points, 50 %, cap 1500")
+    r.expect(near(f"select(2, {M}.Total(UnitGUID('target'))).deathmark", 337.5), "E2 ticks at 2, 4, 6 s: 3 x 112.5 x 2 x 50 % = 337.5")
     r.expect(near(TOT, 900 + 337.5), "E3 total 1237.5")
     r.do("Advance(2.5)")
     r.expect(near(TOT, 787.5 + 225), "E4 t+2.8, the 2 s tick not seen: only 4 and 6 s stored -> 787.5 + 225")
@@ -1849,7 +1878,7 @@ def parity_runs():
     r.do('Advance(1.8); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(110), 1); Advance(0.7)')
     r.expect(near(TOT, 787.5 + 337.5), "E5 the 2 s tick seen: its share stays stored -> 1125")
     r.do("Advance(4)")
-    r.expect(f"select(2, {M}.Total('Creature-0-1')).deathmark == nil", "E6 after 6 s: the burst is no longer counted")
+    r.expect(f"select(2, {M}.Total(UnitGUID('target'))).deathmark == nil", "E6 after 6 s: the burst is no longer counted")
 
     # F. Eviscerate: low end x ratio learned from the damage meter.
     r = run("parité éviscération")
@@ -2517,7 +2546,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.12" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.13" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

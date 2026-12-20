@@ -109,17 +109,32 @@ function UnitCreatureType(u) if u == "target" then return "Humanoïde", 7 end en
 LOCALIZED_CLASS_NAMES_MALE = { MAGE = "Mage", WARRIOR = "Guerrier", PRIEST = "Prêtre", ROGUE = "Voleur" }
 -- Identity is readable in combat (ShouldUnitIdentityBeSecret false).
 function UnitName(u) if u == "target" then return "Sanglier" end return "Voleuse" end
+-- Real shape: Creature-0-<server>-<instance>-<zone>-<creature id>-<spawn>.
+-- The creature id is the 6th field; RogueHUD keys the learned max health on it.
 function UnitGUID(u)
-    if u == "target" and STATE.target then return "Creature-0-" .. (STATE.targetGuid or 1) end
+    if u == "target" and STATE.target then
+        return "Creature-0-3299-0-5-" .. (STATE.targetGuid or 1) .. "-000012345A"
+    end
     if u == "player" then return "Player-1-0001" end
     return nil
+end
+function strsplit(sep, str, limit)
+    local out, start = {}, 1
+    while true do
+        if limit and #out == limit - 1 then out[#out + 1] = str:sub(start) break end
+        local a, b = str:find(sep, start, true)
+        if not a then out[#out + 1] = str:sub(start) break end
+        out[#out + 1] = str:sub(start, a - 1)
+        start = b + 1
+    end
+    return unpack(out)
 end
 function UnitExists(u) if u == "target" then return STATE.target end return true end
 function UnitCanAttack() return STATE.hostile end
 function UnitIsDeadOrGhost() return false end
 function UnitAffectingCombat() return inCombat end
 function IsStealthed() return STATE.stealthed end
-function UnitLevel(u) if u == "target" then return 61 end return 60 end
+function UnitLevel(u) if u == "target" then return STATE.targetLevel or 61 end return 60 end
 function UnitClassification()
     if STATE.secretClass and inCombat then return MakeSecret("elite") end
     return STATE.classification
@@ -131,7 +146,12 @@ function UnitHealth(u)
     if u == "player" and STATE.plainHealth and not inCombat then return STATE.pHealth or 900 end
     return MakeSecret(u == "target" and (STATE.tHealth or 700) or 900)
 end
-function UnitHealthMax(u) if u == "player" then return 1000 end return MakeSecret(1000) end
+function UnitHealthMax(u)
+    if u == "player" then return 1000 end
+    local m = STATE.tMaxHealth or 1000
+    if u == "target" and not inCombat then return m end
+    return MakeSecret(m)
+end
 if not CONFIG.noHealthPercent then
     function UnitHealthPercent(u, pred, curve)
         if curve == nil then violation("UnitHealthPercent without curve") end
