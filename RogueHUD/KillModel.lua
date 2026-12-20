@@ -1,4 +1,4 @@
--- « Mise à mort », the numbers: what the player's bleeds still have to deal
+-- « Kill marks », the numbers: what the player's bleeds still have to deal
 -- to the target, and the Eviscerate estimate, worked out the way
 -- DoesItDiePlus works them out, so that it can be switched off without
 -- losing anything.
@@ -431,7 +431,7 @@ function M.OnCast(key, spellID, cp)
     if key ~= "rupture" and key ~= "garrote" then return end
     local total, dur = M.ParseBleed(key, key == "rupture" and cp or nil)
     diag("bleed cast", { key = key, cp = cp or "?", total = total or "unreadable", dur = dur,
-        id = guid:find("^plate:") and "plaque" or guid:find("^target:") and "cible" or "guid" })
+        id = guid:find("^plate:") and "plate" or guid:find("^target:") and "target" or "guid" })
     if not total then return end
     M.dots[guid] = M.dots[guid] or {}
     local previous = M.dots[guid][key]
@@ -471,7 +471,7 @@ ns.On("NAME_PLATE_UNIT_REMOVED", function(_, token)
     -- to 0.11.20 it was dropped, and the learned ratio doubled: the meter
     -- had two bursts for one estimate).
     local mark = M.marks[k]
-    if mark and GetTime() >= mark.expiresAt then M.FinishMark(k, "plaque retirée après l'explosion") end
+    if mark and GetTime() >= mark.expiresAt then M.FinishMark(k, "plate removed after the burst") end
     M.dots[k], M.amps[k], M.marks[k] = nil, nil, nil
 end)
 
@@ -555,7 +555,7 @@ function M.FinishMark(guid, why)
         -- The estimate without the learned ratio: the ratio is learned on it.
         dmTally.expected = dmTally.expected + mark.est / M.DMRatio()
         dmTally.n = dmTally.n + 1
-        diag("dm burst", { est = math.floor(mark.est), raw = math.floor(mark.est / M.DMRatio()), cap = mark.cap, pct = mark.pct, why = why or "fin de la marque" })
+        diag("dm burst", { est = math.floor(mark.est), raw = math.floor(mark.est / M.DMRatio()), cap = mark.cap, pct = mark.pct, why = why or "end of the mark" })
     end
 end
 
@@ -569,10 +569,10 @@ function M.LearnDM(totals, counted)
         local n = Str(Call(C_Spell and C_Spell.GetSpellName, id))
         if ids[id] or (name and n == name) then total = total + amount end
     end
-    if total <= 0 then diag("dm learn", { skipped = "pas de ligne Marque de mort au compteur", bursts = counted.n }) return end
+    if total <= 0 then diag("dm learn", { skipped = "no Death Mark row on the meter", bursts = counted.n }) return end
     local ratio = total / counted.expected
     if ratio < M.DMLEARN.min or ratio > M.DMLEARN.max then
-        diag("dm learn", { skipped = string.format("%.2fx l'estimation", ratio), meter = total, expected = math.floor(counted.expected) })
+        diag("dm learn", { skipped = string.format("%.2fx the estimate", ratio), meter = total, expected = math.floor(counted.expected) })
         return
     end
     local s = M.Store()
@@ -596,7 +596,7 @@ end
 -- nothing.
 ---------------------------------------------------------------------------
 ---------------------------------------------------------------------------
--- Death Mark: Coup de grâce (0.11.19). The talent raises "the damage and
+-- Death Mark: Coup de grace (0.11.19). The talent raises "the damage and
 -- storage rate" of Death Mark by 7 / 13 / 20 % (its tooltip; the client's
 -- own talent tables only list its Eviscerate part). Applied to the stored
 -- share when (a) the talent is known, (b) its own text names Death Mark,
@@ -606,17 +606,17 @@ end
 M.CDG = { ids = { 14162 }, pct = { 7, 13, 20 }, base = 12 }
 local cdgRank, cdgAt
 function M.CdGFactor(readPct, points, markId)
-    if readPct ~= M.CDG.base * points then return 1, "texte déjà relevé" end
+    if readPct ~= M.CDG.base * points then return 1, "text already raised" end
     local now = GetTime()
     if cdgAt == nil or (not ns.InCombat() and now - cdgAt > 10) then
         local ok, r = pcall(M.TalentRank, M.CDG.ids)
         if ok then cdgRank = r end
         cdgAt = now
     end
-    if not cdgRank or cdgRank <= 0 then return 1, "talent absent" end
+    if not cdgRank or cdgRank <= 0 then return 1, "talent not known" end
     local text, name = description(M.CDG.ids[1]), Str(Call(C_Spell and C_Spell.GetSpellName, markId))
-    if text and name and not text:find(name, 1, true) then return 1, "talent sans la Marque" end
-    return 1 + M.CDG.pct[math.min(cdgRank, #M.CDG.pct)] / 100, "rang " .. cdgRank
+    if text and name and not text:find(name, 1, true) then return 1, "talent without the Mark" end
+    return 1 + M.CDG.pct[math.min(cdgRank, #M.CDG.pct)] / 100, "rank " .. cdgRank
 end
 
 ---------------------------------------------------------------------------
@@ -667,7 +667,7 @@ function M.LearnWhite(totals, duration)
     local total = 0
     for id in pairs(M.WHITE.ids) do total = total + (totals[id] or 0) end
     if not duration or duration < M.WHITE.minFight then return end
-    if total <= 0 then diag("white learn", { skipped = "pas de ligne d'attaque automatique", secs = math.floor(duration) }) return end
+    if total <= 0 then diag("white learn", { skipped = "no auto attack row", secs = math.floor(duration) }) return end
     M.ReadWeapon("learn")
     local ref = M.weaponRef
     local s = M.Store()
@@ -677,7 +677,7 @@ function M.LearnWhite(totals, duration)
     if old and old.ref and old.ref > 0 and ref then oldDps = oldDps * ref / old.ref end
     local dps = (oldDps * w + total) / (w + duration)
     s.white = { dps = math.floor(dps * 10 + 0.5) / 10, weight = w + duration, ref = ref }
-    diag("white learn", { meter = total, secs = math.floor(duration), dps = s.white.dps, ref = ref or "illisible" })
+    diag("white learn", { meter = total, secs = math.floor(duration), dps = s.white.dps, ref = ref or "unreadable" })
 end
 
 -- The meter's rows after a fight, for the journal (which id is the melee).
@@ -749,9 +749,9 @@ function M.OnDirect(key, id, cp)
     local now = GetTime()
     if now < mark.castAt or now > mark.expiresAt then return end
     local est, src
-    if key == "evis" then est, src = M.Execute(cp), "estimation éviscération"
-    else est, src = M.HitAverage(id), "compteur" end
-    if not est or est <= 0 then diag("death mark hit", { id = id, skipped = "moyenne pas encore apprise" }) return end
+    if key == "evis" then est, src = M.Execute(cp), "eviscerate estimate"
+    else est, src = M.HitAverage(id), "meter" end
+    if not est or est <= 0 then diag("death mark hit", { id = id, skipped = "average not learned yet" }) return end
     mark.direct = (mark.direct or 0) + est
     diag("death mark hit", { id = id, est = math.floor(est), src = src, stored = math.floor(mark.direct) })
 end
@@ -770,9 +770,9 @@ function M.LearnHits(totals, counted)
             if old and old.ref and old.ref > 0 and ref then oldAvg = oldAvg * ref / old.ref end
             local blended = (oldAvg * w + total) / (w + casts)
             s[id] = { avg = math.floor(blended + 0.5), weight = w + casts, ref = ref }
-            diag("hit learn", { id = id, meter = total, casts = casts, avg = s[id].avg, ref = ref or "illisible" })
+            diag("hit learn", { id = id, meter = total, casts = casts, avg = s[id].avg, ref = ref or "unreadable" })
         else
-            diag("hit learn", { id = id, skipped = "pas de total au compteur", casts = casts })
+            diag("hit learn", { id = id, skipped = "no total on the meter", casts = casts })
         end
     end
 end
@@ -785,7 +785,7 @@ local function learnHitsAfterCombat(counted, duration, triesLeft, dm)
             C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, triesLeft - 1, dm) end)
             return
         end
-        diag("hit learn", { skipped = "compteur : " .. tostring(why) })
+        diag("hit learn", { skipped = "meter: " .. tostring(why) })
         return
     end
     if next(counted) then M.LearnHits(totals, counted) end
@@ -876,7 +876,7 @@ function M.HitFactor(guid, key, now)
     return M.Factor(guid, key, now or GetTime())
 end
 
--- hit, source ("mesuré" when a meter ratio is known, else "description").
+-- hit, source ("measured" when a meter ratio is known, else "description").
 function M.Execute(cp)
     if not cp or cp < 1 then return nil end
     local id = ns.SPELLS.evis and ns.SPELLS.evis.known
@@ -886,7 +886,7 @@ function M.Execute(cp)
     local now = GetTime()
     M.Housekeep(now)
     local hit = low * ratio * M.HitFactor(targetGuid(), "evis", now)
-    return hit, learned and "mesuré" or "description"
+    return hit, learned and "measured" or "description"
 end
 
 local tally = {}
@@ -898,24 +898,24 @@ function M.TallyEvis(id, cp)
     local t = tally[id] or { casts = 0, expected = 0 }
     tally[id] = t
     t.casts = t.casts + 1
-    if not (cp and cp >= 1) then t.unclear = "points de combo illisibles à un lancer" end
+    if not (cp and cp >= 1) then t.unclear = "combo points unreadable at a cast" end
     t.expected = t.expected + (low + high) / 2 * M.HitFactor(targetGuid(), "evis", GetTime())
 end
 
 -- Core/Meter.lua: the player's per-spell damage once the fight is over.
 function M.MeterTotals(final)
     local DM = C_DamageMeter
-    if type(DM) ~= "table" or type(DM.GetCombatSessionSourceFromType) ~= "function" then return nil, "pas de compteur" end
+    if type(DM) ~= "table" or type(DM.GetCombatSessionSourceFromType) ~= "function" then return nil, "no meter" end
     if type(DM.IsDamageMeterAvailable) == "function" then
         local ok, available = pcall(DM.IsDamageMeterAvailable)
-        if ok and available == false then return nil, "désactivé" end
+        if ok and available == false then return nil, "disabled" end
     end
     local kinds = (Enum and Enum.DamageMeterType) or {}
     local sessions = (Enum and Enum.DamageMeterSessionType) or {}
     local guid = Str(Call(UnitGUID, "player"))
-    if not guid then return nil, "illisible" end
+    if not guid then return nil, "unreadable" end
     local ok, source = pcall(DM.GetCombatSessionSourceFromType, sessions.Current or 1, kinds.DamageDone or 0, guid)
-    if not ok then return nil, "illisible" end
+    if not ok then return nil, "unreadable" end
     if IsSecret(source) or type(source) ~= "table" or IsSecret(source.combatSpells) or type(source.combatSpells) ~= "table" then
         return nil, "wait"
     end
@@ -943,13 +943,13 @@ function M.Learn(totals, counted)
         if t.unclear then
             diag("evis learn", { id = id, skipped = t.unclear })
         elseif not total or total <= 0 then
-            diag("evis learn", { id = id, skipped = "pas de total au compteur", casts = t.casts })
+            diag("evis learn", { id = id, skipped = "no total on the meter", casts = t.casts })
         else
             local chance = Num(Call(GetCritChance)) or 0
             local factor = 1 + math.max(0, math.min(100, chance)) / 100 * (M.LEARN.critMult - 1)
             local ratio = total / factor / t.expected
             if ratio < M.LEARN.min or ratio > M.LEARN.max then
-                diag("evis learn", { id = id, skipped = string.format("%.2fx la description", ratio) })
+                diag("evis learn", { id = id, skipped = string.format("%.2fx the description", ratio) })
             else
                 local old = ratios[id]
                 local weight = old and math.min(old.weight or 0, M.LEARN.cap) or 0
@@ -964,14 +964,14 @@ function M.Learn(totals, counted)
 end
 
 local function learnAfterCombat(counted, triesLeft)
-    if ns.InCombat() then diag("evis learn", { skipped = "nouveau combat avant la lecture du compteur" }) return end
+    if ns.InCombat() then diag("evis learn", { skipped = "new fight before the meter was read" }) return end
     local totals, why = M.MeterTotals(triesLeft <= 0)
     if not totals then
         if why == "wait" and triesLeft > 0 and C_Timer and C_Timer.After then
             C_Timer.After(M.LEARN.retry, function() learnAfterCombat(counted, triesLeft - 1) end)
             return
         end
-        diag("evis learn", { skipped = "compteur : " .. tostring(why) })
+        diag("evis learn", { skipped = "meter: " .. tostring(why) })
         return
     end
     M.Learn(totals, counted)

@@ -1666,7 +1666,7 @@ def kill_runs():
     r.expect("issecretvalue(UnitHealthMax('target')) and RH.db.maxHP['1:61'] == 1000",
              "in combat the client hides the max; the learned one stays")
     r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11275); Advance(0.1)')
-    r.expect(f"{K}.source == 'parité' and math.abs({K}.state.bleed - 900) < 20", "own estimate: Rupture 5 points = 900 over 16 s")
+    r.expect(f"{K}.source == 'parity' and math.abs({K}.state.bleed - 900) < 20", "own estimate: Rupture 5 points = 900 over 16 s")
     sl = f"{K}.slice"
     r.expect(f"{sl}.shown and {sl}.allPoints == RH.modules.Console.foe.hp and {sl}.bar.reverse and {sl}.bar.points[1][2] == RH.modules.Console.foe.hp.fill",
              "slice: inside the fill, at its leading edge")
@@ -1758,7 +1758,7 @@ def kill_runs():
     r3.do("DOT.dmg = 750; STATE.target = true; STATE.tHealth = 600; inCombat = true; Fire('PLAYER_REGEN_DISABLED'); Fire('PLAYER_TARGET_CHANGED'); Advance(0.6)")
     r3.expect(f"{K}.source == 'DoesItDiePlus' and {K}.state.bleed == 750 and GateShows({K}.skull) and DOT_CB.RogueHUD ~= nil", "API source first; callback registered")
     r3.do("DOT.can = false; Advance(0.6)")
-    r3.expect(f"{K}.source == 'parité' and {K}.state.bleed == 0", "cannot track: our estimate")
+    r3.expect(f"{K}.source == 'parity' and {K}.state.bleed == 0", "cannot track: our estimate")
     r3.do("DOT.can = true; DOT.list = { { spellID = 11275, expiresAt = now + 10 } }")
     r3.expect("RH.modules.Rotation.Cond('norup') == false", "rotation: Rupture known active from its DoT list")
     r3.do("DOT.list = {}")
@@ -1843,7 +1843,7 @@ def parity_runs():
     r.expect(near(TOT, 945), "A6 Hemorrhage: remaining ticks x 1.40 = 945")
     r.do("Advance(13)")
     r.expect(near(TOT, 0) + f" and {M}.dots[UnitGUID('target')] == nil", "A7 past expiry + 0.45 s: gone")
-    r.expect(f"select(2, {K}.Bleed()) == 'parité'", "source: our numbers")
+    r.expect(f"select(2, {K}.Bleed()) == 'parity'", "source: our numbers")
 
     # B. Garrote: 600 over 18 s, every 3 s (6 x 100); refresh resets.
     r = run("parité garrot")
@@ -1911,7 +1911,7 @@ def parity_runs():
     r.expect(near(TOT.replace("UnitGUID('target')", f"{K}.TargetId()"), 900) + f" and {K}.TargetId() == 'plate:nameplate7'",
              "G-hidden: Rupture recorded under the target's nameplate token")
     r.expect(f"math.abs({K}.state.bleed - 900) < 20 or ({K}.Update() or math.abs({K}.state.bleed - 900) < 20)", "G-hidden: the slice gets the bleed")
-    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.kill) do if e.ev == 'bleed cast' and e.id == 'plaque' then return true end end end)()""",
+    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.kill) do if e.ev == 'bleed cast' and e.id == 'plate' then return true end end end)()""",
              "G-hidden: journaled as recorded on the plate")
     r.do("Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
     r.expect(f"{K}.TargetId() == 'plate:nameplate7' and {M}.dots['plate:nameplate7'].rupture ~= nil", "G-hidden: same plate after a target change: same mob, bleeds kept")
@@ -2043,7 +2043,7 @@ def parity_runs():
     r.expect(f"{M}.Store().execRatios[11300] == nil", "F3 meter still hidden: waiting")
     r.do("METER.hidden = false; Advance(0.6)")
     r.expect(f"{M}.Store().execRatios[11300].ratio == 1.136", "F4 800 / 1.1 crit / 640 = 1.136")
-    r.expect(near(f"{K}.Execute(3)", 300 * 1.136) + f" and select(2, {K}.Execute(3)) == 'mesuré'", "F5 3 points: 340.8, measured")
+    r.expect(near(f"{K}.Execute(3)", 300 * 1.136) + f" and select(2, {K}.Execute(3)) == 'measured'", "F5 3 points: 340.8, measured")
     r.do(FIGHT)
     cast(r, 11300, cp=5)
     r.do("STATE.targetCP = 0; Advance(0.2); METER.spells = { [11300] = 600 }; STATE.crit = 0; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
@@ -2073,12 +2073,12 @@ def parity_runs():
     r.expect(f"{K}.source == 'DoesItDiePlus'", "G1 its numbers drawn while it is there")
     r.do("Advance(0.4)")
     r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.parity) do
-        if e.why == 'lancer' and e.spell == 'Rupture' and e.ours == 900 and e.theirs == 900 and e.diff == 0 and e.cp == 5 then return true end end end)()""",
+        if e.why == 'cast' and e.spell == 'Rupture' and e.ours == 900 and e.theirs == 900 and e.diff == 0 and e.cp == 5 then return true end end end)()""",
              "G2 cast logged: spell, points, ours, theirs, difference")
-    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.parity) do if e.spell == 'Éviscération' and e.note then return true end end end)()""",
+    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.parity) do if e.spell == 'Eviscerate' and e.note then return true end end end)()""",
              "G3 execute: said not comparable (not in its API)")
     r.do("DOT.list[1].damage = 850; DOT.dmg = 850; Advance(3.2)")
-    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.parity) do if e.why == 'suivi' and e.spell == 'Rupture' and e.theirs == 850 then return true end end end)()""",
+    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.parity) do if e.why == 'follow' and e.spell == 'Rupture' and e.theirs == 850 then return true end end end)()""",
              "G4 sampled while the bleed runs")
     r.expect("RogueHUDDB.diag.parityStats.n >= 2 and RogueHUDDB.diag.parityStats.max > 0", "G5 running totals")
     r.do('Slash("")')
@@ -2088,7 +2088,7 @@ def parity_runs():
     r.expect("#RogueHUDDB.diag.parity == RH.modules.Parity.CAP", "G7 journal capped")
     r.expect("RH.db.killOwnNumbers == false and not RH.modules.Options.ctl.killOwn.checked", "G8 setting off by default")
     r.do("RH.modules.Options.ctl.killOwn.scripts.OnClick(); Advance(0.6)")
-    r.expect(f"RH.db.killOwnNumbers == true and {K}.source == 'parité' and math.abs({K}.state.bleed - {TOT}) < 0.01",
+    r.expect(f"RH.db.killOwnNumbers == true and {K}.source == 'parity' and math.abs({K}.state.bleed - {TOT}) < 0.01",
              "G9 switch on: our own numbers drawn although DoesItDie is there")
     r.expect("RH.modules.Options.killSource.text:find('méthode de DoesItDie')", "G10 source line follows")
     r.do("RH.modules.Options.ctl.killOwn.scripts.OnClick(); Advance(0.6)")
@@ -2768,6 +2768,43 @@ def misc_language_runs():
                  + tip_has("1 box(es) to process." if en else "1 coffre(s) à traiter."), "lockpick tooltip")
         r.do(TIP + "RH.modules.Poisons.OpenPicker(RH.modules.Poisons.HANDS[2])")
         r.expect("RogueHUDPoisonPicker.title.text == " + repr("Poison for the off hand" if en else "Poison pour la main gauche"), "picker title")
+def kill_rotation_english_runs():
+    """1.0: kill marks, the rotation and /rhud diag in English (the default)."""
+    RO, U, K = "RH.modules.Rotation", "RH.modules.RotationUI", "RH.modules.Kill"
+    r = Run("rotation en anglais", lang="en")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"{RO}.db.list[1].name == 'Melt down' and {RO}.db.list[2].name == 'Stun lock'", "new install: template names in English")
+    r.expect("RogueHUDRotationLabel.text.text == 'ROTATION OFF'", "label: rotation off")
+    r.do("RogueHUDRotationLabel.scripts.OnClick(RogueHUDRotationLabel, 'LeftButton'); Advance(0.1)")
+    r.expect(f"{U}.toastText == 'Rotation: Melt down' and {U}.toast.text.text == 'Melt down' and {U}.toast.caption.text == 'ROTATION'",
+             "toast: caption over the name")
+    r.do(f"{RO}.Toggle()")
+    r.expect(f"{U}.toastText == 'Rotation off' and {U}.toast.caption.text == ''", "toast: rotation off")
+    r.expect(f"{RO}.COND_TEXT.cp5 == 'at 5 combo points' and {RO}.COND_SHORT.norup == 'Rupture over' and {RO}.HINT.kidney == 'finisher, stuns' "
+             f"and {RO}.KIND_TEXT.caster == 'spellcaster' and {RO}.TEMPLATE_HINTS.stun == 'chain the stuns, then move away' "
+             f"and {RO}.TIMER_NOTE.cp3 == 'Read live: combo points.' and {RO}.COND_TEXT.nope == nil", "editor texts in English")
+    r.expect("BINDING_NAME_ROGUEHUD_ROTATION_TOGGLE == 'Toggle the rotation' and BINDING_NAME_ROGUEHUD_ROTATION_NEXT == 'Next rotation' "
+             "and BINDING_NAME_ROGUEHUD_ROTATION_AUTO == 'Automatic rotation choice'", "key binding names")
+    r.do(f"NEW_I = {RO}.New(); DUP_I = {RO}.Duplicate(1)")
+    r.expect(f"{RO}.db.list[NEW_I].name == 'New rotation' and {RO}.db.list[DUP_I].name == 'Melt down (copy)'", "new and copied rotations")
+    r.expect(f"{U}.Fmt(2.5) == '2.5' and {U}.Fmt(12.2) == '12'", "seconds with a decimal point")
+    r.expect(f"{K}.SourceText() == 'Number source: bleeds: our calculations (DoesItDie\\'s method); Eviscerate: spell descriptions'", "number source line")
+    r.expect("RH.modules.Parity.Summary() == 'Gap with DoesItDie: DoesItDie is not loaded.'", "parity summary")
+    r.do('Slash("diag")')
+    out = "\n".join(r.chat())
+    if "diagnostics: " not in out or "full detail in the SavedVariables file" not in out or "diagnostic :" in out:
+        print("[rotation en anglais] FAILED: /rhud diag not in English")
+        print(out)
+        sys.exit(1)
+    r.do("RogueHUDDB.lang = 'fr'")
+    r.expect(f"{RO}.COND_TEXT.cp5 == 'à 5 points de combo' and {U}.Fmt(2.5) == '2,5'", "French on the setting: looked up when shown")
+    # A rotation saved under a French name keeps it: user data.
+    r = Run("rotation en anglais, nom gardé", lang="en")
+    r.do("RogueHUDDB = { rotations = { enabled = true, active = 1, list = { { name = 'Faire fondre', template = 'fondre', "
+         "steps = { { s = 'hemo', c = 'always', w = 'wait' } } } } } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"#{RO}.db.list == 1 and {RO}.db.list[1].name == 'Faire fondre'", "saved name kept")
 
 
 def static_review():
@@ -2811,6 +2848,7 @@ if __name__ == "__main__":
     backhand_embed_runs()
     language_runs()
     misc_language_runs()
+    kill_rotation_english_runs()
     licence_runs()
     s = static_review()
     print("static review, lines to inspect by hand:", len(s))

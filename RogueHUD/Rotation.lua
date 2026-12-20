@@ -16,6 +16,19 @@ local Rot = {}
 ns.modules.Rotation = Rot
 
 local Call, IsSecret, Num, Bool = ns.Call, ns.IsSecret, ns.Num, ns.Bool
+local L = ns.L
+
+-- A table of English texts that answers through L when it is read: the
+-- display code gets the text in the player's language at the moment it asks
+-- (the saved language is not known yet when this file loads). Reading it
+-- through L once more is harmless.
+local function translated(en)
+    return setmetatable({}, { __index = function(_, k)
+        local v = en[k]
+        if v ~= nil then return L[v] end
+    end })
+end
+Rot.Translated = translated
 
 ---------------------------------------------------------------------------
 -- Vocabulary
@@ -26,41 +39,41 @@ Rot.SPELLS = { "cheap", "ambush", "garrote", "hemo", "ghostly", "sinister", "bac
 Rot.IS_SPELL = {}
 for _, k in ipairs(Rot.SPELLS) do Rot.IS_SPELL[k] = true end
 -- Short hint under the name in the editor.
-Rot.HINT = { cheap = "depuis le camouflage", ambush = "depuis le camouflage", garrote = "saignement",
-             hemo = "+1 point", ghostly = "+1 point, recharge", sinister = "+1 point", backstab = "+1 point",
-             shank = "+1 point, recharge", rupture = "finisseur, saignement", deathmark = "finisseur",
-             kidney = "finisseur, étourdit", evis = "finisseur", snd = "finisseur", gouge = "incapacite",
-             blind = "contrôle", sprint = "recharge", vanish = "recharge", evasion = "recharge" }
+Rot.HINT = translated({ cheap = "from stealth", ambush = "from stealth", garrote = "bleed",
+             hemo = "+1 point", ghostly = "+1 point, cooldown", sinister = "+1 point", backstab = "+1 point",
+             shank = "+1 point, cooldown", rupture = "finisher, bleed", deathmark = "finisher",
+             kidney = "finisher, stuns", evis = "finisher", snd = "finisher", gouge = "incapacitates",
+             blind = "control", sprint = "cooldown", vanish = "cooldown", evasion = "cooldown" })
 
 Rot.CONDS = { "always", "stealth", "cp5", "lt5", "cp3", "gswin", "stun", "norup" }
-Rot.COND_TEXT = {
-    always = "toujours",
-    stealth = "en camouflage",
-    cp5 = "à 5 points de combo",
-    lt5 = "moins de 5 points",
-    cp3 = "à 3 points ou plus",
-    gswin = "pendant la fenêtre de Frappe fantomatique",
-    stun = "avant la fin de l'étourdissement",
-    norup = "si Rupture n'est plus active (chronomètre)",
-}
+Rot.COND_TEXT = translated({
+    always = "always",
+    stealth = "in stealth",
+    cp5 = "at 5 combo points",
+    lt5 = "under 5 points",
+    cp3 = "at 3 points or more",
+    gswin = "during the Ghostly Strike window",
+    stun = "before the stun ends",
+    norup = "if Rupture is no longer active (timer)",
+})
 Rot.BRANCH_CONDS = { "cp5", "lt5", "cp3", "gswin", "norup", "stun", "stealth" }
 -- Short labels for closed menu buttons (the open menu keeps the full sentences).
-Rot.COND_SHORT = { always = "toujours", stealth = "en camouflage", cp5 = "à 5 points", lt5 = "moins de 5 points",
-                   cp3 = "3 points ou plus", gswin = "fenêtre de Frappe", stun = "avant la fin du stun",
-                   norup = "Rupture terminée" }
-Rot.TIMER_NOTE = {
-    gswin = "Chronomètre : fenêtre après ton dernier lancer réussi de Frappe fantomatique (réglage, 7 s). Le jeu dit aussi si Garrot est utilisable.",
-    stun = "Chronomètre : 4 s après ton Coup bas, ou 1 s + 1 s par point après ton Aiguillon perfide. Un étourdissement résisté ou brisé ne se voit pas.",
-    norup = "Chronomètre : durée de Rupture depuis ton dernier lancer (8 à 16 s selon les points). Repart de zéro si la cible change.",
-    stealth = "Lu en direct : l'addon sait si tu es en camouflage.",
-    cp5 = "Lu en direct : points de combo.", lt5 = "Lu en direct : points de combo.", cp3 = "Lu en direct : points de combo.",
-    always = "L'étape s'affiche dès que la précédente est faite.",
-}
+Rot.COND_SHORT = translated({ always = "always", stealth = "in stealth", cp5 = "at 5 points", lt5 = "under 5 points",
+                   cp3 = "3 points or more", gswin = "Strike window", stun = "until the stun ends",
+                   norup = "Rupture over" })
+Rot.TIMER_NOTE = translated({
+    gswin = "Timer: window after your last successful Ghostly Strike (setting, 7 s). The game also says whether Garrote is usable.",
+    stun = "Timer: 4 s after your Cheap Shot, or 1 s + 1 s per point after your Kidney Shot. A resisted or broken stun cannot be seen.",
+    norup = "Timer: Rupture's duration since your last cast (8 to 16 s depending on the points). Starts over when the target changes.",
+    stealth = "Read live: the addon knows whether you are in stealth.",
+    cp5 = "Read live: combo points.", lt5 = "Read live: combo points.", cp3 = "Read live: combo points.",
+    always = "The step shows as soon as the previous one is done.",
+})
 Rot.AFTER = { "repeat", "free", "loop" }
 -- Target kinds for the automatic choice: creatures by power type, players by class.
 Rot.KINDS = { "melee", "caster", "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
-Rot.KIND_TEXT = { melee = "mêlée", caster = "lanceur de sorts", WARRIOR = "guerrier", PALADIN = "paladin", HUNTER = "chasseur",
-                  ROGUE = "voleur", PRIEST = "prêtre", SHAMAN = "chaman", MAGE = "mage", WARLOCK = "démoniste", DRUID = "druide" }
+Rot.KIND_TEXT = translated({ melee = "melee", caster = "spellcaster", WARRIOR = "warrior", PALADIN = "paladin", HUNTER = "hunter",
+                  ROGUE = "rogue", PRIEST = "priest", SHAMAN = "shaman", MAGE = "mage", WARLOCK = "warlock", DRUID = "druid" })
 
 -- Timers started on our own casts. Source per entry; "desc" = read from
 -- the spell description when exactly one number of seconds fits.
@@ -75,10 +88,11 @@ Rot.DUR = {
 Rot.read = {}            -- durations read from the game (diag)
 
 ---------------------------------------------------------------------------
--- Templates (the user's two)
+-- Templates (the user's two). The name is given in the player's language
+-- when the rotation is created; after that it is the user's own text.
 ---------------------------------------------------------------------------
 Rot.TEMPLATES = {
-    fondre = function() return { name = "Faire fondre", template = "fondre", steps = {
+    fondre = function() return { name = L["Melt down"], template = "fondre", steps = {
         { s = "cheap", c = "stealth", w = "wait" },
         { s = "hemo", c = "always", w = "wait" },
         { s = "ghostly", c = "always", w = "skip" },
@@ -87,7 +101,7 @@ Rot.TEMPLATES = {
         { s = "garrote", c = "gswin", w = "skip" },
         { br = true, c = "cp5", a = "deathmark", b = "hemo" },
     }, after = { mode = "repeat", from = 2, loop = Rot.DefaultLoop() } } end,
-    stun = function() return { name = "Stun lock", template = "stun", steps = {
+    stun = function() return { name = L["Stun lock"], template = "stun", steps = {
         { s = "cheap", c = "stealth", w = "wait" },
         { s = "hemo", c = "always", w = "wait" },
         { s = "ghostly", c = "always", w = "wait" },
@@ -97,8 +111,8 @@ Rot.TEMPLATES = {
         { s = "rupture", c = "always", w = "wait" },
     }, after = { mode = "free", from = 1, loop = Rot.DefaultLoop() } } end,
 }
-Rot.TEMPLATE_NAMES = { fondre = "Faire fondre", stun = "Stun lock" }
-Rot.TEMPLATE_HINTS = { fondre = "mêlée qui ne peut ni étourdir ni fuir", stun = "enchaîner les étourdissements puis s'éloigner" }
+Rot.TEMPLATE_NAMES = translated({ fondre = "Melt down", stun = "Stun lock" })
+Rot.TEMPLATE_HINTS = translated({ fondre = "melee that can neither stun nor flee", stun = "chain the stuns, then move away" })
 
 ---------------------------------------------------------------------------
 -- Saved data and validation
@@ -316,7 +330,7 @@ local function skip(st, why)
     S.idx = S.idx + 1
 end
 
--- Priority loop after the list ("Boucle de priorités"), editable per
+-- Priority loop after the list ("Priority loop"), editable per
 -- rotation: after the sequence, at every moment, the first line whose
 -- condition holds and whose spell is ready; if none is ready, the first
 -- whose condition holds and only lacks energy (shown dimmed).
@@ -361,7 +375,7 @@ function Rot.Evaluate(now)
             local st = R.steps[S.idx]
             local key = st.br and (Rot.Cond(st.c, now) and st.a or st.b) or st.s
             if not (ns.SPELLS[key] and ns.SPELLS[key].known) then
-                skip(st, "sort inconnu")
+                skip(st, "unknown spell")
             elseif not st.br and not Rot.Cond(st.c, now) then
                 -- Combo points may arrive just after the cast event: a points
                 -- condition is not judged false in the first moment after a cast.
@@ -374,7 +388,7 @@ function Rot.Evaluate(now)
                 if r == "energy" then return { key = key, state = "energy", step = st, idx = S.idx } end
                 if r ~= "ready" then
                     if (st.w or "wait") == "skip" and not st.br then
-                        skip(st, r == "cd" and "en recharge" or "indisponible")
+                        skip(st, r == "cd" and "on cooldown" or "unusable")
                     else
                         return { key = key, state = r == "cd" and "cd" or "energy", step = st, idx = S.idx }
                     end
@@ -397,7 +411,7 @@ end
 -- Does the rotation own the slot right now? (enabled, a hostile target, in
 -- combat or stealthed before the pull, sequence not ended in free play).
 -- When it does, nothing else (Shank, the Ghostly Strike -> Garrote window,
--- other "à lancer" reminders) takes the slot.
+-- other "to cast" reminders) takes the slot.
 function Rot.Owns()
     if not Rot.Enabled() or ns.db.advice == "aucun" or S.free then return false end
     if not ns.HostileTarget() then return false end
@@ -527,7 +541,7 @@ end, "player")
 ns.On("PLAYER_REGEN_ENABLED", function()
     timers.gs = nil
     Rot.ClearTargetTimers()
-    if S.idx ~= 1 or S.free then Rot.Restart("fin du combat") end
+    if S.idx ~= 1 or S.free then Rot.Restart("combat end") end
 end)
 local lastTarget
 ns.On("PLAYER_TARGET_CHANGED", function()
@@ -535,14 +549,14 @@ ns.On("PLAYER_TARGET_CHANGED", function()
     if g ~= lastTarget then
         lastTarget = g
         Rot.ClearTargetTimers()
-        if inCombat() then Rot.Restart("cible changée") end
+        if inCombat() then Rot.Restart("target changed") end
     end
 end)
 ns.On("UNIT_HEALTH", function()
     if Bool(Call(UnitIsDeadOrGhost, "target")) == true and inCombat() and not S.deadSeen then
         S.deadSeen = true
         Rot.ClearTargetTimers()
-        Rot.Restart("cible morte")
+        Rot.Restart("target dead")
     elseif Bool(Call(UnitIsDeadOrGhost, "target")) ~= true then
         S.deadSeen = nil
     end
@@ -550,7 +564,7 @@ end, "target")
 local wasStealthed = false
 local function stealthCheck()
     local now = stealthed()
-    if now and not wasStealthed and inCombat() then Rot.Restart("camouflage repris") end
+    if now and not wasStealthed and inCombat() then Rot.Restart("stealth again") end
     wasStealthed = now
 end
 ns.On("UPDATE_STEALTH", stealthCheck)
@@ -562,8 +576,8 @@ ns.OnTick(function() watchCP() stealthCheck() end)
 ---------------------------------------------------------------------------
 function Rot.SetEnabled(on)
     Rot.db.enabled = on and true or false
-    Rot.Restart(on and "rotation activée" or "rotation coupée")
-    if ns.modules.RotationUI then ns.modules.RotationUI.Toast(on and ("Rotation : " .. Rot.Current().name) or "Rotation coupée") end
+    Rot.Restart(on and "rotation on" or "rotation off")
+    if ns.modules.RotationUI then ns.modules.RotationUI.Toast(on and L("Rotation: %s", Rot.Current().name) or L["Rotation off"]) end
 end
 function Rot.Toggle() Rot.SetEnabled(not Rot.db.enabled) end
 -- source: "auto" for the automatic choice; anything else is the user's
@@ -574,9 +588,9 @@ function Rot.SetActive(i, quiet, source)
     R.active = i
     local A = ns.modules.RotationAuto
     if A then A.Chosen(i, source) end
-    Rot.Restart("rotation changée")
+    Rot.Restart("rotation changed")
     if not quiet and ns.modules.RotationUI then
-        ns.modules.RotationUI.Toast(R.enabled and ("Rotation : " .. R.list[i].name) or ("Rotation : " .. R.list[i].name .. " (coupée)"))
+        ns.modules.RotationUI.Toast(R.enabled and L("Rotation: %s", R.list[i].name) or L("Rotation: %s (off)", R.list[i].name))
     end
     return true
 end
@@ -597,25 +611,26 @@ end
 -- Key bindings (Bindings.xml).
 function RogueHUD_RotationToggle() if Rot.db then Rot.Toggle() end end
 function RogueHUD_RotationNext() if Rot.db then Rot.NextRotation() end end
-BINDING_NAME_ROGUEHUD_ROTATION_TOGGLE = "Activer / couper la rotation"
-BINDING_NAME_ROGUEHUD_ROTATION_NEXT = "Rotation suivante"
+-- Their names: English until the saved language is known (ADDON_LOADED, below).
+BINDING_NAME_ROGUEHUD_ROTATION_TOGGLE = "Toggle the rotation"
+BINDING_NAME_ROGUEHUD_ROTATION_NEXT = "Next rotation"
 
 ---------------------------------------------------------------------------
 -- Editing (settings window); every change restarts the active sequence.
 ---------------------------------------------------------------------------
 function Rot.Edited(i)
-    if i == nil or i == Rot.db.active then Rot.Restart("rotation modifiée") end
+    if i == nil or i == Rot.db.active then Rot.Restart("rotation edited") end
 end
 function Rot.New()
     local list = Rot.db.list
-    list[#list + 1] = { name = "Nouvelle rotation", steps = { { s = "cheap", c = "stealth", w = "wait" } }, after = { mode = "free", from = 1, loop = Rot.DefaultLoop() } }
+    list[#list + 1] = { name = L["New rotation"], steps = { { s = "cheap", c = "stealth", w = "wait" } }, after = { mode = "free", from = 1, loop = Rot.DefaultLoop() } }
     return #list
 end
 function Rot.Duplicate(i)
     local r = Rot.db.list[i]
     if not r then return end
     local c = validRotation(r)
-    c.name = (r.name .. " (copie)"):sub(1, 40)
+    c.name = L("%s (copy)", r.name):sub(1, 40)
     c.template = nil
     c.auto = {}                     -- a target kind belongs to one rotation only
     local list = Rot.db.list
@@ -716,6 +731,8 @@ end
 ---------------------------------------------------------------------------
 ns.On("ADDON_LOADED", function(_, name)
     if name == ADDON then
+        BINDING_NAME_ROGUEHUD_ROTATION_TOGGLE = L["Toggle the rotation"]
+        BINDING_NAME_ROGUEHUD_ROTATION_NEXT = L["Next rotation"]
         local ok = pcall(Rot.Validate)
         if not ok then RogueHUDDB.rotations = nil pcall(Rot.Validate) end
     end

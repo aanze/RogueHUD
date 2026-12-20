@@ -1,4 +1,4 @@
--- « Mise à mort »: side-by-side check of our numbers against DoesItDiePlus's
+-- « Kill marks »: side-by-side check of our numbers against DoesItDiePlus's
 -- while it is loaded. Its DoT API gives plain numbers (GetRemainingDamage,
 -- GetDoTs: per DoT { name, spellID, damage, ... }); ours come from
 -- KillModel.lua. Logged to RogueHUDDB.diag.parity (capped), at each bleed
@@ -12,12 +12,14 @@ local P = {}
 ns.modules.Parity = P
 
 local Call, Str = ns.Call, ns.Str
+local L = ns.L
 local K = ns.modules.Kill
 
 P.CAP = 120          -- journal lines kept
 P.EVERY = 3          -- seconds between samples while a bleed runs
 P.AFTER_CAST = 0.3   -- both addons have handled the cast by then
-P.NAMES = { rupture = "Rupture", garrote = "Garrot", deathmark = "Marque de mort" }
+-- Journal names (developer side, English).
+P.NAMES = { rupture = "Rupture", garrote = "Garrote", deathmark = "Death Mark" }
 
 local function db()
     local d = RogueHUDDB and RogueHUDDB.diag
@@ -88,7 +90,7 @@ function P.Sample(why, cp)
     end
     if not d.parityExecNote then
         d.parityExecNote = true
-        add({ t = GetTime(), spell = "Éviscération", note = "non comparable : son API ne publie pas l'estimation d'exécution" })
+        add({ t = GetTime(), spell = "Eviscerate", note = "not comparable: its API does not publish the execute estimate" })
     end
     P.lastAt = GetTime()
 end
@@ -96,7 +98,7 @@ end
 function P.OnBleedCast(key, cp)
     if not K.Api() then return end
     if C_Timer and C_Timer.After then
-        C_Timer.After(P.AFTER_CAST, function() P.Sample(key == "deathmark" and "marque" or "lancer", cp) end)
+        C_Timer.After(P.AFTER_CAST, function() P.Sample(key == "deathmark" and "mark" or "cast", cp) end)
     end
 end
 
@@ -110,16 +112,16 @@ ns.OnTick(function()
     local guid = K.TargetId()
     local ours = guid and select(1, K.Model.Total(guid)) or 0
     local theirs, total = P.Theirs()
-    if ours > 0 or (total and total > 0) then P.Sample("suivi") end
+    if ours > 0 or (total and total > 0) then P.Sample("follow") end
 end)
 
--- « Écart avec DoesItDie : moyenne x %, max y % sur n relevés »
+-- « Gap with DoesItDie: average x %, max y % over n samples » (settings window)
 function P.Summary()
-    if not K.Api() then return "Écart avec DoesItDie : DoesItDie n'est pas chargé." end
+    if not K.Api() then return L["Gap with DoesItDie: DoesItDie is not loaded."] end
     local d = db()
     local s = d and d.parityStats
-    if not s or s.n == 0 then return "Écart avec DoesItDie : pas encore de relevé." end
-    return string.format("Écart avec DoesItDie : moyenne %.1f %%, max %.1f %% sur %d relevés", s.sumAbs / s.n, s.max, s.n)
+    if not s or s.n == 0 then return L["Gap with DoesItDie: no sample yet."] end
+    return L("Gap with DoesItDie: average %.1f %%, max %.1f %% over %d samples", s.sumAbs / s.n, s.max, s.n)
 end
 
 function P.Reset()

@@ -7,6 +7,7 @@ local U = {}
 ns.modules.RotationUI = U
 
 local Call, IsSecret, Num = ns.Call, ns.IsSecret, ns.Num
+local Tr = ns.L                          -- translations (L is the slot layer here)
 local C = ns.modules.Console
 local COL = C.COLORS
 
@@ -19,9 +20,12 @@ U.DEADLINE = {                           -- colours of the deadline line (mockup
 
 local L, label, toast
 
+-- Seconds left: whole above 10, one decimal below (a decimal comma in French).
 local function fmt(s)
     if s >= 9.95 then return tostring(math.floor(s + 0.5)) end
-    return (string.format("%.1f", s):gsub("%.", ","))
+    local text = string.format("%.1f", s)
+    if ns.Lang() == "fr" then text = text:gsub("%.", ",") end
+    return text
 end
 U.Fmt = fmt
 
@@ -86,7 +90,7 @@ local function build()
     L:Hide()
     U.layer = L
 
-    -- Label under the block: ◆ NAME (on) / ◇ ROTATION COUPÉE (off).
+    -- Label under the block: ◆ NAME (on) / ◇ ROTATION OFF (off).
     label = CreateFrame("Button", "RogueHUDRotationLabel", core)
     label:SetSize(160, 16)
     Call(label.RegisterForClicks, label, "LeftButtonUp", "RightButtonUp")
@@ -112,22 +116,22 @@ local function build()
     label:SetScript("OnEnter", function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("Rotation")
-        GameTooltip:AddLine("Clic gauche : activer / couper", 1, 1, 1)
-        GameTooltip:AddLine("Clic droit ou molette : rotation suivante", 1, 1, 1)
+        GameTooltip:AddLine(Tr["Rotation"])
+        GameTooltip:AddLine(Tr["Left click: on / off"], 1, 1, 1)
+        GameTooltip:AddLine(Tr["Right click or wheel: next rotation"], 1, 1, 1)
         local A, Rot = ns.modules.RotationAuto, ns.modules.Rotation
         if A and Rot.db and Rot.db.autoPick then
             if A.IsAuto() then
-                GameTooltip:AddLine("Choisie automatiquement : " .. A.KindName(A.chosen.kind) .. " (règle de « " .. Rot.Current().name .. " »)", 0.89, 0.74, 0.36)
+                GameTooltip:AddLine(Tr("Chosen automatically: %s (rule of \"%s\")", A.KindName(A.chosen.kind), Rot.Current().name), 0.89, 0.74, 0.36)
             elseif A.manual then
-                GameTooltip:AddLine("Choisie à la main : vaut jusqu'à la prochaine cible.", 0.89, 0.74, 0.36)
+                GameTooltip:AddLine(Tr["Chosen by hand: holds until the next target."], 0.89, 0.74, 0.36)
             elseif ns.HostileTarget() then
-                GameTooltip:AddLine("Choix automatique actif : aucune règle pour cette cible.", 0.89, 0.74, 0.36)
+                GameTooltip:AddLine(Tr["Automatic choice on: no rule for this target."], 0.89, 0.74, 0.36)
             else
-                GameTooltip:AddLine("Choix automatique actif : en attente d'une cible.", 0.89, 0.74, 0.36)
+                GameTooltip:AddLine(Tr["Automatic choice on: waiting for a target."], 0.89, 0.74, 0.36)
             end
         end
-        GameTooltip:AddLine("Raccourcis : Options > Raccourcis > RogueHUD", 0.55, 0.57, 0.61)
+        GameTooltip:AddLine(Tr["Key bindings: Options > Keybindings > RogueHUD"], 0.55, 0.57, 0.61)
         GameTooltip:Show()
     end)
     label:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -180,14 +184,14 @@ local function build()
 end
 table.insert(ns.builders, build)
 
--- "Rotation : X" is shown as the caption ROTATION over X; any other text
--- stands alone unless a caption comes with it.
+-- "Rotation: X" (French "Rotation : X") is shown as the caption ROTATION
+-- over X; any other text stands alone unless a caption comes with it.
 U.TOAST_TIME = 2.2
 function U.Toast(text, caption)
     if not toast then return end
     local main = text
-    local name = type(text) == "string" and text:match("^Rotation : (.+)$")
-    if name then main, caption = name, caption or "ROTATION" end
+    local name = type(text) == "string" and text:match("^Rotation ?: (.+)$")
+    if name then main, caption = name, caption or Tr["ROTATION"] end
     toast.caption:SetText(caption or "")
     toast.text:SetText(main)
     local w = Num(Call(toast.text.GetStringWidth, toast.text)) or 140
@@ -215,7 +219,7 @@ function U.Label()
         label.hole:Hide()
         label:SetAlpha(1)
     else
-        label.text:SetText("ROTATION COUPÉE")
+        label.text:SetText(Tr["ROTATION OFF"])
         label.text:SetTextColor(COL.mute[1], COL.mute[2], COL.mute[3], 1)
         label.dia:SetVertexColor(COL.mute[1], COL.mute[2], COL.mute[3])
         label.hole:Show()
