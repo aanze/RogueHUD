@@ -1,16 +1,24 @@
--- /rhud: settings from the chat (French).
+-- /rhud: settings from the chat. Every subcommand has an English name; the
+-- French names of the earlier versions stay as aliases (habits, tests).
 local ADDON, ns = ...
 local Print = ns.Print
+local L = ns.L
 
-local LEVEL_NAMES = { lancer = "à lancer", savoir = "à savoir", off = "désactivé" }
+-- Reminder levels: stored value -> English key (shown through L).
+local LEVEL_NAMES = { lancer = "to cast", savoir = "to know", off = "disabled" }
+-- Words typed after a command, English or French -> stored value.
+local LEVEL_WORDS = { cast = "lancer", lancer = "lancer", know = "savoir", savoir = "savoir", off = "off" }
+local ADVICE_WORDS = { reminders = "rappels", rappels = "rappels", none = "aucun", aucun = "aucun", rotation = "rotation" }
+local ADVICE_NAMES = { rappels = "reminders", aucun = "none", rotation = "rotation" }   -- stored -> English key
+local PLACE_WORDS = { slot = "case", case = "case", above = "dessus", dessus = "dessus" }
 
 -- Applies one feature through its ns.Apply entry point and says so.
 local function apply(what, fn)
     if not ns.built then
-        Print(what .. " enregistré ; appliqué une fois le bloc construit.")
+        Print(L("%s saved; applied once the block is built.", what))
         return
     end
-    if fn() then Print(what .. " appliqué.") else Print(what .. " enregistré ; appliqué à la fin du combat.") end
+    if fn() then Print(L("%s applied.", what)) else Print(L("%s saved; applied at the end of combat.", what)) end
 end
 local function relayout(what) apply(what, ns.Apply.layout) end
 
@@ -31,119 +39,132 @@ local function spellLabel(key)
     return ns.SpellName(s.known or s.ids[1]) or key
 end
 
+local HELP = {
+    "commands:",
+    "/rhud: settings window; /rhud help: this list",
+    "/rhud edit: move the elements (out of combat)",
+    "/rhud rotation on|off|next|<name>: rotation mode",
+    "/rhud skin satin|lame|braise: bar finish",
+    "/rhud height 20 to 40: health bar height",
+    "/rhud cast: player cast bar inside the block (on / off)",
+    "/rhud width 250|300|340: width of the player and target columns",
+    "/rhud advice reminders|none|rotation: centre slot and reminders",
+    "/rhud scale 0.5 to 2: block size",
+    "/rhud position <x> <y> | /rhud position reset: block place; reset also resets every element",
+    "/rhud blizzard: hide / show Blizzard's player and target frames",
+    "/rhud reminder <spell> cast|know|off: reminder level of a spell (no argument: the list)",
+    "/rhud interrupt on|off|slot|above: interrupt alert, and its place (in the slot or above it)",
+    "/rhud test [elite|rare]: 10 second preview (out of combat)",
+    "/rhud diag: summary of the automatic diagnostics (details in RogueHUDDB.diag after /reload)",
+    "/rhud lang en|fr: language of the texts (needs a /reload)",
+}
 local function help()
-    Print("commandes :")
-    Print("/rhud : fenêtre de réglages ; /rhud aide : cette liste")
-    Print("/rhud edition : déplacer les éléments (hors combat)")
-    Print("/rhud rotation on|off|suivante|<nom> : mode rotation")
-    Print("/rhud habillage satin|lame|braise : finition des barres")
-    Print("/rhud hauteur 20 à 40 : hauteur des barres de vie")
-    Print("/rhud incantation : barre d'incantation du joueur dans le bloc (oui / non)")
-    Print("/rhud largeur 250|300|340 : largeur des colonnes joueur et cible")
-    Print("/rhud conseils rappels|aucun|rotation : case centrale et rappels")
-    Print("/rhud echelle 0.5 à 2 : taille du bloc")
-    Print("/rhud position <x> <y> | /rhud position reset : place du bloc ; reset remet aussi tous les éléments")
-    Print("/rhud blizzard : masquer / réafficher les cadres joueur et cible de Blizzard")
-    Print("/rhud rappel <sort> lancer|savoir|off : niveau de rappel d'un sort (sans argument : la liste)")
-    Print("/rhud interruption on|off|case|dessus : alerte d'interruption, et sa place (dans la case ou au-dessus)")
-    Print("/rhud test [elite|rare] : aperçu de 10 secondes (hors combat)")
-    Print("/rhud diag : résumé du diagnostic automatique (détail dans RogueHUDDB.diag après /reload)")
+    for _, line in ipairs(HELP) do Print(L[line]) end
 end
 
 local function listReminders()
-    Print("rappels :")
+    Print(L["reminders:"])
     for _, key in ipairs(ns.COOLDOWN_ORDER) do
         local s = ns.SPELLS[key]
-        local known = s.known and "" or " (non appris)"
-        Print(string.format("  %s [%s] : %s%s", spellLabel(key), s.aliases[1], LEVEL_NAMES[ns.db.reminders[key]] or "désactivé", known))
+        local known = s.known and "" or L[" (not learned)"]
+        Print(L("  %s [%s]: %s%s", spellLabel(key), s.aliases[1], L[LEVEL_NAMES[ns.db.reminders[key]] or "disabled"], known))
     end
 end
 
 local commands = {}
 
-function commands.habillage(arg)
+function commands.skin(arg)
     local B = ns.modules.Bars
     if not (arg and B.SKINS[arg]) then
-        Print("habillage : satin, lame ou braise (actuel : " .. B.Skin() .. ").")
+        Print(L("skin: satin, lame or braise (current: %s).", B.Skin()))
         return
     end
     ns.db.skin = arg
-    apply("habillage « " .. arg .. " »", ns.Apply.skin)
+    apply(L("skin \"%s\"", arg), ns.Apply.skin)
 end
+commands.habillage = commands.skin
 -- 0.1 name, kept as an alias.
 commands.style = function(arg)
-    if arg and ns.modules.Bars.SKINS[arg] then return commands.habillage(arg) end
-    Print("« style » est remplacé par /rhud habillage satin|lame|braise.")
+    if arg and ns.modules.Bars.SKINS[arg] then return commands.skin(arg) end
+    Print(L["\"style\" is replaced by /rhud skin satin|lame|braise."])
 end
 
-function commands.hauteur(arg)
+function commands.height(arg)
     local n = tonumber(arg)
     if not n or n < 20 or n > 40 then
-        Print("hauteur : un nombre entre 20 et 40 (actuelle : " .. ns.db.barHeight .. ").")
+        Print(L("height: a number between 20 and 40 (current: %s).", tostring(ns.db.barHeight)))
         return
     end
     ns.db.barHeight = math.floor(n + 0.5)
-    relayout("hauteur " .. ns.db.barHeight)
+    relayout(L("height %s", tostring(ns.db.barHeight)))
 end
+commands.hauteur = commands.height
 
-function commands.incantation()
+function commands.cast()
     ns.db.playerCast = not (ns.db.playerCast ~= false)
     if ns.db.playerCast then
-        apply("barre d'incantation dans le bloc", ns.Apply.playerCast)
+        apply(L["cast bar in the block"], ns.Apply.playerCast)
     else
-        apply("barre d'incantation du bloc retirée", ns.Apply.playerCast)
+        apply(L["cast bar removed from the block"], ns.Apply.playerCast)
         if ns.modules.PlayerCast.blizzard == "parked" then
-            Print("la barre d'incantation de Blizzard revient après un /reload.")
+            Print(L["Blizzard's cast bar comes back after a /reload."])
         else
-            Print("la barre d'incantation de Blizzard est rendue (sinon : /reload).")
+            Print(L["Blizzard's cast bar is given back (otherwise: /reload)."])
         end
     end
 end
+commands.incantation = commands.cast
 
-function commands.largeur(arg)
+function commands.width(arg)
     local n = tonumber(arg)
     if n ~= 250 and n ~= 300 and n ~= 340 then
-        Print("largeur : 250, 300 ou 340 (actuelle : " .. ns.db.width .. ").")
+        Print(L("width: 250, 300 or 340 (current: %s).", tostring(ns.db.width)))
         return
     end
     ns.db.width = n
-    relayout("largeur " .. n)
+    relayout(L("width %s", tostring(n)))
 end
+commands.largeur = commands.width
 
-function commands.conseils(arg)
-    if arg ~= "rappels" and arg ~= "aucun" and arg ~= "rotation" then
-        Print("conseils : rappels, aucun ou rotation (actuel : " .. ns.db.advice .. ").")
+function commands.advice(arg)
+    local v = arg and ADVICE_WORDS[arg]
+    if not v then
+        local cur = ns.db.advice
+        Print(L("advice: reminders, none or rotation (current: %s).", L[ADVICE_NAMES[cur] or tostring(cur)]))
         return
     end
-    ns.db.advice = arg
-    if arg == "rotation" then
-        Print("le mode rotation n'existe pas encore en 0.1 : il se comporte comme « rappels ».")
+    ns.db.advice = v
+    if v == "rotation" then
+        Print(L["the rotation mode does not exist yet in 0.1: it behaves like \"reminders\"."])
     end
-    relayout("conseils « " .. arg .. " »")
+    relayout(L("advice \"%s\"", L[ADVICE_NAMES[v]]))
 end
+commands.conseils = commands.advice
 
-function commands.echelle(arg)
+function commands.scale(arg)
     local n = tonumber(arg and arg:gsub(",", "."))
     if not n or n < 0.5 or n > 2 then
-        Print("échelle : un nombre entre 0.5 et 2 (actuelle : " .. ns.db.scale .. ").")
+        Print(L("scale: a number between 0.5 and 2 (current: %s).", tostring(ns.db.scale)))
         return
     end
     ns.db.scale = n
-    relayout("échelle " .. n)
+    relayout(L("scale %s", tostring(n)))
 end
+commands.echelle = commands.scale
+commands["échelle"] = commands.scale
 
 function commands.position(arg, rest)
     if arg == "reset" then
-        apply("positions par défaut", ns.ResetPositions)
+        apply(L["default positions"], ns.ResetPositions)
         return
     end
     local x, y = tonumber(arg), tonumber(rest and rest:match("^%S+"))
     if not x or not y then
-        Print(string.format("position : /rhud position <x> <y> (actuelle : %d %d) ou /rhud position reset.", ns.db.x, ns.db.y))
+        Print(L("position: /rhud position <x> <y> (current: %d %d) or /rhud position reset.", ns.db.x, ns.db.y))
         return
     end
     ns.db.x, ns.db.y = math.floor(x + 0.5), math.floor(y + 0.5)
-    relayout("position")
+    relayout(L["position"])
 end
 commands.reset = function() commands.position("reset") end
 
@@ -154,57 +175,63 @@ function commands.blizzard()
         if ns.built then
             ns.modules.Console.HideBlizzard()
             if ns.InCombat() then
-                Print("cadres Blizzard : masqués à la fin du combat.")
+                Print(L["Blizzard frames: hidden at the end of combat."])
             else
-                Print("cadres Blizzard masqués.")
+                Print(L["Blizzard frames hidden."])
             end
         else
-            Print("cadres Blizzard : seront masqués une fois le bloc construit.")
+            Print(L["Blizzard frames: will be hidden once the block is built."])
         end
     else
-        Print("cadres Blizzard : rechargez l'interface (/reload) pour les réafficher.")
+        Print(L["Blizzard frames: reload the interface (/reload) to show them again."])
     end
 end
 
-function commands.rappel(arg, rest)
+function commands.reminder(arg, rest)
     if not arg or arg == "" then listReminders() return end
     local key = findSpell(arg)
     if not key or not ns.db.reminders[key] then
-        Print("sort inconnu : " .. arg .. ". Tapez /rhud rappel pour la liste.")
+        Print(L("unknown spell: %s. Type /rhud reminder for the list.", arg))
         return
     end
-    local lv = rest and rest:match("^%S+")
-    lv = lv and lv:lower()
-    if lv ~= "lancer" and lv ~= "savoir" and lv ~= "off" then
-        Print("niveau : lancer, savoir ou off.")
+    local word = rest and rest:match("^%S+")
+    local lv = word and LEVEL_WORDS[word:lower()]
+    if not lv then
+        Print(L["level: cast, know or off."])
         return
     end
     if key == "kick" and lv == "lancer" then      -- old meaning: the interrupt alert
         ns.db.interruptAlert = true
         lv = "savoir"
-        Print("alerte d'interruption activée (voir /rhud interruption).")
+        Print(L["interrupt alert enabled (see /rhud interrupt)."])
     end
     ns.db.reminders[key] = lv
-    Print(string.format("%s : %s.", spellLabel(key), LEVEL_NAMES[lv]))
+    Print(L("%s: %s.", spellLabel(key), L[LEVEL_NAMES[lv]]))
 end
+commands.rappel = commands.reminder
 
-function commands.interruption(arg)
+function commands.interrupt(arg)
     if arg == "on" or arg == "off" then
         ns.db.interruptAlert = arg == "on"
-    elseif arg == "case" or arg == "dessus" then
-        ns.db.interruptPlace = arg
+    elseif arg and PLACE_WORDS[arg] then
+        ns.db.interruptPlace = PLACE_WORDS[arg]
     elseif arg and arg ~= "" then
-        Print("interruption : on, off, case ou dessus.")
+        Print(L["interrupt: on, off, slot or above."])
         return
     end
-    Print(string.format("alerte d'interruption : %s, %s.", ns.db.interruptAlert ~= false and "activée" or "désactivée",
-        ns.db.interruptPlace == "case" and "dans la case" or "au-dessus de la case"))
+    local place = ns.db.interruptPlace == "case" and L["in the slot"] or L["above the slot"]
+    if ns.db.interruptAlert ~= false then
+        Print(L("interrupt alert: on, %s.", place))
+    else
+        Print(L("interrupt alert: off, %s.", place))
+    end
     if ns.built then ns.modules.Reminders.UpdateSlot() end
 end
+commands.interruption = commands.interrupt
 
 function commands.test(arg)
-    if not ns.built then Print("le bloc n'est pas construit.") return end
-    if ns.InCombat() then Print("test indisponible en combat.") return end
+    if not ns.built then Print(L["the block is not built."]) return end
+    if ns.InCombat() then Print(L["test unavailable in combat."]) return end
     local rank = (arg == "elite" or arg == "élite") and "elite" or (arg == "rare" and "rare" or nil)
     ns.modules.Console.SetTest(true, rank)
     ns.modules.Reminders.SetTest(true)
@@ -228,14 +255,14 @@ function commands.test(arg)
             ns.modules.Kill.SetTest(false)
             ns.modules.Reminders.UpdateSlot()
         end)
-        -- Mise à mort: bleeds, bleeds killing, execute, in turn.
+        -- Execute marks: bleeds, bleeds killing, execute, in turn.
         C_Timer.After(3.3, function() if ns.modules.Kill.testing then ns.modules.Kill.SetTest(true, 2) end end)
         C_Timer.After(6.6, function() if ns.modules.Kill.testing then ns.modules.Kill.SetTest(true, 3) end end)
     end
-    Print("aperçu pendant 10 secondes. " .. ns.modules.Auras.Describe() .. ", barre d'incantation : " .. ns.modules.CastBar.Timing() .. ".")
+    Print(L("preview for 10 seconds. %s, cast bar: %s.", ns.modules.Auras.Describe(), ns.modules.CastBar.Timing()))
 end
 
--- /rhud rotation on | off | suivante | <nom>
+-- /rhud rotation on | off | next | <name>
 function commands.rotation(arg, rest)
     local Rot = ns.modules.Rotation
     if not Rot.db then return end
@@ -243,9 +270,8 @@ function commands.rotation(arg, rest)
     if not word or word == "" then
         local names = {}
         for i, r in ipairs(Rot.db.list) do names[i] = (i == Rot.db.active and "[" .. r.name .. "]" or r.name) end
-        Print("rotation : " .. (Rot.db.enabled and "activée" or "coupée") .. " : " .. table.concat(names, ", ")
-            .. ". Choix automatique : " .. (Rot.db.autoPick and "oui" or "non")
-            .. ". /rhud rotation on|off|suivante|<nom>|auto on|auto off")
+        Print(L("rotation: %s: %s. Automatic choice: %s. /rhud rotation on|off|next|<name>|auto on|auto off",
+            Rot.db.enabled and L["running"] or L["stopped"], table.concat(names, ", "), Rot.db.autoPick and L["yes"] or L["no"]))
         return
     end
     if word == "auto on" then ns.modules.RotationAuto.SetEnabled(true)
@@ -253,44 +279,60 @@ function commands.rotation(arg, rest)
     elseif word == "auto" then ns.modules.RotationAuto.Toggle()
     elseif word == "on" then Rot.SetEnabled(true)
     elseif word == "off" then Rot.SetEnabled(false)
-    elseif word == "suivante" or word == "next" then Rot.NextRotation()
+    elseif word == "next" or word == "suivante" then Rot.NextRotation()
     else
         local i = Rot.Find(word)
-        if i then Rot.SetActive(i) else Print("rotation inconnue : " .. word) return end
+        if i then Rot.SetActive(i) else Print(L("unknown rotation: %s", word)) return end
     end
     ns.modules.RotationUI.Label()
 end
 
-function commands.edition()
+function commands.edit()
     ns.modules.Edit.Toggle()
 end
-commands["édition"] = commands.edition
-function commands.reglages() ns.modules.Options.Open() end
+commands.edition = commands.edit
+commands["édition"] = commands.edit
+
+function commands.settings() ns.modules.Options.Open() end
+commands.reglages = commands.settings
+commands["réglages"] = commands.settings
 
 function commands.diag()
     ns.Diag.Summary()
 end
 
-commands.aide = help
+-- Language of the texts: English (default) or French. Most labels are
+-- written once when the frames are built, hence the /reload.
+function commands.lang(arg)
+    if not (arg and ns.LOCALES[arg]) then
+        Print(L("lang: en or fr (current: %s).", ns.Lang()))
+        return
+    end
+    ns.db.lang = arg
+    Print(L("language: %s. Type /reload to apply it everywhere.", arg))
+end
+commands.langue = commands.lang
+
 commands.help = help
+commands.aide = help
 
 SLASH_ROGUEHUD1 = "/rhud"
 SlashCmdList.ROGUEHUD = function(msg)
     ns.lastSlash = GetTime()          -- Diag.lua: time since the last /rhud in each blocked-action entry
     if not ns.db then return end
     if not ns.isRogue then
-        Print("RogueHUD ne fonctionne que pour un voleur.")
+        Print(L["RogueHUD only works for a rogue."])
         return
     end
     msg = type(msg) == "string" and msg or ""
     local cmd, arg, rest = msg:match("^%s*(%S*)%s*(%S*)%s*(.-)%s*$")
     cmd = (cmd or ""):lower()
-    if cmd == "échelle" then cmd = "echelle" end
     if cmd == "" then ns.modules.Options.Open() return end
     local fn = commands[cmd]
     if not fn then help() return end
     fn(arg ~= "" and arg:lower() or nil, rest)
 end
+ns.slashCommands = commands      -- the tests check the English names and their French aliases
 
 -- Test display ends early if combat starts.
 ns.On("PLAYER_REGEN_DISABLED", function()

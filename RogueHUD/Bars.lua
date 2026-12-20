@@ -405,7 +405,7 @@ end)
 -- New value (maybe secret) and maximum (maybe secret). snap: no animation
 -- (target change, first fill).
 -- Smoothness: SetMinMaxValues re-lays the fill at once, which cut the eased
--- movement short on every health event (the "par à-coups" rise). The range
+-- movement short on every health event (the jerky rise). The range
 -- is now only set when it changes: a readable maximum when its value
 -- differs, a hidden one on a snap or after UNIT_MAXHEALTH (bar.maxDirty).
 -- 0.9.10: every change of health is eased by the client, heals over time

@@ -2740,6 +2740,88 @@ def language_runs():
     r.expect("RH.Lang() == 'en'", "an unknown language: English")
 
 
+def hud_language_runs():
+    """1.0 (HUD, gamepad bars, slash commands, edit mode): English by default,
+    French command names kept as aliases, French table complete for these files."""
+    C = "RH.modules.Console"
+    r = Run("HUD en anglais", lang="en", gamepad=True, backhand=True)
+    r.do(LOGIN)
+    g = r.lua.globals()
+    g.RH = r.ns
+    r.expect(f"{C}.me.state.text == 'OUT OF COMBAT'", "state word in English")
+    # Slash commands: English names, French aliases, English answers.
+    r.do('Slash("help")')
+    out = "\n".join(r.chat())
+    for needed in ["commands:", "/rhud skin satin|lame|braise: bar finish", "/rhud lang en|fr"]:
+        if needed not in out:
+            print("[HUD en anglais] FAILED: help lacks", needed); sys.exit(1)
+    r.do('Slash("width 250"); Slash("advice none"); Slash("scale 1,2"); Slash("height 30"); Slash("skin lame")')
+    r.expect("RH.db.width == 250 and RH.db.advice == 'aucun' and RH.db.scale == 1.2 and RH.db.barHeight == 30 and RH.db.skin == 'lame'",
+             "English command names store the same values")
+    r.do('Slash("reminder kidney cast"); Slash("interrupt slot")')
+    r.expect("RH.db.reminders.kidney == 'lancer' and RH.db.interruptPlace == 'case'", "English level and place words")
+    r.do('Slash("largeur 300"); Slash("conseils rappels"); Slash("rappel kidney savoir"); Slash("interruption dessus")')
+    r.expect("RH.db.width == 300 and RH.db.advice == 'rappels' and RH.db.reminders.kidney == 'savoir' and RH.db.interruptPlace == 'dessus'",
+             "French names still work as aliases")
+    r.expect("RH.slashCommands.edit == RH.slashCommands.edition and RH.slashCommands.reminder == RH.slashCommands.rappel "
+             "and RH.slashCommands.settings == RH.slashCommands.reglages and RH.slashCommands.lang == RH.slashCommands.langue",
+             "aliases point to the English commands")
+    out = "\n".join(r.chat())
+    for needed in ["width 250 applied.", 'advice "none" applied.', "interrupt alert: on, in the slot."]:
+        if needed not in out:
+            print("[HUD en anglais] FAILED: chat lacks", needed); sys.exit(1)
+    # Language switch: saved, a /reload asked for.
+    r.do('Slash("lang de")')
+    r.expect("RogueHUDDB.lang == 'en'", "unknown language refused")
+    r.do('Slash("lang fr")')
+    r.expect("RogueHUDDB.lang == 'fr' and RH.Lang() == 'fr'", "/rhud lang fr saved")
+    if "/reload" not in r.chat()[-1]:
+        print("[HUD en anglais] FAILED: no /reload hint:", r.chat()[-1]); sys.exit(1)
+    r.do('Slash("langue en")')
+    r.expect("RogueHUDDB.lang == 'en'", "/rhud langue en (French alias)")
+    # Edit mode, minimap tooltip, cast bars, test preview.
+    r.do('Slash("edit")')
+    r.expect("RH.modules.Edit.active and RH.modules.Edit.panel.title.text == 'RogueHUD - edit mode' "
+             "and RH.modules.Edit.handles.block.label.text == 'Whole block' and RH.modules.Edit.panel.done.label.text == 'Done'",
+             "edit mode in English")
+    r.expect("RH.modules.Edit.panel.name.text == 'Click or drag a frame.' and RH.modules.PlayerCast.label.text == 'Cannibalize'",
+             "edit panel hint and sample cast")
+    r.do('RH.modules.Edit.Toggle(false)')
+    r.expect("""(function()
+        local lines = {}
+        RH.modules.Minimap.Tooltip({ AddLine = function(_, s) lines[#lines + 1] = s end })
+        return lines[2] == 'Left click: settings' and lines[3] == 'Right click: edit mode (out of combat)'
+    end)()""", "minimap tooltip in English")
+    r.do('Slash("test elite")')
+    r.expect(f"{C}.foe.name.text == 'Test target' and {C}.foe.rank.text == 'ELITE' and RH.modules.CastBar.tag.text.text == 'KICK'",
+             "test preview in English")
+    r.do("RH.modules.CastBar.Interrupted()")
+    r.expect(f"(function() for _, c in ipairs(RH.modules.CastBar.bar.children) do if c.text == 'INTERRUPTED' then return true end end end)()",
+             "INTERRUPTED in English")
+    # Gamepad bar: section labels, page caption, status line.
+    r.do("Advance(11); RH.db.gp.sections = true; RH.modules.Pad.Apply(); Advance(0.1)")
+    r.expect("RH.modules.Pad.mode == 'sections' and RH.modules.Pad.groups[1].text.text == 'NO TRIGGER' "
+             "and RH.modules.Pad.groups[4].text.text == 'LT + RT' and RH.modules.Pad.pager.caption.text == 'PAGE'",
+             "trigger labels in English")
+    r.expect("RH.modules.Pad.StatusText() == 'Trigger bar: in use.'", "gamepad status line in English")
+
+    # Every literal L["..."] / L("...") of these files has a French text.
+    import glob
+    fr_keys = set()
+    for path in glob.glob(os.path.join(ADDON, "Locales", "fr_*.lua")):
+        for m in re.finditer(r'^\s*\["((?:[^"\\]|\\.)*)"\]\s*=', open(path, encoding="utf-8").read(), re.M):
+            fr_keys.add(m.group(1))
+    same = {"PAGE", "position"}         # the same word in both languages
+    missing = []
+    for f in ["Pad", "Slash", "Console", "Edit", "Minimap", "Skin", "Bars", "CastBar", "PlayerCast", "UnitClick", "Cooldowns", "Shields"]:
+        src = open(os.path.join(ADDON, f + ".lua"), encoding="utf-8").read()
+        for m in re.finditer(r'\bL[\[(]"((?:[^"\\]|\\.)*)"', src):
+            if m.group(1) not in fr_keys and m.group(1) not in same:
+                missing.append(f"{f}.lua: {m.group(1)}")
+    if missing:
+        print("[HUD en anglais] FAILED: no French text for", missing); sys.exit(1)
+
+
 def static_review():
     """Flags lines worth a second look: a plain truth test or nil comparison on
     a name that was just read from the game without IsSecret/Num/Str/Bool."""
@@ -2780,6 +2862,7 @@ if __name__ == "__main__":
     pad_runs()
     backhand_embed_runs()
     language_runs()
+    hud_language_runs()
     licence_runs()
     s = static_review()
     print("static review, lines to inspect by hand:", len(s))

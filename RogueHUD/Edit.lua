@@ -11,12 +11,14 @@ local Call, Num = ns.Call, ns.Num
 local C = ns.modules.Console
 local W = ns.modules.Widgets
 local COL = C.COLORS
+local L = ns.L
 
+-- English keys, shown through L.
 E.NAMES = {
-    block = "Bloc entier", player = "Colonne joueur", target = "Colonne cible", centre = "Centre (case, points)",
-    pops = "Rappels « PRÊT »", intr = "Interruption", poisons = "Poisons", lockpick = "Crochetage", rotlab = "Nom de la rotation", meIcons = "Recharges du joueur", foeIcons = "Affaiblissements sur la cible",
-    foeCast = "Incantation de la cible", meCast = "Incantation du joueur", killSlot = "Marques de mise à mort",
-    gpbar = "Barre des gâchettes",
+    block = "Whole block", player = "Player column", target = "Target column", centre = "Centre (slot, points)",
+    pops = "\"READY\" reminders", intr = "Interrupt", poisons = "Poisons", lockpick = "Lockpicking", rotlab = "Rotation name", meIcons = "Player cooldowns", foeIcons = "Debuffs on the target",
+    foeCast = "Target cast", meCast = "Player cast", killSlot = "Execute marks",
+    gpbar = "Trigger bar",
 }
 -- Drawing order: bigger first, so the small handles sit on top.
 E.ORDER = { "block", "player", "target", "centre", "pops", "intr", "meIcons", "foeIcons", "foeCast", "meCast", "killSlot",
@@ -137,7 +139,7 @@ local function makeHandle(key)
     C.Border(h, { COL.gold[1], COL.gold[2], COL.gold[3], 0.55 })
     h.label = C.Font(h, 11, COL.gold, "LEFT", "OUTLINE")
     h.label:SetPoint("BOTTOMLEFT", h, "TOPLEFT", 2, 2)
-    h.label:SetText(E.NAMES[key])
+    h.label:SetText(L[E.NAMES[key]])
     Call(h.RegisterForDrag, h, "LeftButton")
     Call(h.RegisterForClicks, h, "LeftButtonUp", "RightButtonUp")
     h:SetScript("OnDragStart", function() E.StartDrag(key) end)
@@ -171,7 +173,7 @@ local function makePanel()
     Call(panel.RegisterForDrag, panel, "LeftButton")
     panel:SetScript("OnDragStart", function(self) Call(self.StartMoving, self) end)
     panel:SetScript("OnDragStop", function(self) Call(self.StopMovingOrSizing, self) end)
-    panel.title = W.Label(panel, "RogueHUD - mode édition", 13, COL.gold)
+    panel.title = W.Label(panel, L["RogueHUD - edit mode"], 13, COL.gold)
     panel.title:SetPoint("TOPLEFT", 10, -8)
     panel.name = W.Label(panel, "", 12)
     panel.name:SetPoint("TOPLEFT", 10, -28)
@@ -185,11 +187,11 @@ local function makePanel()
         b:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -10 - (4 - i) * 28, -26)
         panel.nudges[i] = b
     end
-    panel.hint = W.Label(panel, "Maj : 10 px · clic droit sur un cadre : le réinitialiser", 10, COL.mute)
+    panel.hint = W.Label(panel, L["Shift: 10 px · right click on a frame: reset it"], 10, COL.mute)
     panel.hint:SetPoint("TOPLEFT", 10, -66)
-    panel.resetAll = W.Button(panel, "Tout réinitialiser", 112, 22, function() E.ResetAll() end)
+    panel.resetAll = W.Button(panel, L["Reset all"], 112, 22, function() E.ResetAll() end)
     panel.resetAll:SetPoint("BOTTOMLEFT", 10, 10)
-    panel.done = W.Button(panel, "Terminer", 112, 22, function() E.Toggle(false) end)
+    panel.done = W.Button(panel, L["Done"], 112, 22, function() E.Toggle(false) end)
     panel.done:SetPoint("BOTTOMRIGHT", -10, 10)
     panel:Hide()
     E.panel = panel
@@ -199,10 +201,10 @@ function E.UpdatePanel()
     if not panel then return end
     if selected then
         local x, y = C.Offset(selected)
-        panel.name:SetText(E.NAMES[selected])
+        panel.name:SetText(L[E.NAMES[selected]])
         panel.xy:SetText(string.format("x %d   y %d", x, y))
     else
-        panel.name:SetText("Cliquez ou faites glisser un cadre.")
+        panel.name:SetText(L["Click or drag a frame."])
         panel.xy:SetText("")
     end
 end
@@ -233,8 +235,8 @@ end
 function E.Toggle(on)
     if on == nil then on = not E.active end
     if on then
-        if not ns.built then ns.Print("le bloc n'est pas construit.") return false end
-        if ns.InCombat() then ns.Print("mode édition indisponible en combat.") return false end
+        if not ns.built then ns.Print(L["the block is not built."]) return false end
+        if ns.InCombat() then ns.Print(L["edit mode unavailable in combat."]) return false end
         if not panel then makePanel() end
         C.Place()
         for _, key in ipairs(E.ORDER) do
@@ -249,7 +251,7 @@ function E.Toggle(on)
         selected = nil
         selectKey(nil)
         panel:Show()
-        ns.Print("mode édition : faites glisser les cadres, clic droit pour réinitialiser. « Terminer » pour finir.")
+        ns.Print(L["edit mode: drag the frames, right click to reset. \"Done\" to finish."])
         return true
     end
     if not E.active then return false end
@@ -268,7 +270,7 @@ end
 ns.On("PLAYER_REGEN_DISABLED", function()
     if E.active then
         E.Toggle(false)
-        ns.Print("mode édition fermé : le combat commence. Les positions sont conservées.")
+        ns.Print(L["edit mode closed: combat starts. The positions are kept."])
     end
 end)
 -- Positions re-applied after every layout (C.Layout calls C.Place) and at login (BUILT).

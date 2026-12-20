@@ -15,6 +15,7 @@ ns.modules.Shields = S
 
 local Call, IsSecret, Num, Present = ns.Call, ns.IsSecret, ns.Num, ns.Present
 local C = ns.modules.Console
+local L = ns.L
 
 S.COLOR = { 0.62, 0.86, 1.0, 0.85 }    -- pale blue
 S.HEIGHT = 3
@@ -97,7 +98,7 @@ function S.SetTest(on)
         local p = parts[unit]
         if ns.db.shields ~= false then
             p.line:SetMinMaxValues(0, 100) p.line:SetValue(share) p.line:Show()
-            if ns.db.shieldsNumber ~= false then p.num:SetText(unit == "player" and "250" or "1 500") p.num:Show() else p.num:Hide() end
+            if ns.db.shieldsNumber ~= false then p.num:SetText(unit == "player" and "250" or L["1,500"]) p.num:Show() else p.num:Hide() end
         else
             hide(p)
         end
