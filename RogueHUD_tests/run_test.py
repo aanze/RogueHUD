@@ -1150,6 +1150,14 @@ STATE.desc = { [18610] = 'Rend 2 000 points de vie en 8 s.', [10256] = 'Restaure
     r.expect(f"{H}.OwnRemaining() == 54", "regeneration: the far end does not move")
     r.do("STATE.pHealth = 520")      # a food tick
     r.expect(f"{H}.OwnRemaining() == 41", "food tick: still the same far end")
+    # 0.11.16: the range set once (re-setting it cut the easing at each tick),
+    # the client's own prediction of the food not drawn under ours.
+    r.do(f"HEAL.own = 40; HEAL.direct = 40; {H}.Update(); RS = {H}.hot.mmCount")
+    r.do('STATE.pHealth = 530; Fire("UNIT_HEALTH", "player"); Advance(0.1); STATE.pHealth = 540; Fire("UNIT_HEALTH", "player"); Advance(0.1)')
+    r.expect(f"{H}.hot.mmCount == RS", "food ticks: the watermark's range is not set again (its easing goes on)")
+    r.expect(f"{H}.direct.value == 0 and {H}.others.value == 0 and {H}.hot.value == 21",
+             "while eating: only our estimate (561 - 540), the client's food prediction not doubled under it")
+    r.do("HEAL.own = 0; HEAL.direct = 0")
     r.do("STATE.pHealth = 600")
     r.expect(f"{H}.OwnRemaining() == 0", "past the target: nothing left to draw")
     r.do("STATE.plainHealth = nil; STATE.pHealth = nil")
@@ -2585,7 +2593,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.15" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.16" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

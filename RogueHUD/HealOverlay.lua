@@ -346,7 +346,21 @@ function H.Update()
     if not Present(d) then d = 0 end
     -- No total: the "others" fill ends where ours does (nothing of theirs).
     if not Present(t) then t = d end
-    for _, b in ipairs({ direct, others, hot }) do pcall(b.SetMinMaxValues, b, 0, max) end
+    -- While eating, the client predicts the food too: drawn under our own
+    -- estimate it doubled the watermark, its far end stepping at each tick
+    -- (0.11.16). Out of combat no one else heals in practice: ours alone.
+    if own and own.kind == "food" then d, t = 0, 0 end
+    -- The range only when the maximum changes (0.11.16): SetMinMaxValues
+    -- re-lays the fill at once and cuts the easing (as B.SetRange avoids for
+    -- the health bar). Set at every update, the watermark gave up a tick in
+    -- one frame while the bar was still gliding up to it: its far end went
+    -- back, then came again, at each tick of food.
+    local plain = Num(max)
+    if H.maxDirty or not ((plain and H.maxPlain == plain) or (not plain and IsSecret(max) and H.maxSecret)) then
+        for _, b in ipairs({ direct, others, hot }) do pcall(b.SetMinMaxValues, b, 0, max) end
+        H.maxPlain, H.maxSecret, H.maxDirty = plain, IsSecret(max), nil
+        H.rangeSets = (H.rangeSets or 0) + 1
+    end
     -- The game's own predictions, eased like the health bar too (0.11.10):
     -- set at once, they gave up a tick in one frame while the bar was still
     -- gliding up to it, so the far end stepped back and came again (seen
@@ -393,6 +407,7 @@ function H.SetTest(on)
         hot:SetMinMaxValues(0, 100) hot:SetValue(18)
     else
         bar.maxDirty = true
+        H.maxDirty = true
         C.UpdatePlayerHealth()
         H.Update()
     end
