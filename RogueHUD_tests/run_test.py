@@ -1949,7 +1949,7 @@ def parity_runs():
     r.do("Advance(0.1)")
     cast(r, 1325758, cp=5)
     r.expect(near(DMV, 337.5), "E-dm1 estimate before any learning")
-    r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(4.6)")
+    r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(5.2)")
     r.expect(f"{M}.marks[UnitGUID('target')] == nil and {M}.dmTally.n == 1 and math.abs({M}.dmTally.expected - 337.5) < 0.01",
              "E-dm2 the burst passed: its last estimate kept for learning")
     r.do("METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
@@ -1962,6 +1962,21 @@ def parity_runs():
     r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
     r.expect(f"{M}.marks[UnitGUID('target')] == nil and {M}.dmTally.n == 0 and {M}.DMRatio() == 0.8",
              "E-dm5 fight over before the burst (the mob died): dropped, not counted")
+    # 1.0.2: the burst leaves the estimate in the frame the target's health changes at the mark's end.
+    r = run("parité marque explosion vue")
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(3.9)")
+    r.expect(f"({DMV}) ~= nil and ({DMV}) > 0", "E-land1 before the end: a health change is not the burst")
+    r.do("Fire('UNIT_HEALTH', 'target')")
+    r.expect(f"({DMV}) ~= nil", "E-land2 0.3 s before the end: still not the burst")
+    r.do("Advance(0.3); Fire('UNIT_HEALTH', 'target')")
+    r.expect(f"({DMV}) == nil and {M}.marks[UnitGUID('target')].landed", "E-land3 at the end, the health falls: the burst is out of the estimate at once")
+    r.do("Advance(0.9)")
+    r.expect(f"{M}.dmTally.n == 1 and math.abs({M}.dmTally.expected - 337.5) < 0.01", "E-land4 still counted for learning, at its last estimate")
+    r.expect(f"{K}.slice.rangeKey ~= nil and {K}.slice.bar.interp ~= nil", "E-land5 the slice eases like the health bar (range set once)")
+
     # 0.11.21: a burst that kills its mob removes the plate within the grace: still counted.
     r = run("parité marque tue")
     r.do("STATE.secretGuid = true; STATE.plateToken = 'nameplate4'")
@@ -2697,7 +2712,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.0.1" not in read("RogueHUD.toc"):
+    if "## Version: 1.0.2" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

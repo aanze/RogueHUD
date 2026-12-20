@@ -647,11 +647,24 @@ function K.Update()
     local want = hostile and db.killSlice ~= false and bleed > 0
     if want then plainMax, noMax = K.KnownMax() end
     if want and (plainMax or slice.mask) then
-        pcall(slice.bar.SetMinMaxValues, slice.bar, 0, plainMax or max)
-        slice.bar:SetValue(bleed)
+        -- The range only when it changes, then the value eased like the
+        -- health bar (1.0.2): SetMinMaxValues re-lays the fill at once, and
+        -- a slice set at once while the health glides made the slice's far
+        -- end jump each time both changed together (a burst, a tick).
+        local key = plainMax and ("plain:" .. plainMax) or ("secret:" .. tostring(K.TargetId()))
+        local Bz = ns.modules.Bars
+        local ease = slice.rangeKey == key and C.foe.hp.animated and Bz and Bz.Smooth
+        if not ease then
+            pcall(slice.bar.SetMinMaxValues, slice.bar, 0, plainMax or max)
+            if plainMax then slice.hatchBar:SetMinMaxValues(0, plainMax) end
+            slice.rangeKey = key
+            slice.bar:SetValue(bleed)
+            if plainMax then slice.hatchBar:SetValue(bleed) end
+        else
+            Bz.Smooth(slice.bar, bleed)
+            if plainMax then Bz.Smooth(slice.hatchBar, bleed) end
+        end
         if plainMax then
-            slice.hatchBar:SetMinMaxValues(0, plainMax)
-            slice.hatchBar:SetValue(bleed)
             slice.bar:SetStatusBarColor(0.1, 0.01, 0.01, 0.18)
             slice.hatchBar:Show() slice.layer:Hide()
         else
@@ -682,6 +695,7 @@ function K.Update()
         end
     else
         slice:Hide()
+        slice.rangeKey = nil
         K.sliceMode = nil
         if not ns.InCombat() then K.sliceNoted = nil end
     end
@@ -765,6 +779,7 @@ end
 function K.SetTest(on, phase)
     if not slice then return end
     K.testing = on and true or false
+    slice.rangeKey = nil
     if not on then K.Update() return end
     phase = phase or 1
     local hp = 50
@@ -803,7 +818,7 @@ end
 
 local function refresh() if ns.built then K.Update() end end
 ns.On("UNIT_HEALTH", refresh, "target")
-ns.On("UNIT_MAXHEALTH", refresh, "target")
+ns.On("UNIT_MAXHEALTH", function() if slice then slice.rangeKey = nil end refresh() end, "target")
 ns.On("PLAYER_TARGET_CHANGED", refresh)
 ns.On("UNIT_POWER_UPDATE", refresh, "player")
 ns.On("PLAYER_REGEN_DISABLED", refresh)

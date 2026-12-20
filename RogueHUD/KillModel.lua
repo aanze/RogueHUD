@@ -52,7 +52,10 @@ M.COMBO_CAP = 5
 M.HEMO = { bonus = 0.40, duration = 15, affects = { garrote = true, rupture = true } }
 M.IKS = { ids = { 14174 }, perRank = 0.05, maxRank = 2,          -- Improved Kidney Shot
           affects = { garrote = true, rupture = true, evis = true } }
-M.DM = { duration = 6, grace = 0.1, doubled = { garrote = true, rupture = true } }
+-- grace: how long after its end a mark waits for the burst to be seen
+-- (the target's health changing); early: how soon before its end a health
+-- change counts as the burst (1.0.2).
+M.DM = { duration = 6, grace = 0.3, early = 0.05, doubled = { garrote = true, rupture = true } }
 M.LEARN = { min = 0.5, max = 3, cap = 10, retry = 0.5, tries = 20, critMult = 2 }
 
 M.dots = {}      -- guid -> key -> dot
@@ -475,6 +478,24 @@ ns.On("NAME_PLATE_UNIT_REMOVED", function(_, token)
     M.dots[k], M.amps[k], M.marks[k] = nil, nil, nil
 end)
 
+-- The burst lands when the mark ends: the first change of the target's
+-- health from then on is it. The estimate drops the burst in that very
+-- frame, as the health bar starts falling (1.0.2: it was dropped up to half
+-- a second later, on the next refresh after a grace; in between the health
+-- had already lost the burst while the estimate still counted it, so the
+-- slice announced a kill, then took it back).
+function M.BurstCheck()
+    local guid = targetGuid()
+    local mark = guid and M.marks[guid]
+    if not mark or mark.landed then return end
+    if GetTime() >= mark.expiresAt - M.DM.early then
+        mark.landed = true
+        diag("dm landed", { late = math.floor((GetTime() - mark.expiresAt) * 1000) })
+        if K.Update then K.Update() end
+    end
+end
+ns.On("UNIT_HEALTH", function() M.BurstCheck() end, "target")
+
 ns.On("UNIT_COMBAT", function(_, unit, action, indicator, amount, school)
     M.OnCombat(action, school)
 end, "target")
@@ -506,6 +527,8 @@ function M.DeathMark(guid, now)
     local mark = guid and M.marks[guid]
     if not mark then return nil end
     if now > mark.expiresAt + M.DM.grace then M.FinishMark(guid) return nil end
+    -- Burst seen: its damage is in the health now, no longer to come.
+    if mark.landed then return nil end
     local future = 0
     for _, dot in pairs(M.dots[guid] or {}) do
         local p, f = M.WindowDamage(dot, mark, guid, now)
