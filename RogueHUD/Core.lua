@@ -120,6 +120,7 @@ end
 -- Settings
 ---------------------------------------------------------------------------
 ns.DEFAULTS = {
+    lang = "en",             -- texts: "en" (default) or "fr" (Locale.lua); a change needs a /reload
     skin = "satin",          -- bar dressing: "satin", "lame", "braise" (hidden: "aplat")
     barHeight = 28,          -- health bars, 20 to 40 px
     playerCast = true,       -- player cast bar inside the block (hides Blizzard's)

@@ -34,6 +34,11 @@ class Run:
         for f in toc_files():
             src = open(os.path.join(ADDON, f), encoding="utf-8").read()
             loader(src, f)("RogueHUD", self.ns)
+        # Language: the scenarios written before English became the default
+        # check French texts; lang="en" runs the addon as shipped.
+        lang = config.get("lang", "fr")
+        if lang != "en":
+            self.ns.langOverride = lang
 
     def do(self, code):
         self.lua.execute(code)
@@ -2719,6 +2724,22 @@ def licence_runs():
         sys.exit(1)
 
 
+def language_runs():
+    """1.0: English by default, French on the « Language » setting (Locale.lua)."""
+    r = Run("langue", lang="en")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.Lang() == 'en' and RogueHUDDB.lang == 'en'", "English by default, saved as such")
+    r.do("RH.AddLocale('fr', { ['Test text'] = 'Texte d’essai', ['%d left'] = '%d restants' })")
+    r.expect("RH.L['Test text'] == 'Test text' and RH.L('%d left', 3) == '3 left'", "English: the key itself, formatted with L(key, ...)")
+    r.expect("RH.L['No translation'] == 'No translation'", "a text with no translation shows the key")
+    r.do("RogueHUDDB.lang = 'fr'")
+    r.expect("RH.Lang() == 'fr' and RH.L['Test text'] == 'Texte d’essai' and RH.L('%d left', 3) == '3 restants'", "French on the setting")
+    r.expect("RH.L['No translation'] == 'No translation'", "French: a missing translation falls back to English")
+    r.do("RogueHUDDB.lang = 'xx'")
+    r.expect("RH.Lang() == 'en'", "an unknown language: English")
+
+
 def static_review():
     """Flags lines worth a second look: a plain truth test or nil comparison on
     a name that was just read from the game without IsSecret/Num/Str/Bool."""
@@ -2758,6 +2779,7 @@ if __name__ == "__main__":
     ghostly_runs()
     pad_runs()
     backhand_embed_runs()
+    language_runs()
     licence_runs()
     s = static_review()
     print("static review, lines to inspect by hand:", len(s))
