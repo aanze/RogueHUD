@@ -448,6 +448,7 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if not key then return end
     local Rot = ns.modules.Rotation
     local cp = Rot and Rot.CPSpent and Rot.CPSpent() or nil
+    if M.DIRECT[key] or key == "evis" then M.OnDirect(key, id, cp) end
     if key == "rupture" or key == "garrote" or key == "hemo" or key == "kidney" or key == "deathmark" then
         M.OnCast(key, id, cp)
         if K.Update then K.Update() end
@@ -494,12 +495,94 @@ function M.DeathMark(guid, now)
         if p > 0 or mark.past[dot] then mark.past[dot] = p end
         future = future + f
     end
-    local stored = future
+    local stored = future + (mark.direct or 0)
     for _, p in pairs(mark.past) do stored = stored + p end
     local burst = math.min(mark.cap, stored * mark.pct / 100)
     if burst < 1 then return nil end
     return burst
 end
+
+---------------------------------------------------------------------------
+-- Death Mark: direct hits (0.11.15, our own addition). The mark stores a
+-- share of all the rogue's damage, not only the bleeds'. Hit amounts are
+-- hidden in combat, so each direct ability's average per cast (misses and
+-- crits included) is learned from the damage meter after a fight, and each
+-- cast on the marked mob inside the window adds that average. Eviscerate:
+-- our estimate for the points spent. Auto attacks are not counted (the
+-- swings on the mob cannot be told from the group's): the burst still errs
+-- low, less than before. An ability never seen in a finished fight adds
+-- nothing.
+---------------------------------------------------------------------------
+M.DIRECT = { sinister = true, hemo = true, backstab = true, ambush = true, ghostly = true, shank = true, gouge = true }
+M.HITS = { cap = 30 }
+
+local function hitStore()
+    local s = M.Store()                  -- defined further down (Eviscerate)
+    if type(s.hitAvg) ~= "table" then s.hitAvg = {} end
+    return s.hitAvg
+end
+
+function M.HitAverage(id)
+    local h = hitStore()[id]
+    return h and h.avg or nil
+end
+
+local hitTally = {}
+M.hitTally = hitTally
+
+function M.OnDirect(key, id, cp)
+    if M.DIRECT[key] and ns.InCombat() then hitTally[id] = (hitTally[id] or 0) + 1 end
+    local guid = targetGuid()
+    local mark = guid and M.marks[guid]
+    if not mark then return end
+    local now = GetTime()
+    if now < mark.castAt or now > mark.expiresAt then return end
+    local est, src
+    if key == "evis" then est, src = M.Execute(cp), "estimation éviscération"
+    else est, src = M.HitAverage(id), "compteur" end
+    if not est or est <= 0 then diag("death mark hit", { id = id, skipped = "moyenne pas encore apprise" }) return end
+    mark.direct = (mark.direct or 0) + est
+    diag("death mark hit", { id = id, est = math.floor(est), src = src, stored = math.floor(mark.direct) })
+end
+
+function M.LearnHits(totals, counted)
+    local s = hitStore()
+    for id, casts in pairs(counted) do
+        local total = totals[id]
+        if total and total > 0 and casts > 0 then
+            local old = s[id]
+            local w = old and math.min(old.weight or 0, M.HITS.cap) or 0
+            local blended = ((old and old.avg or 0) * w + total / casts * casts) / (w + casts)
+            s[id] = { avg = math.floor(blended + 0.5), weight = w + casts }
+            diag("hit learn", { id = id, meter = total, casts = casts, avg = s[id].avg })
+        else
+            diag("hit learn", { id = id, skipped = "pas de total au compteur", casts = casts })
+        end
+    end
+end
+
+local function learnHitsAfterCombat(counted, triesLeft)
+    if ns.InCombat() then return end
+    local totals, why = M.MeterTotals(triesLeft <= 0)
+    if not totals then
+        if why == "wait" and triesLeft > 0 and C_Timer and C_Timer.After then
+            C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, triesLeft - 1) end)
+            return
+        end
+        diag("hit learn", { skipped = "compteur : " .. tostring(why) })
+        return
+    end
+    M.LearnHits(totals, counted)
+end
+
+ns.On("PLAYER_REGEN_ENABLED", function()
+    local counted = {}
+    for id, n in pairs(hitTally) do counted[id] = n hitTally[id] = nil end
+    if next(counted) == nil then return end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, M.LEARN.tries) end)
+    end
+end)
 
 -- Remaining damage on a mob: total, and per key (rupture, garrote, deathmark).
 function M.Total(guid, now)

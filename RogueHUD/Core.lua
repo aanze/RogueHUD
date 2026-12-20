@@ -1,6 +1,6 @@
 -- RogueHUD core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "0.11.14"
+ns.VERSION = "0.11.15"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 BINDING_HEADER_ROGUEHUD = "RogueHUD"

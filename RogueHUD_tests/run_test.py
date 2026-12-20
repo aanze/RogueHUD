@@ -1891,6 +1891,33 @@ def parity_runs():
     r.expect(near(TOT, 787.5 + 337.5), "E5 the 2 s tick seen: its share stays stored -> 1125")
     r.do("Advance(4)")
     r.expect(f"select(2, {M}.Total(UnitGUID('target'))).deathmark == nil", "E6 after 6 s: the burst is no longer counted")
+    # Direct hits in the mark (0.11.15): averages learned from the meter.
+    r = run("parité marque coups directs")
+    cast(r, 11294)
+    r.do("Advance(1.5)")
+    cast(r, 11294)
+    r.expect(f"{M}.hitTally[11294] == 2", "E7 Sinister Strike casts counted during the fight")
+    r.do("METER.spells = { [11294] = 430 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
+    r.expect(f"{M}.HitAverage(11294) == 215", "E8 average per cast learned from the meter: 430 / 2")
+    r.do(FIGHT)
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.do("Advance(0.5)")
+    cast(r, 11294)
+    r.expect(near(f"select(2, {M}.Total(UnitGUID('target'))).deathmark", 337.5 + 215 * 0.5),
+             "E9 a Sinister Strike in the mark: its average x 50 % added to the burst")
+    cast(r, 11300, cp=3)
+    r.expect(near(f"select(2, {M}.Total(UnitGUID('target'))).deathmark", 337.5 + (215 + 300) * 0.5),
+             "E10 an Eviscerate in the mark: our estimate (3 points: 300) x 50 % added")
+    r.do("STATE.targetCP = 0; Advance(0.2)")
+    cast(r, 16511)
+    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.kill) do
+        if e.ev == 'death mark hit' and e.id == 16511 and e.skipped then return true end end end)()""",
+             "E11 an ability never measured: nothing added, said so")
+    r.do("Advance(6)")
+    cast(r, 11294)
+    r.expect(f"select(2, {M}.Total(UnitGUID('target'))).deathmark == nil", "E12 after the mark: hits no longer stored")
 
     # F. Eviscerate: low end x ratio learned from the damage meter.
     r = run("parité éviscération")
@@ -2558,7 +2585,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.14" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.15" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
