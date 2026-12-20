@@ -15,6 +15,13 @@ local SND_SIZE = 30
 -- Second row under the target's icons: my other debuffs (poisons, green)
 -- first, then the debuffs others put on the target (grey), one flow.
 local OTHER_GAP, MYPOISON_MAX, OTHERS_MAX = 3, 3, 7
+-- Rogue debuffs that the green group already shows (poisons, all ranks,
+-- and Expose Armor): kept out of the grey group by spell id.
+local MY_OTHER_IDS = { 2818, 2819, 11353, 11354, 25349,          -- Deadly Poison
+                       3409, 11201,                              -- Crippling Poison
+                       5760, 8692, 11398,                        -- Mind-numbing Poison
+                       13218, 13222, 13223, 13224,               -- Wound Poison
+                       8647, 8649, 8650, 11197, 11198 }          -- Expose Armor
 
 A.status = { bleeds = "absent", cc = "absent", snd = "absent" }
 
@@ -286,15 +293,18 @@ local function build()
     -- crowd control), then everybody else's debuffs.
     local osize = A.OtherIconSize(ns.db.width or 300)
     A.otherIconSize = osize
-    local mineOnly = {}
-    for id in pairs(ns.BLEED_IDS) do mineOnly[id] = true end
-    for id in pairs(ns.CC_IDS) do mineOnly[id] = true end
+    local mineOnly, notOthers = {}, {}
+    for id in pairs(ns.BLEED_IDS) do mineOnly[id] = true notOthers[id] = true end
+    for id in pairs(ns.CC_IDS) do mineOnly[id] = true notOthers[id] = true end
+    for _, id in ipairs(MY_OTHER_IDS) do notOthers[id] = true end
     others = makeContainer("others", foe.icons, nil, nil, nil, osize, "other",
         function(f) f:SetPoint("TOPLEFT", foe.icons, "BOTTOMLEFT", 0, -4) end, {
             { key = "rhudmypoisons", filter = "HARMFUL|PLAYER", max = MYPOISON_MAX, kind = "poison", size = osize, gap = OTHER_GAP,
               filters = { excludeSpellIDs = mineOnly, isFromPlayerOrPlayerPet = true } },
+            -- Not "isFromPlayerOrPlayerPet = false": measured in game (1.1.2),
+            -- that filter shows nothing; others' auras do not carry false.
             { key = "rhudothers", filter = "HARMFUL", max = OTHERS_MAX, kind = "other", size = osize, gap = OTHER_GAP,
-              filters = { isFromPlayerOrPlayerPet = false } },
+              filters = { excludeSpellIDs = notOthers } },
         })
     A.status.others = others and "natif" or "absent"
 

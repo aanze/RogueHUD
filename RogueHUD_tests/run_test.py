@@ -339,9 +339,12 @@ def cooldown_and_aura_runs():
              f" and {O}.groups.rhudmypoisons.opts.candidateFilters.excludeSpellIDs[408]"
              f" and {O}.groups.rhudmypoisons.opts.layout.layoutIndex == 1",
              "1.1.0: my poisons first: my debuffs minus bleeds and crowd control")
-    r.expect(f"{O}.groups.rhudothers.filter == 'HARMFUL' and {O}.groups.rhudothers.opts.candidateFilters.isFromPlayerOrPlayerPet == false"
+    r.expect(f"{O}.groups.rhudothers.filter == 'HARMFUL' and {O}.groups.rhudothers.opts.candidateFilters.isFromPlayerOrPlayerPet == nil"
+             f" and {O}.groups.rhudothers.opts.candidateFilters.excludeSpellIDs[1943] and {O}.groups.rhudothers.opts.candidateFilters.excludeSpellIDs[408]"
+             f" and {O}.groups.rhudothers.opts.candidateFilters.excludeSpellIDs[2818] and {O}.groups.rhudothers.opts.candidateFilters.excludeSpellIDs[11198]"
+             f" and not {O}.groups.rhudothers.opts.candidateFilters.excludeSpellIDs[7386]"
              f" and {O}.groups.rhudothers.opts.layout.layoutIndex == 2",
-             "1.1.0: then everybody else's debuffs")
+             "1.1.3: then every other debuff: all harmful minus my bleeds, controls, poisons, Expose Armor (no source filter)")
     r.expect(f"{AUR}.otherIconSize == 26 and {AUR}.OtherIconSize(250) == 22 and {O}.groups.rhudothers.buttons[1].width == 26"
              f" and {AUR}.initCount.poison == 3 and {AUR}.initCount.other == 7 and next({AUR}.initFailed) == nil",
              "1.1.0: ten small icons across the column, styled")
@@ -2820,7 +2823,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.1.2" not in read("RogueHUD.toc"):
+    if "## Version: 1.1.3" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
