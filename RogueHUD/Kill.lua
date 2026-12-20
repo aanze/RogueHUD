@@ -1,12 +1,12 @@
--- « Mise à mort »: our own kill markers on the target (so DoesItDie's own
+-- « Kill marks »: our own kill markers on the target (so DoesItDie's own
 -- drawings can be switched off).
 --   1. bleed slice: what the player's bleeds will still remove, at the
 --      leading edge of the target's health fill;
 --   2. skull in the kill slot when the bleeds will kill (remaining bleed
 --      damage x (1 - margin) >= health);
 --   3. execute marker at "health = estimated Eviscerate damage" for the
---      current combo points, lit (marker zone + « exécution » mark in the
---      kill slot, and Éviscération over the centre slot) when the health is
+--      current combo points, lit (marker zone + « execute » mark in the
+--      kill slot, and Eviscerate over the centre slot) when the health is
 --      at or under it.
 -- The target's health is secret: every "is it lethal" decision is made by a
 -- StatusBar (ns.SecretGate), never in Lua. The technique is the one
@@ -16,7 +16,7 @@
 -- Data: DoesItDiePlus's DoT API when loaded and able to track the target
 -- (UsefulPlatesAndTooltips_API.Get("DoT"): GetRemainingDamage, GetDoTs,
 -- CanTrack, RegisterCallback -> "DOTS_CHANGED") unless the setting
--- « Utiliser nos propres chiffres » is on; otherwise our own numbers, worked
+-- « Use our own numbers » is on; otherwise our own numbers, worked
 -- out with its method (KillModel.lua, adapted code, see its header).
 -- Estimates know nothing of crits, armour or misses: a safety margin is
 -- taken off before announcing a kill (db.killMarginMeasured for numbers at
@@ -26,6 +26,7 @@ local K = {}
 ns.modules.Kill = K
 
 local Call, IsSecret, Num, Str, Present = ns.Call, ns.IsSecret, ns.Num, ns.Str, ns.Present
+local L = ns.L
 local C = ns.modules.Console
 local COL = C.COLORS
 
@@ -278,16 +279,16 @@ end
 -- is drawn, rather than a slice of the wrong width).
 function K.KnownMax()
     local key = targetKey()
-    if not key then return nil, "cle illisible" end
+    if not key then return nil, "unreadable key" end
     local store = maxStore()
     local v = store and store[key]
-    if type(v) ~= "number" or v <= 1 then return nil, "jamais vu hors combat" end
+    if type(v) ~= "number" or v <= 1 then return nil, "never seen out of combat" end
     return v, nil
 end
 
 -- "DoesItDiePlus" when its DoT tracking can follow the target and the
--- setting « Utiliser nos propres chiffres » is off; else our own numbers
--- ("parité": DoesItDiePlus's method, KillModel.lua).
+-- setting « Use our own numbers » is off; else our own numbers
+-- ("parity": DoesItDiePlus's method, KillModel.lua).
 function K.Source()
     local api = K.Api()
     if api and not ns.db.killOwnNumbers then
@@ -298,7 +299,7 @@ function K.Source()
         end
         if can then return "DoesItDiePlus", api end
     end
-    return "parité", nil
+    return "parity", nil
 end
 
 -- Remaining bleed damage on the target (plain number), and its source.
@@ -309,7 +310,7 @@ function K.Bleed(now)
         local ok, d = pcall(api.GetRemainingDamage, "target")
         if ok and type(d) == "number" then return d, src end
     end
-    return (K.Model.Total(K.TargetId(), now)), "parité"
+    return (K.Model.Total(K.TargetId(), now)), "parity"
 end
 
 -- The name shown in the bar, and the window sized to it.
@@ -317,7 +318,7 @@ function K.TagText()
     local tag = K.tag
     if not tag then return end
     local id = ns.SPELLS.evis and ns.SPELLS.evis.known
-    local name = (id and ns.SpellName(id)) or "Éviscération"
+    local name = (id and ns.SpellName(id)) or L["Eviscerate"]
     if name == tag.label then return end
     tag.label = name
     tag.text:SetText(name)
@@ -344,7 +345,7 @@ function K.RuptureActive(now)
     return nil
 end
 
--- Eviscerate estimate (KillModel.lua): value, "mesuré" | "description".
+-- Eviscerate estimate (KillModel.lua): value, "measured" | "description".
 function K.Execute(cp) return K.Model.Execute(cp) end
 
 function K.ResetMeasures()
@@ -354,13 +355,13 @@ function K.ResetMeasures()
     K.Update()
 end
 
--- « Source des chiffres », per element.
+-- « Number source », per element (settings window).
 function K.SourceText()
     local bleed = K.Source()
     local _, learned = K.Model.Ratio(ns.SPELLS.evis and ns.SPELLS.evis.known)
-    local b = bleed == "DoesItDiePlus" and "DoesItDiePlus" or "nos calculs (méthode de DoesItDie)"
-    local e = learned and "nos calculs, ajustés au compteur de dégâts" or "description des sorts"
-    return "Source des chiffres : saignements : " .. b .. " ; Éviscération : " .. e
+    local b = bleed == "DoesItDiePlus" and "DoesItDiePlus" or L["our calculations (DoesItDie's method)"]
+    local e = learned and L["our calculations, adjusted to the damage meter"] or L["spell descriptions"]
+    return L("Number source: bleeds: %s; Eviscerate: %s", b, e)
 end
 
 ns.On("PLAYER_REGEN_ENABLED", function()
@@ -542,7 +543,7 @@ local function build()
     end)
     K.marker, K.zone, K.tag = marker, zone, tag
 
-    -- 2. Kill slot: the skull (bleeds) and the « exécution » mark, side by side.
+    -- 2. Kill slot: the skull (bleeds) and the « execute » mark, side by side.
     local slot = foe.killSlot
     skull = ns.SecretGate(slot, 24)
     skull.icon = skull.content:CreateTexture(nil, "OVERLAY")
@@ -557,7 +558,7 @@ local function build()
     end)
     K.skull, K.exec = skull, execBox
 
-    -- Éviscération over the centre slot when it kills: two gates (icon,
+    -- Eviscerate over the centre slot when it kills: two gates (icon,
     -- name), children of the centre column so the slot's own alpha does
     -- not hide them; opaque, they cover the rotation step or reminder.
     local core = C.core
@@ -636,7 +637,7 @@ function K.Update()
     -- take the smaller one.
     local mDesc = (tonumber(db.killMargin) or 10) / 100
     local mMeas = (tonumber(db.killMarginMeasured) or 5) / 100
-    local bleed, src = 0, "parité"
+    local bleed, src = 0, "parity"
     if hostile then bleed, src = K.Bleed() end
     K.source = src
     local margin = mMeas
@@ -693,7 +694,7 @@ function K.Update()
     local evis, evisSrc
     if hostile and db.killExec ~= false then evis, evisSrc = K.Execute(cp) end
     K.evisSource = evisSrc
-    margin = (evisSrc == "mesuré") and mMeas or mDesc
+    margin = (evisSrc == "measured") and mMeas or mDesc
     if evis then
         pcall(marker.SetMinMaxValues, marker, 0, max)
         marker:SetValue(evis)
@@ -727,7 +728,7 @@ function K.Update()
         sug.icon:SetTexture(ns.SpellTexture(id) or 134400)
         Call(sug.icon.SetDesaturated, sug.icon, wait)
         sug.icon:SetAlpha(wait and 0.42 or 1)
-        sugName.text:SetText(ns.SpellName(id) or "Éviscération")
+        sugName.text:SetText(ns.SpellName(id) or L["Eviscerate"])
         local c = wait and COL.mute or COL.gold
         sugName.text:SetTextColor(c[1], c[2], c[3], 1)
     end
@@ -739,7 +740,7 @@ function K.Update()
         last.sig = sig
         K.Diag("thresholds", { source = src, bleed = math.floor(bleed), bleedKill = bleedKill and math.floor(bleedKill) or "off",
             cp = cp or "?", evis = evis and math.floor(evis) or "off", exec = execThreshold and math.floor(execThreshold) or "off",
-            energy = K.evisWait and "attente" or nil, refused = (refused and not K.evisWait) and true or nil })
+            energy = K.evisWait and "waiting" or nil, refused = (refused and not K.evisWait) and true or nil })
     end
 end
 

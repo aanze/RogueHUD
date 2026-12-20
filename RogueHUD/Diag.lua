@@ -7,6 +7,7 @@ local D = {}
 ns.Diag = D
 
 local Call, IsSecret = ns.Call, ns.IsSecret
+local L = ns.L                -- the chat summary only; the journal stays in English
 
 local CAP_CD, CAP_AURA, CAP_ERR, CAP_CAST = 260, 100, 30, 60
 local t0 = GetTime()
@@ -583,29 +584,30 @@ ns.Listen("BUILT", function()
 end)
 
 ---------------------------------------------------------------------------
--- /rhud diag: short summary in French
+-- /rhud diag: short summary in the chat (player-facing: through L)
 ---------------------------------------------------------------------------
 function D.Summary()
     local Print = ns.Print
-    if not db then Print("diagnostic : rien d'enregistré.") return end
+    if not db then Print(L["diagnostics: nothing recorded."]) return end
     local c = db.counts
-    Print(string.format("diagnostic : %d entrées de recharge, %d d'auras, %d d'incantations ennemies, %d sorts lancés, %d bascules, %d erreurs (%d entrées écartées).",
+    Print(L("diagnostics: %d cooldown entries, %d aura entries, %d enemy cast entries, %d spells cast, %d flips, %d errors (%d entries dropped).",
         #db.cd, #db.aura, #db.cast, c.casts, c.flips, c.errors, c.dropped))
     local A = ns.modules.Auras
     if A and A.containers then
         for name, info in pairs(A.containers) do
-            local text = info.created and "créé" or ("absent (" .. tostring(info.err) .. ")")
-            Print(string.format("  conteneur %s : %s, boutons initialisés : %d", name, text, A.initCount[info.kind] or 0))
+            local fmt = info.created and "  container %s: created, buttons initialised: %d" or "  container %s: absent (%s), buttons initialised: %d"
+            if info.created then Print(L(fmt, name, A.initCount[info.kind] or 0))
+            else Print(L(fmt, name, tostring(info.err), A.initCount[info.kind] or 0)) end
         end
     end
     for _, key in ipairs(ns.COOLDOWN_ORDER) do
         local st = ns.cd and ns.cd[key]
         if st and ns.SPELLS[key].known then
-            local state = st.cooling == true and "en recharge" or st.cooling == false and "prêt" or "inconnu"
-            Print(string.format("  %s : %s (signal : %s)", key, state, tostring(st.why)))
+            local fmt = st.cooling == true and "  %s: on cooldown (signal: %s)" or st.cooling == false and "  %s: ready (signal: %s)" or "  %s: unknown (signal: %s)"
+            Print(L(fmt, key, tostring(st.why)))
         end
     end
     local last = db.errors[#db.errors]
-    if last then Print("  dernière erreur : " .. last.where .. " : " .. last.msg) end
-    Print("détail complet dans le fichier SavedVariables (RogueHUDDB.diag) après /reload.")
+    if last then Print(L("  last error: %s: %s", tostring(last.where), tostring(last.msg))) end
+    Print(L["full detail in the SavedVariables file (RogueHUDDB.diag) after /reload."])
 end

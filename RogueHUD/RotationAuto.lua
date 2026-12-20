@@ -14,6 +14,7 @@ local A = ns.modules.RotationAuto or {}
 ns.modules.RotationAuto = A
 
 local Call, IsSecret, Num, Str, Bool = ns.Call, ns.IsSecret, ns.Num, ns.Str, ns.Bool
+local L = ns.L
 
 A.manual = false            -- the user's own choice holds until the next target
 A.chosen = nil              -- { i, kind } when the active rotation came from a rule
@@ -59,7 +60,7 @@ function A.Kind()
     return kind, rec
 end
 
--- Localized class name when the client has it.
+-- Localized class name when the client has it, else our own text (Rotation.KIND_TEXT, translated).
 function A.KindName(kind)
     if not kind then return "" end
     local loc = _G.LOCALIZED_CLASS_NAMES_MALE
@@ -118,7 +119,7 @@ function A.OnTarget()
     if changed then Rot().SetActive(i, true, "auto") end
     A.chosen = { i = i, kind = kind }
     if changed and ns.modules.RotationUI then
-        ns.modules.RotationUI.Toast(R.list[i].name .. " (" .. A.KindName(kind) .. ")", "ROTATION AUTO")
+        ns.modules.RotationUI.Toast(R.list[i].name .. " (" .. A.KindName(kind) .. ")", L["AUTO ROTATION"])
     end
     if ns.modules.RotationUI then ns.modules.RotationUI.Label() end
 end
@@ -136,7 +137,7 @@ function A.SetEnabled(on)
     if ns.modules.RotationUI then
         -- A rule that changed the rotation already said so (« Stun lock (mage) »).
         if Rot().db.active == before then
-            ns.modules.RotationUI.Toast(on and "Choix automatique de la rotation" or "Choix automatique coupé")
+            ns.modules.RotationUI.Toast(on and L["Automatic rotation choice"] or L["Automatic choice off"])
         end
         ns.modules.RotationUI.Label()
     end
@@ -159,4 +160,8 @@ ns.On("PLAYER_TARGET_CHANGED", function()
 end)
 
 function RogueHUD_RotationAuto() if Rot().db then A.Toggle() end end
-BINDING_NAME_ROGUEHUD_ROTATION_AUTO = "Choix automatique de la rotation"
+-- Its name: English until the saved language is known (ADDON_LOADED).
+BINDING_NAME_ROGUEHUD_ROTATION_AUTO = "Automatic rotation choice"
+ns.On("ADDON_LOADED", function(_, name)
+    if name == ADDON then BINDING_NAME_ROGUEHUD_ROTATION_AUTO = L["Automatic rotation choice"] end
+end)
