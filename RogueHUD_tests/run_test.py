@@ -2712,7 +2712,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.0.2" not in read("RogueHUD.toc"):
+    if "## Version: 1.0.3" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -2991,6 +2991,31 @@ def hud_language_runs():
         print("[HUD en anglais] FAILED: no French text for", missing); sys.exit(1)
 
 
+def food_runs():
+    """1.0.3: a meal goes on through Stealth; its ticks only leave the watermark when the health moves."""
+    H = "RH.modules.HealOverlay"
+    r = Run("repas", healApi=True)
+    r.do("""STATE.spellNames = { [433] = 'Nourriture', [10256] = 'Nourriture', [1787] = 'Camouflage' }
+STATE.desc = { [10256] = 'Restaure 61 points de vie en 18 s. Vous devez rester assis.' }""" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do("STATE.foodAura = { id = 10256, dur = 18, ends = now + 17.9 }; Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 10256)")
+    r.expect(f"{H}.Own().kind == 'food' and math.abs({H}.Own().startAt - (STATE.foodAura.ends - 18)) < 1e-6",
+             "the ticks follow the food aura's own start")
+    r.do("Advance(1); Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 1787); Advance(1)")
+    r.expect(f"{H}.Own() ~= nil and {H}.Own().kind == 'food'", "Stealth while eating: the meal goes on")
+    r.do("Advance(1.4)")
+    r.expect(f"math.abs({H}.OwnRemaining() - 61) < 1e-6", "a tick due 0.5 s ago but no health change yet: the watermark keeps it")
+    r.do("Fire('UNIT_HEALTH', 'player')")
+    r.expect(f"math.abs({H}.OwnRemaining() - 61 * 5 / 6) < 1e-6", "the health moves on the rhythm: the tick leaves the watermark")
+    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.healEvents) do if e.what == 'tick food' then return true end end end)()""",
+             "the tick journaled")
+    r.do("Advance(1); Fire('UNIT_HEALTH', 'player')")
+    r.expect("""(function() for _, e in ipairs(RogueHUDDB.diag.healEvents) do if e.what:find('^health %+') then return true end end end)()""",
+             "a health change off the rhythm journaled, not counted")
+    r.do("STATE.foodAura.ends = now; Advance(0.5)")
+    r.expect(f"{H}.Own() == nil", "the food's aura gone: the meal is over")
+
+
 def static_review():
     """Flags lines worth a second look: a plain truth test or nil comparison on
     a name that was just read from the game without IsSecret/Num/Str/Bool."""
@@ -3030,6 +3055,7 @@ if __name__ == "__main__":
     ghostly_runs()
     pad_runs()
     backhand_embed_runs()
+    food_runs()
     language_runs()
     misc_language_runs()
     kill_rotation_english_runs()

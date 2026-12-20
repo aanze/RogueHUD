@@ -136,7 +136,8 @@ H.Stop = stop
 -- flash at each tick when the count followed a timer). The timer only
 -- catches up a tick whose health change never came (health already full).
 H.TICK_WINDOW = 0.3        -- seconds either side of a tick's expected time
-H.TICK_GRACE = 0.35        -- a tick not seen this long after its time is counted anyway
+H.TICK_GRACE = 0.35        -- a tick not seen this long after its time is counted anyway (not food)
+H.TICK_LATE = 0.8          -- food: a health change up to this late is still the tick
 function H.OwnRemaining(now)
     if not own then return 0, 0 end
     now = now or GetTime()
@@ -149,7 +150,12 @@ function H.OwnRemaining(now)
     local late = math.floor((now - own.startAt - H.TICK_GRACE) / own.interval)
     -- (lastTick is left alone: it only follows ticks really seen, so the
     -- leading piece stops promising when the health no longer moves.)
-    if late > own.done then own.done = math.min(late, own.ticks) end
+    -- Not for food (1.0.3): the player's health is hidden even out of
+    -- combat, so a food tick is only known when the health moves on the
+    -- food's rhythm; counted by the timer first, the watermark gave the tick
+    -- up before the bar gained it and its far end went down. Beyond full
+    -- health the watermark is cut by the bar's end anyway.
+    if own.kind ~= "food" and late > own.done then own.done = math.min(late, own.ticks) end
     local left = math.max(0, own.ticks - own.done)
     return per * left, per
 end
@@ -162,7 +168,10 @@ function H.OnHealth(now)
     now = now or GetTime()
     local n = math.floor((now - own.startAt) / own.interval + 0.5)
     if n < 1 or n <= own.done or n > own.ticks then return false end
-    if math.abs(now - (own.startAt + n * own.interval)) > H.TICK_WINDOW then return false end
+    local off = now - (own.startAt + n * own.interval)
+    -- A food tick may come late (no timer counts it any more): more room after.
+    local late = own.kind == "food" and H.TICK_LATE or H.TICK_WINDOW
+    if off < -H.TICK_WINDOW or off > late then return false end
     own.done = n
     own.lastTick = now
     return true
@@ -208,9 +217,17 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
         local aura = Call(C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID, id)
         local dur = type(aura) == "table" and not IsSecret(aura) and Num(aura.duration) or nil
         start("food", id, dur)
-    elseif own and own.kind == "food" and id ~= own.spellID then
-        stop("other spell")                  -- eating stops when the player does something else
+        -- The ticks follow the aura's own start (same clock as GetTime).
+        local exp = type(aura) == "table" and not IsSecret(aura) and Num(aura.expirationTime) or nil
+        if own and own.kind == "food" and exp and dur and dur > 0 then
+            own.startAt = exp - dur
+            own.endsAt = exp
+            H.Note("food aura start " .. string.format("%+.2f", own.startAt - GetTime()))
+        end
     end
+    -- (Up to 1.0.2 any other spell ended the meal; Stealth does not make the
+    -- player stand up, and the meal went on unseen. The food's aura, readable
+    -- out of combat, is what ends it now: checkFood.)
 end, "player")
 -- A tick landed: the watermark gives it up and the leading piece starts
 -- again from the fill's new edge, all in this same frame.
@@ -220,6 +237,9 @@ ns.On("UNIT_HEALTH", function()
         H.Update()
         H.Lead()
         H.Note("tick " .. own.kind)
+    elseif own and own.kind == "food" then
+        -- Journal: every health change while eating, against the food's rhythm.
+        H.Note(string.format("health +%.2f (not a tick)", GetTime() - own.startAt))
     end
 end, "player")
 

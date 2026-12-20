@@ -248,6 +248,8 @@ C_UnitAuras = {
     GetPlayerAuraBySpellID = function(id)
         if inCombat then return end
         if id == 6774 and STATE.snd then return { auraInstanceID = 5, expirationTime = now + 10, duration = 15 } end
+        local f = STATE.foodAura
+        if f and id == f.id and now < f.ends then return { auraInstanceID = 9, expirationTime = f.ends, duration = f.dur } end
         return nil
     end,
     -- Measured: in combat the list readers raise instead of answering.
