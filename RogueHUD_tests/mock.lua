@@ -137,6 +137,12 @@ C_NamePlate = { GetNamePlateForUnit = function(u)
     if u == "target" and STATE.target and STATE.plateToken then return { namePlateUnitToken = STATE.plateToken } end
     return nil
 end }
+-- Weapon damage: hidden in combat; STATE.weapon = { min, max } out of it.
+function UnitDamage(u)
+    local w = STATE.weapon or { 100, 120 }
+    if inCombat then return MakeSecret(w[1]), MakeSecret(w[2]) end
+    return w[1], w[2], 50, 60, 0, 0, 1
+end
 function UnitExists(u) if u == "target" then return STATE.target end return true end
 function UnitCanAttack() return STATE.hostile end
 function UnitIsDeadOrGhost() return false end

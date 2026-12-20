@@ -523,7 +523,33 @@ end
 -- nothing.
 ---------------------------------------------------------------------------
 M.DIRECT = { sinister = true, hemo = true, backstab = true, ambush = true, ghostly = true, shank = true, gouge = true }
-M.HITS = { cap = 30 }
+-- cap: the old average weighs at most this many casts (0.11.18: 10, was
+-- 30, so a stronger character shows within a fight or two).
+M.HITS = { cap = 10 }
+
+-- The player's weapon damage (main hand average, attack power included),
+-- read out of combat only (hidden in combat). Each learned average keeps the
+-- value it was measured at, and is scaled by the current one: a gain in
+-- attack power or a new weapon shows at once (0.11.18).
+function M.ReadWeapon(why)
+    if ns.InCombat() then return end
+    local lo, hi = Call(UnitDamage, "player")
+    local a, b = Num(lo), Num(hi)
+    if a and b and b > 0 then
+        local ref = math.floor((a + b) / 2 * 10 + 0.5) / 10
+        if M.weaponRef ~= ref then diag("weapon ref", { ref = ref, was = M.weaponRef or "?", why = why }) end
+        M.weaponRef = ref
+    elseif not M.weaponNoted then
+        M.weaponNoted = true
+        diag("weapon ref", { why = why, unreadable = IsSecret(lo) and "secret" or tostring(lo) })
+    end
+end
+for _, ev in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_ENTERING_WORLD" }) do
+    ns.On(ev, function() M.ReadWeapon(ev) end)
+end
+ns.On("UNIT_ATTACK_POWER", function() M.ReadWeapon("UNIT_ATTACK_POWER") end, "player")
+ns.On("UNIT_DAMAGE", function() M.ReadWeapon("UNIT_DAMAGE") end, "player")
+ns.Listen("BUILT", function() M.ReadWeapon("login") end)
 
 local function hitStore()
     local s = M.Store()                  -- defined further down (Eviscerate)
@@ -533,7 +559,9 @@ end
 
 function M.HitAverage(id)
     local h = hitStore()[id]
-    return h and h.avg or nil
+    if not h then return nil end
+    if h.ref and h.ref > 0 and M.weaponRef then return h.avg * M.weaponRef / h.ref end
+    return h.avg
 end
 
 local hitTally = {}
@@ -559,11 +587,16 @@ function M.LearnHits(totals, counted)
     for id, casts in pairs(counted) do
         local total = totals[id]
         if total and total > 0 and casts > 0 then
+            M.ReadWeapon("learn")
+            local ref = M.weaponRef
             local old = s[id]
             local w = old and math.min(old.weight or 0, M.HITS.cap) or 0
-            local blended = ((old and old.avg or 0) * w + total / casts * casts) / (w + casts)
-            s[id] = { avg = math.floor(blended + 0.5), weight = w + casts }
-            diag("hit learn", { id = id, meter = total, casts = casts, avg = s[id].avg })
+            local oldAvg = old and old.avg or 0
+            -- The old average brought to today's weapon damage first.
+            if old and old.ref and old.ref > 0 and ref then oldAvg = oldAvg * ref / old.ref end
+            local blended = (oldAvg * w + total) / (w + casts)
+            s[id] = { avg = math.floor(blended + 0.5), weight = w + casts, ref = ref }
+            diag("hit learn", { id = id, meter = total, casts = casts, avg = s[id].avg, ref = ref or "illisible" })
         else
             diag("hit learn", { id = id, skipped = "pas de total au compteur", casts = casts })
         end

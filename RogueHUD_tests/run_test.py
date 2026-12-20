@@ -1926,6 +1926,16 @@ def parity_runs():
     r.expect(f"{M}.hitTally[11294] == 2", "E7 Sinister Strike casts counted during the fight")
     r.do("METER.spells = { [11294] = 430 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
     r.expect(f"{M}.HitAverage(11294) == 215", "E8 average per cast learned from the meter: 430 / 2")
+    r.expect(f"{M}.Store().hitAvg[11294].ref == 110 and {M}.weaponRef == 110", "E8b learned at the weapon damage read out of combat (100-120: 110)")
+    r.do("STATE.weapon = { 120, 144 }; Fire('UNIT_ATTACK_POWER', 'player')")
+    r.expect(f"math.abs({M}.HitAverage(11294) - 258) < 0.01", "E8c attack power up 20 %: the average follows at once (215 x 132 / 110)")
+    r.do("STATE.weapon = nil; Fire('UNIT_ATTACK_POWER', 'player')")
+    r.do(f"{M}.Store().hitAvg[999] = {{ avg = 200, weight = 30, ref = 110 }}; {M}.LearnHits({{ [999] = 1500 }}, {{ [999] = 5 }})")
+    r.expect(f"{M}.Store().hitAvg[999].avg == 233 and {M}.Store().hitAvg[999].weight == 15",
+             "E8d the old average weighs 10 casts at most: (200 x 10 + 1500) / 15 = 233")
+    r.do(f"STATE.weapon = {{ 120, 144 }}; {M}.Store().hitAvg[998] = {{ avg = 200, weight = 10, ref = 110 }}; {M}.LearnHits({{ [998] = 240 }}, {{ [998] = 1 }}); STATE.weapon = nil; Fire('UNIT_ATTACK_POWER', 'player')")
+    r.expect(f"{M}.Store().hitAvg[998].avg == 240 and {M}.Store().hitAvg[998].ref == 132",
+             "E8e the old average is brought to the new weapon damage before blending (200 x 1.2 = 240)")
     r.do(FIGHT)
     cast(r, 11275)
     r.do("Advance(0.1)")
@@ -2612,7 +2622,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 0.11.17" not in read("RogueHUD.toc"):
+    if "## Version: 0.11.18" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
