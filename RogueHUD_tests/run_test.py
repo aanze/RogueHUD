@@ -2722,7 +2722,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("RogueHUD.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.0.4" not in read("RogueHUD.toc"):
+    if "## Version: 1.0.5" not in read("RogueHUD.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -2869,6 +2869,10 @@ def misc_language_runs():
         r.do("RH.Print('x')")
         r.expect("CHAT[#CHAT] == " + repr("|cffe3bd5bRogueHUD|r: x" if en else "|cffe3bd5bRogueHUD|r : x"), "chat prefix")
         r.expect("RH.modules.Reminders.popLabel.text == " + repr("READY" if en else "PRÊT"), "ready pops label")
+        r.do("RH.modules.Reminders.Pop('kick')")
+        r.expect("RH.modules.Reminders.popLabel.text == " + repr("READY" if en else "PRÊT")
+                 + " and RH.modules.Reminders.popFrames[1].points[1][4] >= RH.modules.Reminders.popLabel:GetStringWidth() + 8",
+                 "1.0.5: the first READY icon starts after the label, with a gap")
         r.expect("RH.modules.Auras.Describe():find(" + repr("^bleeds: native, crowd control: native" if en else "^saignements : natif, contrôles : natif") + ") ~= nil",
                  "aura status line")
         r.expect("RH.BH.StatusText() == " + repr("Backhand (standalone addon) is active: the embedded copy is on standby. Import at the next login or logout." if en

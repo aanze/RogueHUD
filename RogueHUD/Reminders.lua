@@ -27,6 +27,7 @@ local layers = {}
 R.layers = layers
 local POP_SIZE, POP_GAP, POP_TIME, POP_FADE = 32, 5, 3, 0.5
 local MAX_POPS = 4
+local POP_LABEL_GAP = 8
 local popFrames, popKeys, popStart, popCount = {}, {}, {}, 0
 local popLabel, popDriver
 local testUntil
@@ -130,6 +131,7 @@ local function build()
     popLabel:SetPoint("LEFT", core.pops, "LEFT", 0, 0)
     popLabel:Hide()
     R.popLabel = popLabel
+    R.popFrames = popFrames
     for i = 1, MAX_POPS do
         local p = C.Icon(core.pops, POP_SIZE, false)
         C.BorderColor(p, COL.bone[1], COL.bone[2], COL.bone[3], 1)
@@ -453,7 +455,12 @@ end
 -- "Ready" pops
 ---------------------------------------------------------------------------
 local function packPops()
-    local x = 34
+    -- The label is written when shown (language) and the icons start after
+    -- its real width plus a gap: "READY" is wider than "PRÊT".
+    popLabel:SetText(L["READY"])
+    local w = popLabel:GetStringWidth()
+    if type(w) ~= "number" or w <= 0 then w = 28 end
+    local x = math.floor(w + 0.5) + POP_LABEL_GAP
     for i = 1, MAX_POPS do
         local p = popFrames[i]
         if i <= popCount then
