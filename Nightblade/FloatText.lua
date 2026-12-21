@@ -76,6 +76,7 @@ local fanSide = 1
 local fanLane = { [1] = 0, [-1] = 0 }
 F.LANES = 3                             -- fan: lanes per side (1.1.6)
 F.COL_DRIFT = 18                        -- column: slow rise, px/s
+F.COL_GAP = 6                           -- column: above the target's name row (1.4.3)
 F.live, F.pool, F.gpool = live, pool, gpool
 
 local function on() return ns.db and ns.db.floatDamage ~= false end
@@ -216,6 +217,30 @@ function F.NoteAnchor(where)
     d.floatAnchors[where] = (d.floatAnchors[where] or 0) + 1
 end
 
+-- Column: where a new line starts, above our target bar's top. 1.4.3: over
+-- the name row (until then 10 px over the health bar, on the name and the
+-- "ELITE" tag), and over the Death Mark gauge while it stands there. The
+-- text is centred on the entry: half its height is added.
+function F.ColumnBase(kind)
+    local scale = tonumber(ns.db and ns.db.scale) or 1
+    local head = C.ROW and C.ROW.hp and -C.ROW.hp or 22
+    local G = ns.modules.MarkGauge
+    local gauge = G and G.Above and G.Above() or 0
+    return (head + gauge) * scale + F.COL_GAP + F.STYLE[kind][1] * F.Scale() / 2
+end
+
+-- An entry's offsets are read in its own scale: divided by it, so that a
+-- number popping in (scale 1.7 or 2.2) does not start further out.
+local function setPoint(e, scale)
+    e:SetScale(scale)
+    e:ClearAllPoints()
+    if not (e.anchor and pcall(e.SetPoint, e, "BOTTOM", e.anchor, "TOP", e.x / scale, e.y / scale)) then
+        if e.anchor then F.NoteAnchor("screen") end
+        e.anchor = nil
+        e:SetPoint("CENTER", UIParent, "CENTER", e.x / scale, (120 + e.y) / scale)
+    end
+end
+
 -- kind, amount (secret or nil), text (avoids), spell id (icon and name);
 -- gate: { min = n } or { max = n }, drawn only when the amount is on that
 -- side; twin: the other drawing of the same hit (they share a line).
@@ -250,7 +275,7 @@ function F.Spawn(kind, amount, text, spellID, tex, gate, twin)
                 if o.col and o.ty then o.ty = o.ty + h end
             end
         end
-        e.x, e.y = 60, 10
+        e.x, e.y = 60, 0
         e.vx, e.vy = 0, F.COL_DRIFT
         if kind == "crit" then e.x = e.x + 14 elseif kind == "burst" then e.x = e.x + 24 end
     else
@@ -264,16 +289,11 @@ function F.Spawn(kind, amount, text, spellID, tex, gate, twin)
         elseif kind == "burst" then e.x, e.y, e.vx, e.vy = 0, 34, 0, 26 end
     end
     e.x, e.y, e.vx, e.vy = e.x * k, e.y * k, e.vx * k, e.vy * k
+    if column then e.y = (twin and twin.col and twin.ty) or F.ColumnBase(kind) end
     e.ty = column and e.y or nil
     e.age, e.life = 0, F.STYLE[kind][4]
-    e:SetScale(F.POP[kind] and F.POP[kind][1] or 1)
     e:SetAlpha(F.STYLE[kind][3])
-    e:ClearAllPoints()
-    if not (anchor and pcall(e.SetPoint, e, "BOTTOM", anchor, "TOP", e.x, e.y)) then
-        e.anchor = nil
-        F.NoteAnchor("screen")
-        e:SetPoint("CENTER", UIParent, "CENTER", e.x, 120 + e.y)
-    end
+    setPoint(e, F.POP[kind] and F.POP[kind][1] or 1)
     e:Show()
     live[#live + 1] = e
     driver:Show()
@@ -293,10 +313,10 @@ function F.Step(dt)
         else
             -- Crits pop (1.7 -> 1 in 0.1 s) and hang a little before rising;
             -- the Death Mark burst likewise, bigger and longer (1.3.0).
-            local slow = 1
+            local slow, scale = 1, 1
             local pop = F.POP[e.kind]
             if pop then
-                e:SetScale(e.age < pop[2] and pop[1] - (pop[1] - 1) * e.age / pop[2] or 1)
+                scale = e.age < pop[2] and pop[1] - (pop[1] - 1) * e.age / pop[2] or 1
                 if e.age < pop[3] then slow = 0.15 end
             end
             if e.col and e.ty then
@@ -309,10 +329,7 @@ function F.Step(dt)
             local a = F.STYLE[e.kind][3]
             if e.age > e.life - F.FADE then a = a * (e.life - e.age) / F.FADE end
             e:SetAlpha(a)
-            e:ClearAllPoints()
-            if not (e.anchor and pcall(e.SetPoint, e, "BOTTOM", e.anchor, "TOP", e.x, e.y)) then
-                e:SetPoint("CENTER", UIParent, "CENTER", e.x, 120 + e.y)
-            end
+            setPoint(e, scale)
             i = i + 1
         end
     end

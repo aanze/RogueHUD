@@ -49,8 +49,7 @@ local function build()
         lay.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         local edge = key == "kick" and COL.steel or COL.bone
         C.Border(lay, { edge[1], edge[2], edge[3], 1 })
-        lay.name = C.Font(lay, 19, key == "kick" and { 0.663, 0.784, 0.933 } or COL.bone, "CENTER")
-        lay.name:SetPoint("BOTTOM", core, "TOP", 0, 8)
+        lay.name = ns.modules.Kill.SlotName(lay, 19, key == "kick" and { 0.663, 0.784, 0.933 } or COL.bone)
         lay:Hide()
         layers[key] = lay
     end
@@ -68,8 +67,7 @@ local function build()
         lay.icon:SetPoint("BOTTOMRIGHT", -2, 2)
         lay.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         C.Border(lay, { COL.bone[1], COL.bone[2], COL.bone[3], 1 })
-        lay.name = C.Font(lay, 19, COL.bone, "CENTER")
-        lay.name:SetPoint("BOTTOM", core, "TOP", 0, 8)
+        lay.name = ns.modules.Kill.SlotName(lay, 19, COL.bone)
         lay.drain = lay:CreateTexture(nil, "OVERLAY", nil, 7)
         lay.drain:SetTexture(C.WHITE)
         lay.drain:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3])
@@ -108,8 +106,7 @@ local function build()
     Bub.edge[4]:SetPoint("TOPRIGHT", Bub.box, "TOPRIGHT") Bub.edge[4]:SetPoint("BOTTOMRIGHT", Bub.box, "BOTTOMRIGHT") Bub.edge[4]:SetWidth(2)
     Bub.nameSmall = C.Font(Bub, 12, COL.gold, "CENTER", "OUTLINE")
     Bub.nameSmall:SetPoint("BOTTOM", Bub.box, "TOP", 0, 5)
-    Bub.nameBig = C.Font(Bub, 19, COL.gold, "CENTER")        -- in the slot: where the suggestions' names sit
-    Bub.nameBig:SetPoint("BOTTOM", core, "TOP", 0, 8)
+    Bub.nameBig = ns.modules.Kill.SlotName(Bub, 19, COL.gold)   -- in the slot: where the suggestions' names sit
     Bub.nameBig:Hide()
     Bub.name = Bub.nameSmall
     Bub.trio = CreateFrame("Frame", nil, Bub)

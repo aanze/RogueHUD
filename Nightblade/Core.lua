@@ -1,6 +1,6 @@
 -- Nightblade core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "1.4.2"
+ns.VERSION = "1.4.3"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 -- Written once the saved language is known (ADDON_LOADED, see below): the
@@ -160,6 +160,7 @@ ns.DEFAULTS = {
     killMarginMeasured = 5,  --   safety margin for DoesItDie-level numbers (its API, or ours with its method)
     killOwnNumbers = false,  --   use our own numbers even when DoesItDiePlus is loaded
     markGauge = true,        --   Death Mark gauge above the target's name (MarkGauge.lua, 1.3.0; moved in 1.4.2)
+    markGaugePlace = "above", --   "above" the target's name or "right" of the target column (1.4.3)
     shields = true,          -- absorb shields: thin line on the player / target bars
     shieldsNumber = true,    --   and the amount in the middle of the bar
     foeOthers = true,        -- second row under the target: debuffs from others
@@ -603,6 +604,7 @@ function ns.Migrate(db)
     if not h then h = ns.DEFAULTS.barHeight end
     db.barHeight = math.max(20, math.min(40, math.floor(h + 0.5)))
     if db.interruptPlace ~= "case" then db.interruptPlace = "dessus" end
+    if db.markGaugePlace ~= "right" then db.markGaugePlace = "above" end
     local gp = db.gp
     -- 0.10.2: 0.42 was nearly invisible on the game's dark ground; the old default follows, once.
     if not db.migrated.gpdim0102 then

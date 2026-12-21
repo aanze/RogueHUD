@@ -58,8 +58,7 @@ local function build()
         Call(cd.SetSwipeColor, cd, 0.016, 0.02, 0.027, 0.8)
         L.cd = cd
     end
-    L.name = C.Font(L, 19, COL.bone, "CENTER")
-    L.name:SetPoint("BOTTOM", core, "TOP", 0, 8)
+    L.name = ns.modules.Kill.SlotName(L, 19, COL.bone)
     -- Gold ring that fades when the suggested spell is cast.
     L.ring = CreateFrame("Frame", nil, L)
     L.ring:SetPoint("TOPLEFT", -3, 3)

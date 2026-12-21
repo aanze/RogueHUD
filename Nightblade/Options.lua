@@ -441,6 +441,9 @@ local function buildKill()
         place(c, 24) controls[#controls + 1] = c
         O.ctl[k[1]] = c
     end
+    labelled(L["Gauge place"], W.Choice(pg.child, tr({ { "above", "Above the target" }, { "right", "Right of the target" } }), 150,
+        function() return ns.db.markGaugePlace == "right" and "right" or "above" end,
+        function(v) ns.db.markGaugePlace = v applied(ns.Apply.layout) end), nil, "markGaugePlace")
     labelled(L["Mark size"], W.Stepper(pg.child, 14, 40, 1, "%d px",
         function() return ns.db.killSize end,
         function(v) ns.db.killSize = v applied(ns.Apply.kill) end), nil, "killSize")

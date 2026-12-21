@@ -44,10 +44,18 @@ G.state = st
 
 local function on() return ns.db and ns.db.markGauge ~= false end
 
--- The target column's width (the health bar's): the setting the layout uses.
+-- Setting db.markGaugePlace (1.4.3): "above" the target's name, or to the
+-- "right" of the target column, after the kill slot.
+function G.PlaceKey() return ns.db and ns.db.markGaugePlace == "right" and "right" or "above" end
+G.RIGHT = { gap = 14, dy = 9, max = 260 }   -- dy: the track on the health bar's line
+
+-- Above: the target column's width (the health bar's), the setting the
+-- layout uses. On the right: no wider than G.RIGHT.max (a 16:9 screen ends
+-- about there).
 function G.Width()
     local w = tonumber(ns.db and ns.db.width) or 300
     if w < 50 then w = 300 end
+    if G.PlaceKey() == "right" then w = math.min(w, G.RIGHT.max) end
     return w
 end
 
@@ -251,17 +259,30 @@ function G.Place(frames)
     if not gauge then return end
     local x, y = C.Offset(G.KEY)
     gauge:ClearAllPoints()
-    gauge:SetPoint("BOTTOMLEFT", C.foe, "TOPLEFT", x, G.GAP + y)
+    if G.PlaceKey() == "right" then
+        gauge:SetPoint("LEFT", C.foe.killSlot, "RIGHT", G.RIGHT.gap + x, G.RIGHT.dy + y)
+    else
+        gauge:SetPoint("BOTTOMLEFT", C.foe, "TOPLEFT", x, G.GAP + y)
+    end
     gauge:SetWidth(G.Width())
     if frames then frames[G.KEY] = gauge end
 end
 -- At its default place the gauge takes the room of the "READY" pops' right
 -- half: they move over the player's column while it is shown (not for the
 -- edit mode's still sample: there the pops show their own place).
-local function pops(shown)
+local function atDefault()
     local x, y = C.Offset(G.KEY)
+    return G.PlaceKey() == "above" and x == 0 and y == 0
+end
+local function pops(shown)
     local sample = st.test and st.test.kind == "sample"
-    C.PlacePops(nil, shown and not sample and x == 0 and y == 0)
+    C.PlacePops(nil, shown and not sample and atDefault())
+end
+-- For the floating numbers' column (FloatText.lua): the height the gauge
+-- takes above the target column while it is shown at its default place.
+function G.Above()
+    if not (gauge and st.phase and gauge:IsShown() and atDefault()) then return 0 end
+    return G.GAP + G.HEIGHT
 end
 table.insert(C.placers, function(frames) G.Place(frames) end)
 

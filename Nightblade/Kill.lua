@@ -73,6 +73,44 @@ function ns.SecretGate(parent, contentWidth, length)
 end
 
 ---------------------------------------------------------------------------
+-- Names above the centre slot (rotation step, reminders, interrupt): each
+-- in a gate of its own, the other way round: shown while the target's
+-- health is ABOVE the threshold of the Eviscerate overlay, so that its name
+-- takes their place with nothing to cover them (until 1.4.2 a dark plate
+-- did, judged ugly in game). K.SlotName(parent, size, colour) returns the
+-- font string, at the names' place; K.NameGates(hp, threshold) sets them
+-- all (no threshold: all shown).
+---------------------------------------------------------------------------
+K.NAME_GATE = { w = 340, h = 28, len = 60000 }
+K.nameGates = {}
+function K.SlotName(parent, size, color)
+    local g = ns.SecretGate(parent, K.NAME_GATE.w, K.NAME_GATE.len)
+    g:SetSize(K.NAME_GATE.w, K.NAME_GATE.h)
+    g:SetPoint("BOTTOM", C.core, "TOP", 0, 4)
+    g.bar:SetValue(1)
+    local fs = C.Font(g.content, size, color, "CENTER")
+    fs:SetPoint("BOTTOM", g.content, "BOTTOM", 0, 4)
+    fs.gate = g
+    K.nameGates[#K.nameGates + 1] = g
+    return fs
+end
+function K.NameGates(hp, threshold)
+    -- A little above the overlay's own threshold: the two never overlap
+    -- (both gates slide over a narrow band of health).
+    local from = threshold and threshold * (1 + 1.1 * (220 + K.NAME_GATE.w) / K.NAME_GATE.len) or nil
+    for _, g in ipairs(K.nameGates) do
+        local bar = g.bar
+        bar:SetMinMaxValues(0, 1)
+        bar:SetValue(1)
+        if from and Present(hp) and not (pcall(bar.SetMinMaxValues, bar, 0, from) and pcall(bar.SetValue, bar, hp)) then
+            bar:SetMinMaxValues(0, 1)
+            bar:SetValue(1)
+        end
+    end
+    K.nameFrom = from
+end
+
+---------------------------------------------------------------------------
 -- Spell description numbers (language-independent)
 ---------------------------------------------------------------------------
 local function numbers(id)
@@ -560,7 +598,9 @@ local function build()
 
     -- Eviscerate over the centre slot when it kills: two gates (icon,
     -- name), children of the centre column so the slot's own alpha does
-    -- not hide them; opaque, they cover the rotation step or reminder.
+    -- not hide them. The icon is opaque and covers the rotation step or
+    -- reminder; the name has no plate since 1.4.3: the names it replaces
+    -- sit behind gates of their own (K.SlotName) and step out.
     local core = C.core
     sug = ns.SecretGate(core, 400)
     sug:SetFrameLevel(core.slot:GetFrameLevel() + 60)
@@ -573,12 +613,10 @@ local function build()
     sug.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     sug.ring = {}
     for i = 1, 4 do sug.ring[i] = sug.content:CreateTexture(nil, "OVERLAY") sug.ring[i]:SetTexture(C.WHITE) sug.ring[i]:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3]) end
-    sugName = ns.SecretGate(core, 600)
+    sugName = ns.SecretGate(core, 600, K.NAME_GATE.len)
     sugName:SetFrameLevel(core.slot:GetFrameLevel() + 60)
     sugName:SetPoint("BOTTOM", core, "TOP", 0, 4)
     sugName:SetSize(220, 26)
-    sugName.bg = sugName.content:CreateTexture(nil, "BACKGROUND")
-    sugName.bg:SetTexture(C.WHITE) sugName.bg:SetAllPoints() sugName.bg:SetVertexColor(0.035, 0.043, 0.059) sugName.bg:SetAlpha(0.92)   -- covers the other suggestion's name
     sugName.text = C.Font(sugName.content, 19, COL.gold, "CENTER")
     sugName.text:SetPoint("BOTTOMRIGHT", sugName.content, "BOTTOMRIGHT", -110, 4)
     K.sug, K.sugName = sug, sugName
@@ -750,6 +788,7 @@ function K.Update()
     suggest = overlay
     sug:Update(hp, suggest)
     sugName:Update(hp, suggest)
+    K.NameGates(hp, suggest)
     if suggest then
         local id = ns.SPELLS.evis.known
         local wait = K.evisWait

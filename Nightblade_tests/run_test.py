@@ -1739,6 +1739,20 @@ def kill_runs():
     r.do("STATE.tHealth = 400; Fire('UNIT_HEALTH', 'target'); Advance(0.1)")
     r.expect(f"{K}.sug._level > RH.modules.RotationUI.layer._level and {K}.sug._level > RH.modules.Reminders.layers.shank._level and {K}.sugName.text.text == 'Sort11300'",
              "the suggestion covers the rotation step and the reminders")
+    # 1.4.3: no dark plate under Eviscerate's name; the names it replaces step out behind their own gates.
+    RN, SN, BN = "RH.modules.RotationUI.layer.name.gate", "RH.modules.Reminders.layers.shank.name.gate", "RH.modules.Reminders.bubble.nameBig.gate"
+    r.expect(f"{K}.sugName.bg == nil and {RN} ~= nil and {SN} ~= nil and {BN} ~= nil and #{K}.nameGates >= 3", "every name above the slot has its gate; no plate")
+    r.expect(f"{RN}.points[1][1] == 'BOTTOM' and {RN}.points[1][2] == RH.modules.Console.core and {RN}.points[1][5] == 4"
+             f" and RH.modules.RotationUI.layer.name.points[1][2] == {RN}.content and RH.modules.RotationUI.layer.name.points[1][5] == 4",
+             "the names stay where they were (8 above the centre)")
+    r.expect(f"not GateShows({RN}) and not GateShows({SN}) and not GateShows({BN}) and issecretvalue({RN}.bar.value)",
+             "health under the threshold: the other names step out, Eviscerate's alone is read")
+    r.do("STATE.tHealth = 470; Fire('UNIT_HEALTH', 'target'); Advance(0.1)")
+    r.expect(f"GateShows({RN}) and GateShows({SN}) and not GateShows({K}.sugName)", "health above it: the names are back, Eviscerate's is gone")
+    r.do("STATE.tHealth = 400; Fire('UNIT_HEALTH', 'target'); Advance(0.1)")
+    r.do("RH.db.killSuggest = false; Advance(0.6)")
+    r.expect(f"GateShows({RN}) and GateShows({SN}) and {RN}.bar.max == 1", "no suggestion: every name shown, nothing hidden goes to the bars")
+    r.do("RH.db.killSuggest = true; Advance(0.6)")
     r.do("RH.db.killSuggest = false; Advance(0.6)")
     r.expect(f"not GateShows({K}.sug) and GateShows({K}.exec)", "suggestion setting off")
     r.do("RH.db.killSuggest = true; STATE.targetCP = 0; Fire('UNIT_POWER_UPDATE', 'player', 'COMBO_POINTS'); Advance(0.6)")
@@ -2817,6 +2831,8 @@ def float_runs():
     r.do('NightbladeDB.floatPath = "column"; NightbladeDB.floatLabel = "name"; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1752); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(400), 1)')
     r.expect(f"{last}.x == 60 and {last}.vx == 0 and {last}.lbl.shown ~= false and {last}.lbl.text == RH.SpellName(1752)",
              "column on the right, with the spell's name")
+    r.expect(f"{last}.y == 22 + 6 + 13 and {last}.points[1][5] == 41 and {FT}.ColumnBase('burst') == 22 + 6 + 27",
+             "1.4.3: the column starts above the target's name row (the text is centred: half its height added)")
     r.do('NightbladeDB.floatPath = "fan"; NightbladeDB.floatLabel = "icon"; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1752); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(400), 1)')
     r.expect(f"{last}.vx ~= 0 and {last}.lbl.shown == false", "fan, icon only")
     r.do(f'Advance(3); NightbladeDB.floatDamage = false; Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(400), 1)')
@@ -2908,6 +2924,7 @@ def mark_gauge_runs():
              "captions, tier I, nothing stored yet")
     r.expect(f"{POPS}[1] == 'BOTTOMRIGHT' and {POPS}[2] == RH.modules.Console.core and {POPS}[3] == 'TOPLEFT' and {POPS}[4] == -8 and {POPS}[5] == 38",
              "gauge shown above the target: the pops move over the player's column")
+    r.expect(f"{MG}.Above() == 80 and RH.modules.FloatText.ColumnBase('tick') == 22 + 80 + 6 + 9", "1.4.3: the numbers' column starts over the gauge while it is there")
     r.do("RH.modules.Console.PlacePops(true)")
     r.expect(f"{POPS}[1] == 'BOTTOMRIGHT' and {POPS}[2] == RH.modules.Console.core.intr and {POPS}[3] == 'BOTTOMLEFT' and {POPS}[4] == -14",
              "with the interrupt bubble: on its left, away from the gauge")
@@ -3026,6 +3043,7 @@ def mark_gauge_runs():
     r.expect("RH.DEFAULTS.markGauge == true and RH.db.markGauge == true", "on by default")
     r.do("RH.modules.Options.Open(); RH.modules.Options.SelectTab('kill')")
     r.expect("RH.modules.Options.ctl.markGauge ~= nil", "check box on the Kill marks page")
+    r.expect("RH.modules.Options.ctl.markGaugePlace ~= nil and RH.DEFAULTS.markGaugePlace == 'above'", "1.4.3: the gauge's place is a setting, above by default")
 
 
 def mark_fixes_runs():
@@ -3109,6 +3127,15 @@ function At(t) Advance(t - GetTime()) end
     r.do('STATE.targetCP = 5; Advance(0.1); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
     r.do("MarkEnd(0); Hit(nil, 2000)")
     r.expect("Kinds('burst') == 0 and Kinds('white') == 1 and Note('dm float', 'gate', 'no estimate') ~= nil", "no estimate: a plain hit, said in the journal")
+    # 1.4.3: setting « right of the target »: after the kill slot, on the health bar's line.
+    r = run("gauge on the right")
+    r.do(f"RH.db.markGaugePlace = 'right'; {MG}.Layout(); {MG}.Place()")
+    r.expect(f"{FR}.points[1][1] == 'LEFT' and {FR}.points[1][2] == RH.modules.Console.foe.killSlot and {FR}.points[1][3] == 'RIGHT'"
+             f" and {FR}.points[1][4] == 14 and {FR}.points[1][5] == 9 and {FR}.width == 260", "placed after the kill slot, no wider than 260")
+    r.do('STATE.targetCP = 5; Advance(0.1); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
+    r.expect(f"{FR}.shown and RH.modules.Console.core.pops.points[1][1] == 'BOTTOM' and {MG}.Above() == 0", "on the right: the pops and the numbers keep their place")
+    r.do(f"RH.db.markGaugePlace = 'above'; {MG}.Layout(); {MG}.Place()")
+    r.expect(f"{FR}.points[1][1] == 'BOTTOMLEFT' and {FR}.width == RH.db.width", "back above")
     # Gauge moved by hand: the pops stay where they are.
     r = run("gauge moved, pops stay")
     r.do("RH.db.offsets.markGauge = { 12, -30 }")  # as saved by the edit mode (placing is for out of combat)
@@ -3410,7 +3437,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.4.2" not in read("Nightblade.toc"):
+    if "## Version: 1.4.3" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
