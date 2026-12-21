@@ -128,7 +128,9 @@ function M.NewDot(key, spellID, total, duration, cp, now)
              ticksSeen = 0, missed = 0, missedUnseen = 0, hiddenSlot = 0 }
 end
 
-function M.Tick(dot) return dot.total / dot.totalTicks end
+-- dot.tick: the tick the server deals (1.5.0, M.RealTick); without it, the
+-- description's own.
+function M.Tick(dot) return dot.tick or dot.total / dot.totalTicks end
 
 -- Amplifiers on that mob covering `key` at time `at` (Amps.Factor).
 function M.Factor(guid, key, at)
@@ -495,12 +497,20 @@ function M.OnCast(key, spellID, cp)
     end
     if key ~= "rupture" and key ~= "garrote" then return end
     local total, dur = M.ParseBleed(key, key == "rupture" and cp or nil)
-    diag("bleed cast", { key = key, cp = cp or "?", total = total or "unreadable", dur = dur,
-        id = guid:find("^plate:") and "plate" or guid:find("^target:") and "target" or "guid" })
-    if not total then return end
+    if not total then
+        diag("bleed cast", { key = key, cp = cp or "?", total = "unreadable" })
+        return
+    end
     M.dots[guid] = M.dots[guid] or {}
     local previous = M.dots[guid][key]
     local dot = M.NewDot(key, spellID, total, dur, key == "rupture" and (cp or 1) or 0, now)
+    -- 1.5.0: the tick the server deals, not the description's.
+    local described = dot.total / dot.totalTicks
+    local ap, talent
+    dot.tick, ap, talent = M.RealTick(key, described, dot.cp)
+    diag("bleed cast", { key = key, cp = cp or "?", total = total, dur = dur,
+        described = math.floor(described * 10 + 0.5) / 10, tick = math.floor(dot.tick * 10 + 0.5) / 10, ap = ap or "never read", talent = talent,
+        id = guid:find("^plate:") and "plate" or guid:find("^target:") and "target" or "guid" })
     dot.unsure = key == "rupture" and cp == nil or nil
     M.dots[guid][key] = dot
     if previous then previous.replaced = nil end
@@ -566,6 +576,114 @@ function M.Stats()
     return base and (base + (pos or 0) + (neg or 0)) or nil, crit and math.floor(crit * 100 + 0.5) / 100 or nil
 end
 
+---------------------------------------------------------------------------
+-- 1.5.0, the bleeds' real ticks. The descriptions say "increased by your
+-- Attack Power" and give a total without that part: the server adds it, and
+-- nothing publishes how much (the client's data has no coefficient). It was
+-- measured on 15 solo fights of 2026-12-22 (attack power 714), where every
+-- total of the damage meter is a whole number of ticks: Garrote 161.25 a
+-- tick for 130.8 in the description, Rupture at 5 points 122.4 for 81.2,
+-- both x1.4 under Hemorrhage, critical ticks at twice that. With the
+-- client's base values (tools/spell_specs.md):
+--   Garrote tick           = (109 + 0.0355 AP) x Opportunity
+--   Rupture tick, n points = (41 + 5.58 n + 0.00708 n AP) x Serrated Blades
+-- The descriptions already hold the talents, Garrote's on the whole tick
+-- and Rupture's on its base value only (812 = (41 x 1.3 + 5 x 5.58) x 10
+-- ticks), so the real tick is the description's own plus what it leaves out:
+--   Garrote: + talent x 0.0355 AP
+--   Rupture: + (talent - 1) x per point x n + talent x 0.00708 n AP
+-- "per point" is read off the description (the tick at n points less the
+-- tick at n - 1), so the other ranks follow. One attack power only was
+-- measured for Rupture; Garrote has a second (a group, about 831: 0.0352).
+-- Until 1.4.9 the ticks were the description's, and the one ratio learned
+-- on the bursts made up for it: bursts fed by bleeds came out 8 to 25 %
+-- low, bursts without a bleed 10 to 50 % high.
+---------------------------------------------------------------------------
+M.BLEED = {
+    garrote = { ap = 0.0355, talent = { ids = { 14057 }, perRank = 0.04, maxRank = 5 } },          -- Opportunity
+    rupture = { apPerPoint = 0.00708, talent = { ids = { 14171 }, perRank = 0.10, maxRank = 3 } },  -- Serrated Blades
+}
+
+-- Attack power and crit are hidden in combat: the last ones read are kept,
+-- across sessions (a reload in the middle of a fight still has them).
+local statsAt
+function M.KnownStats(force)
+    local now = GetTime()
+    if force or statsAt == nil or now - statsAt >= 0.5 then
+        statsAt = now
+        local ap, crit = M.Stats()
+        if ap or crit then
+            local s = M.Store()
+            if type(s.stats) ~= "table" then s.stats = {} end
+            if ap then s.stats.ap = ap end
+            if crit then s.stats.crit = crit end
+        end
+    end
+    local kept = M.Store().stats
+    if type(kept) ~= "table" then return nil, nil end
+    return kept.ap, kept.crit
+end
+for _, ev in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_ENTERING_WORLD" }) do
+    ns.On(ev, function() if NightbladeDB then M.KnownStats(true) end end)
+end
+ns.On("UNIT_ATTACK_POWER", function() if NightbladeDB then M.KnownStats(true) end end, "player")
+
+-- A bleed's talent: its factor and the rank read (as Coup de grace below:
+-- read out of combat, kept for the fight).
+local talentRank, talentAt = {}, {}
+function M.BleedTalent(key)
+    local t = M.BLEED[key] and M.BLEED[key].talent
+    if not t then return 1 end
+    local now = GetTime()
+    if talentAt[key] == nil or (not ns.InCombat() and now - talentAt[key] > 10) then
+        local ok, r = pcall(M.TalentRank, t.ids)
+        talentRank[key] = ok and r or nil
+        talentAt[key] = now
+    end
+    local r = talentRank[key]
+    if type(r) ~= "number" or r <= 0 then return 1, r end
+    return 1 + t.perRank * math.min(r, t.maxRank), r
+end
+
+-- The description's tick of a Rupture at n points less the one at n - 1.
+function M.RupturePerPoint(cp)
+    local function tickAt(n)
+        local total, dur = K.RuptureTotal(n)
+        if not (total and dur) then return nil end
+        return total / math.max(1, math.floor(dur / M.INTERVAL.rupture + 0.5))
+    end
+    local n = math.max(1, math.min(cp or 1, M.COMBO_CAP))
+    local a, b = tickAt(n > 1 and n or 2), tickAt(n > 1 and n - 1 or 1)
+    if not (a and b) or a < b then return 0 end
+    return a - b
+end
+
+-- The tick the server deals for a bleed cast now, critical hits apart, from
+-- the description's tick. Also: the attack power used (nil: never read, the
+-- part is left out) and the talent's factor.
+function M.RealTick(key, described, cp)
+    local spec = M.BLEED[key]
+    if not spec then return described end
+    local talent = M.BleedTalent(key)
+    local ap = M.KnownStats()
+    local tick = described
+    if key == "rupture" then
+        local n = math.max(1, math.min(cp or 1, M.COMBO_CAP))
+        tick = tick + (talent - 1) * M.RupturePerPoint(n) * n + talent * spec.apPerPoint * n * (ap or 0)
+    else
+        tick = tick + talent * spec.ap * (ap or 0)
+    end
+    return tick, ap, talent
+end
+
+-- What a tick is worth on average, its critical hits counted (the bursts
+-- and the damage expected; the kill estimate keeps the plain tick, the
+-- least a bleed deals).
+function M.CritFactor()
+    local _, crit = M.KnownStats()
+    return 1 + math.max(0, math.min(crit or 0, 100)) / 100 * ((M.LEARN.critMult or 2) - 1)
+end
+
 -- 1.4.6, journal only: what lands on the target while it is marked (hits,
 -- critical ones, Physical or not, what could not be read). The amounts are
 -- secret; the counts say whether a burst over its estimate had more hits or
@@ -596,9 +714,10 @@ end, "target")
 ---------------------------------------------------------------------------
 -- A bleed's ticks inside [from, to], amplifiers included, not doubled:
 -- those already due (counted only once the bleed was seen ticking) and
--- those still to come. The window is at most a few ticks long.
+-- those still to come. The window is at most a few ticks long. 1.5.0: at
+-- their average worth, critical ticks counted (their amounts are hidden).
 local function ticksIn(dot, guid, from, to, now)
-    local tick = M.Tick(dot)
+    local tick = M.Tick(dot) * M.CritFactor()
     local past, future = 0, 0
     local span = math.ceil(math.max(M.DM.duration, to - from) / dot.interval) + 2
     local last = dot.expiresAt + dot.interval / 2
@@ -736,15 +855,17 @@ end
 -- estimates is blended into a ratio that scales every later estimate.
 -- A mark whose mob died or vanished before the burst is not counted.
 ---------------------------------------------------------------------------
-M.DMLEARN = { min = 0.3, max = 3, cap = 10 }
+M.DMLEARN = { min = 0.3, max = 3, cap = 10, v = 3 }
 local dmTally = { expected = 0, n = 0, list = {} }
 M.dmTally = dmTally
 
 function M.DMRatio()
     local s = M.Store().dmRatio
     -- Ratios learned before 0.11.21 counted a burst that killed its mob as
-    -- never dealt (doubling the ratio): not used, learned again.
-    if type(s) == "table" and s.v ~= 2 then M.Store().dmRatio = nil return 1 end
+    -- never dealt (doubling the ratio); those learned before 1.5.0 made up
+    -- for bleed ticks without their attack power part and their critical
+    -- hits (about 1.2): not used, learned again.
+    if type(s) == "table" and s.v ~= M.DMLEARN.v then M.Store().dmRatio = nil return 1 end
     return type(s) == "table" and s.ratio or 1
 end
 
@@ -788,11 +909,11 @@ function M.LearnDM(totals, counted)
         return
     end
     local s = M.Store()
-    M.DMRatio()                          -- drops a ratio from before 0.11.21
+    M.DMRatio()                          -- drops a ratio from an older model
     local old = type(s.dmRatio) == "table" and s.dmRatio or nil
     local w = old and math.min(old.weight or 0, M.DMLEARN.cap) or 0
     local blended = ((old and old.ratio or 0) * w + ratio * counted.n) / (w + counted.n)
-    s.dmRatio = { ratio = math.floor(blended * 1000 + 0.5) / 1000, weight = w + counted.n, v = 2 }
+    s.dmRatio = { ratio = math.floor(blended * 1000 + 0.5) / 1000, weight = w + counted.n, v = M.DMLEARN.v }
     diag("dm learn", { meter = total, expected = math.floor(counted.expected), bursts = counted.n, fight = math.floor(ratio * 1000 + 0.5) / 1000, ratio = s.dmRatio.ratio })
 end
 

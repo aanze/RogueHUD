@@ -2031,11 +2031,13 @@ def parity_runs():
     r.do("STATE.weapon = nil; Fire('UNIT_ATTACK_POWER', 'player')")
 
     # 1.4.5, from a real journal: the game reloaded 3 s after a fight, the burst left without its meter total.
-    r = run("marque lue au rechargement", pre="STATE.ap = 850; STATE.apBuff = 50; STATE.crit = 21.5\n")
+    r = run("marque lue au rechargement")
     cast(r, 11275)
     r.do("Advance(0.1)")
     cast(r, 1325758, cp=5)
     r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(5.2)")
+    # (the stats only show once the fight is over here: this scenario's ticks stay the description's)
+    r.do("STATE.ap = 850; STATE.apBuff = 50; STATE.crit = 21.5")
     r.do("METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Fire('PLAYER_LOGOUT')")
     r.expect(f"{M}.DMRatio() == 0.8", "reload right after the fight: the meter is read a last time, the burst is learned")
     r.expect(f"(function() local l = {M}.Store().dmlog local e = l and l[1] local b = e and e.bursts[1] "
@@ -2111,6 +2113,57 @@ def parity_runs():
     r.expect(f"{M}.marks['plate:nameplate4'] == nil and {M}.dmTally.n == 1", "E-dm7 the mob died of the burst (plate gone): the burst is counted")
     r.do(f"{M}.Store().dmRatio = {{ ratio = 1.437, weight = 1 }}")
     r.expect(f"{M}.DMRatio() == 1 and {M}.Store().dmRatio == nil", "E-dm8 a ratio learned before 0.11.21 is dropped")
+
+    # 1.5.0, the bleeds' real ticks, with the figures of the solo fights of 2026-12-22: attack power 714, crit 18.75 %,
+    # Opportunity 5/5, Serrated Blades 3/3, Coup de grâce 3/3; the descriptions as the game shows them (Garrote 1177
+    # over 27 s, Rupture 812 over 20 s at 5 points); measured: Garrote 161.25 a tick, Rupture 122.4, x1.4 under Hemorrhage.
+    RUP_REAL = "Finisseur. 1 point : 353 en 12 s 2 points : 451 en 14 s 3 points : 560 en 16 s 4 points : 681 en 18 s 5 points : 812 en 20 s"
+    GAR_REAL = "Garrotte la cible, infligeant 1177 points de dégâts en 27 s. Vous gagnez 1 point de combo."
+    DM_REAL = ("Finisseur. Marque la cible pendant 6 s. 1 point : 12 % stockés, 918 au plus 2 points : 24 % stockés, 1502 au plus "
+               "3 points : 36 % stockés, 2087 au plus 4 points : 48 % stockés, 2672 au plus 5 points : 60 % stockés, 3257 au plus")
+    CDG_TEXT = "Augmente les dégâts de Sort11300 et les dégâts et le taux de stockage de Sort1325758 de 20 %."
+    TALENTS = f"{M}.TalentRank = function(ids) return ({{ [14162] = 3, [14057] = 5, [14171] = 3 }})[ids[1]] end"
+    def real(name, ap="STATE.ap = 714; STATE.crit = 18.75; "):
+        r = run(name, pre=f"{ap}STATE.desc[11275] = '{RUP_REAL}'; STATE.desc[11290] = '{GAR_REAL}'; STATE.desc[1325758] = '{DM_REAL}'; "
+                          f"STATE.desc[14162] = '{CDG_TEXT}'\n")
+        r.do(TALENTS)
+        return r
+    GT = 1177 / 9 + 1.2 * 0.0355 * 714                                         # 161.19
+    RT = 81.2 + 0.3 * (81.2 - 681 / 9) * 5 + 1.3 * 0.00708 * 5 * 714           # 122.36
+    DOT = f"{M}.dots[UnitGUID('target')]"
+    r = real("ticks réels des saignements")
+    r.expect(f"{M}.Store().stats.ap == 714 and {M}.Store().stats.crit == 18.75 and RH.Num(UnitAttackPower('player')) == nil",
+             "attack power and crit read before the fight are kept; in the fight they are hidden")
+    cast(r, 11290)
+    r.expect(near(f"{DOT}.garrote.tick", GT) + f" and math.abs({DOT}.garrote.tick - 161.25) < 0.1",
+             "Garrote: the description's 130.8 a tick + Opportunity x 3.55 % of attack power = the 161.25 measured")
+    r.expect(near(TOT, GT * 9), "the kill estimate counts the real ticks, critical hits apart")
+    cast(r, 11275, cp=5)
+    r.expect(near(f"{DOT}.rupture.tick", RT) + f" and math.abs({DOT}.rupture.tick - 122.4) < 0.1 and {DOT}.rupture.total == 812",
+             "Rupture at 5 points: 81.2 + Serrated Blades on the points too + its attack power part = the 122.4 measured")
+    r.expect(near(f"{M}.RupturePerPoint(5)", 81.2 - 681 / 9) + " and " + near(f"{M}.RupturePerPoint(1)", 451 / 7 - 353 / 6),
+             "the description's value per point, read off two entries")
+    r.expect(f"(function() local d = NightbladeDB.diag.kill local e for i = 1, #d do if d[i].ev == 'bleed cast' and d[i].key == 'rupture' then e = d[i] end end "
+             "return e and e.described == 81.2 and e.tick == 122.4 and e.ap == 714 and math.abs(e.talent - 1.3) < 1e-9 end)()",
+             "journal: the description's tick, the real one, the attack power and the talent used")
+    cast(r, 16511)
+    cast(r, 1325758, cp=5)
+    MARK = 2 * (2 * GT + 3 * RT) * 1.4 * 1.1875 * 0.72                         # 1650.4: the bleed part of the bursts of that evening
+    r.expect(near(DMV, MARK) + f" and math.abs(({DMV}) - 1650) < 2 and {M}.DMRatio() == 1",
+             "Death Mark: 2 Garrote and 3 Rupture ticks, doubled, x1.4, critical ticks at their average worth, x 72 %, no learned ratio")
+    r.do(f"{M}.Store().dmRatio = {{ ratio = 1.2, weight = 10, v = 2 }}")
+    r.expect(f"{M}.DMRatio() == 1 and {M}.Store().dmRatio == nil", "a ratio learned on the old ticks is dropped")
+    # 4 points, and a rogue whose stats were never read: the talents' part only.
+    r = real("ticks réels à 4 points")
+    cast(r, 11275, cp=4)
+    r.expect(near(f"{DOT}.rupture.tick", 681 / 9 + 0.3 * (681 / 9 - 70) * 4 + 1.3 * 0.00708 * 4 * 714) + f" and math.abs({DOT}.rupture.tick - 108.6) < 0.3",
+             "Rupture at 4 points: 108.6 a tick (152 under Hemorrhage, the 760 = 5 ticks of that evening)")
+    r = real("ticks réels sans stats lues", ap="")
+    r.do(f"{M}.Store().stats = nil; {M}.Stats = function() return nil, nil end")
+    cast(r, 11290)
+    cast(r, 11275, cp=5)
+    r.expect(near(f"{DOT}.garrote.tick", 1177 / 9) + " and " + near(f"{DOT}.rupture.tick", 81.2 + 0.3 * (81.2 - 681 / 9) * 5) + f" and {M}.CritFactor() == 1",
+             "stats never read: the description's ticks with the talents' part, no attack power, no critical hits")
 
     # Coup de grâce (0.11.19): +7/13/20 % storage when the text shows the base 12 % per point.
     DM_BASE = DM_FR.replace("10 %", "12 %").replace("20 %", "24 %").replace("30 %", "36 %").replace("40 %", "48 %").replace("50 %", "60 %")
@@ -3523,7 +3576,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.4.9" not in read("Nightblade.toc"):
+    if "## Version: 1.5.0" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

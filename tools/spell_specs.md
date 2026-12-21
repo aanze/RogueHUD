@@ -172,15 +172,26 @@ that lasts, Garrote and Rupture left to run, gives tick = meter total / ticks.
 | Fact | In the addon |
 |---|---|
 | Bleed totals and durations | read from the in-game description at each cast (`K.RuptureTotal`, `M.ParseDot`) |
+| Attack power part of the bleeds, talents on the whole tick | `M.BLEED`, `M.RealTick` (measured, see above) |
 | Tick intervals 2 s and 3 s | `M.INTERVAL` in `Nightblade/KillModel.lua` |
 | Hemorrhage +40 % for 15 s | `M.HEMO` |
 | Death Mark 6 s, bleeds doubled | `M.DM` |
 | Death Mark share and cap | read from the in-game description (`M.ParseDeathMark`); Coup de Grace by `M.CdGFactor` |
 | Burst against the estimate | learned ratio `M.DMRatio()`, history `killModel.dmlog` |
 
-Known gaps of the model against this sheet (Nightblade 1.4.9): bleed ticks
-have no critical hits and no attack power part, and Rupture's tick follows the
-tooltip (Serrated Blades on the base value only). The one learned ratio
-(about 1.2) makes up for it on average: bursts fed by bleeds come out 8 to
-25 % low, bursts without bleeds 10 to 50 % high (mean error 19 % over the 15
-solo fights; 10 % with the ticks above and no ratio).
+Since Nightblade 1.5.0 the bleed ticks are the real ones: the description's
+tick plus what it leaves out (`M.BLEED`, `M.RealTick`): the attack power part,
+and for Rupture Serrated Blades on the points too. Attack power and crit are
+hidden in combat, so the last values read out of combat are used
+(`M.KnownStats`). Bursts and expected damage count critical ticks at their
+average worth; the kill estimate keeps the plain tick. The learned ratio
+started again from 1.
+
+Before 1.5.0 the ticks were the description's and the one learned ratio
+(about 1.2) made up for it: bursts fed by bleeds came out 8 to 25 % low,
+bursts without bleeds 10 to 50 % high (mean error 19 % over the 15 solo
+fights; 10 % when replayed with the real ticks and no ratio).
+
+Still open: Rupture's real duration with Blood Splatter (20 or 22 s at 5
+points), Rupture's attack power part at another attack power, poisons and
+procs (not stored, by the description).
