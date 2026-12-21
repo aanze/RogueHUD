@@ -640,9 +640,16 @@ function M.DeathMark(guid, now)
     local dps = M.IntegrateWhite(mark, now, M.Attacking())
     if dps and M.Attacking() then whiteFuture = dps * math.max(0, mark.expiresAt - now) end
     local stored = future + (mark.direct or 0) + (mark.white or 0) + whiteFuture
-    for _, p in pairs(mark.past) do stored = stored + p end
+    local bleeds = future
+    for _, p in pairs(mark.past) do stored, bleeds = stored + p, bleeds + p end
     local burst = math.min(mark.cap, stored * mark.pct / 100 * M.DMRatio())
-    if now <= mark.expiresAt then mark.est = burst end
+    if now <= mark.expiresAt then
+        mark.est = burst
+        -- 1.4.2, journal only: what the estimate is made of (stored damage,
+        -- before the share and the learned ratio), to see which part runs low.
+        mark.parts = mark.parts or {}
+        mark.parts.bleeds, mark.parts.direct, mark.parts.white = bleeds, mark.direct or 0, (mark.white or 0) + whiteFuture
+    end
     if burst < 1 then return nil end
     return burst
 end
@@ -711,7 +718,10 @@ function M.FinishMark(guid, why)
         -- The estimate without the learned ratio: the ratio is learned on it.
         dmTally.expected = dmTally.expected + mark.est / M.DMRatio()
         dmTally.n = dmTally.n + 1
-        diag("dm burst", { est = math.floor(mark.est), raw = math.floor(mark.est / M.DMRatio()), cap = mark.cap, pct = mark.pct, why = why or "end of the mark" })
+        local p = mark.parts or {}
+        diag("dm burst", { est = math.floor(mark.est), raw = math.floor(mark.est / M.DMRatio()), cap = mark.cap, pct = mark.pct, why = why or "end of the mark",
+            bleeds = p.bleeds and math.floor(p.bleeds + 0.5) or nil, direct = p.direct and math.floor(p.direct + 0.5) or nil,
+            white = p.white and math.floor(p.white + 0.5) or nil })
     end
 end
 

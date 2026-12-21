@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette : emplacement de la jauge de Marque de mort</title>
+<meta name="claude:search" content="Maquette à l'échelle pour un addon de voleur sur WoW Forever. Elle montre le bas de l'écran de jeu avec le bloc de combat et la barre d'icônes de la manette, et permet de comparer quatre emplacements pour la jauge de Marque de mort : au-dessus de la cible, à droite de la cible, sous la barre de la manette, ou centrée au-dessus du bloc. Fond sombre, accents or et rouge.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #0d0f13; --bone: #ebe6dc; --mute: #8d919b; --gold: #e3bd5b; --blood: #c9473d;
+  --venom: #7cc26a; --steel: #7ea6d6; --line: rgba(235, 230, 220, .18);
+  --hud: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ink); color: var(--bone); font: 16px/1.55 var(--body); overflow-x: clip; }
+main { max-width: 1500px; margin: 0 auto; padding: 28px 18px 64px; }
+h1 { font: 600 38px/1.05 var(--hud); margin: 0 0 8px; }
+h2 { font: 600 24px/1.15 var(--hud); margin: 0 0 4px; color: var(--gold); }
+p { max-width: 78ch; margin: 6px 0; }
+.lead { color: var(--mute); }
+button { font: 600 16px/1.1 var(--hud); color: var(--bone); background: transparent; border: 1px solid var(--line); min-height: 44px; padding: 6px 16px; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: rgba(227, 189, 91, .08); }
+button.bad[aria-pressed="true"] { border-color: var(--blood); color: #f08277; background: rgba(201, 71, 61, .1); }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.verdict { margin-top: 14px; border-left: 3px solid var(--gold); padding: 4px 0 4px 14px; min-height: 5.2em; }
+.verdict.bad { border-color: var(--blood); }
+.verdict ul { margin: 4px 0 0; padding-left: 18px; max-width: 78ch; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 10px; font: 500 14px/1.3 var(--hud); color: var(--mute); }
+.legend i { display: inline-block; width: 14px; height: 10px; margin-right: 6px; vertical-align: -1px; }
+
+/* the screen slice: drawn in game units, scaled to the page */
+.scroll { margin-top: 14px; overflow-x: auto; border: 1px solid var(--line); }
+.fit { position: relative; overflow: hidden; }
+.screen { position: absolute; left: 0; top: 0; width: 1380px; height: 660px; transform-origin: 0 0; font-family: var(--hud);
+  background: radial-gradient(50% 60% at 50% 0%, rgba(214, 150, 96, .13), transparent 70%), linear-gradient(#141a25, #222734 52%, #16181d 53%, #0a0b0e); }
+.screen > * { position: absolute; }
+.edge { left: 0; right: 0; bottom: 0; height: 1px; background: rgba(235, 230, 220, .35); }
+.edgeTxt { right: 10px; bottom: 6px; font: 500 12px/1 var(--hud); color: var(--mute); letter-spacing: .06em; }
+.nm { font: 600 15px/16px var(--hud); white-space: nowrap; }
+.nm span { color: var(--mute); font-weight: 500; }
+.hpbar { background: #1a1d24; border: 1px solid rgba(235, 230, 220, .3); }
+.hpbar i { position: absolute; inset: 0 auto 0 0; }
+.hpbar b { position: absolute; right: 8px; top: 0; bottom: 0; display: grid; place-items: center; font: 600 17px/1 var(--hud); }
+.me i { background: linear-gradient(#5ea05a, #3f7a3f); } .foe i { background: linear-gradient(#d2584c, #a8362e); }
+.sub { background: #1a1d24; border: 1px solid rgba(235, 230, 220, .2); }
+.sub i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(#e3c65b, #b99a3a); }
+.ico { border: 1px solid rgba(235, 230, 220, .4); background: #2a2019; }
+.ico.bleed { background: #5a1f1b; border-color: rgba(201, 71, 61, .8); }
+.ico.small { background: #1e2a22; border-color: rgba(235, 230, 220, .25); }
+.slot { border: 2px solid var(--bone); background: #1a1d24; display: grid; place-items: center; font: 700 17px/1 var(--hud); }
+.pip { background: #2a2e37; } .pip.on { background: var(--gold); }
+.skull { border: 1px solid rgba(201, 71, 61, .8); display: grid; place-items: center; font-size: 13px; color: #f08277; }
+.rot { font: 600 12px/1 var(--hud); color: var(--mute); letter-spacing: .08em; text-align: center; }
+.seclab { font: 500 12px/24px var(--hud); color: var(--mute); letter-spacing: .06em; }
+.pad { border: 1px solid rgba(235, 230, 220, .3); background: linear-gradient(#2b2f3a, #1b1e26); }
+.pad.p { border-color: rgba(126, 166, 214, .45); }
+.ghostbox { border: 1px dashed rgba(235, 230, 220, .4); display: grid; place-items: center; font: 600 13px/1.15 var(--hud); color: var(--mute); text-align: center; transition: left .3s, top .3s; }
+.ghostbox[hidden] { display: none; }
+.ghostbox.pop { color: var(--venom); border-color: rgba(124, 194, 106, .55); }
+
+/* Death Mark gauge, 72 units high */
+.dm { height: 72px; transition: left .3s, top .3s, width .3s; z-index: 5; }
+.dm > * { position: absolute; }
+.dm .lab { left: 0; bottom: 42px; font: 600 13px/1 var(--hud); letter-spacing: .08em; color: var(--mute); white-space: nowrap; }
+.dm .tier { left: 120px; bottom: 39px; font: 700 13px/1 var(--hud); color: var(--gold); border: 1px solid rgba(227, 189, 91, .6); padding: 2px 6px; }
+.dm .num { right: 0; bottom: 38px; font: 700 34px/.9 var(--hud); color: var(--gold); text-shadow: 0 2px 0 #000, 0 0 16px rgba(227, 189, 91, .35); white-space: nowrap; }
+.dm .num small { font: 600 15px/1 var(--hud); color: var(--mute); margin-right: 4px; }
+.dm .track { left: 0; right: 0; top: 38px; height: 14px; background: #14161b; border: 1px solid rgba(235, 230, 220, .28); }
+.dm .track span { position: absolute; inset: 0 auto 0 0; }
+.dm .ghost { width: 78%; background: repeating-linear-gradient(-45deg, rgba(227, 189, 91, .3) 0 4px, transparent 4px 8px); }
+.dm .fill { width: 56%; background: linear-gradient(90deg, #8f2f28, #c9473d 45%, #e3bd5b); }
+.dm .track s { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(13, 15, 19, .8); }
+.dm .clock { left: 0; top: 56px; width: 53%; height: 2px; background: var(--steel); }
+.dm .cap { top: 61px; font: 500 11px/1 var(--hud); color: var(--mute); white-space: nowrap; }
+.dm.clash { outline: 2px solid var(--blood); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .dm, .ghostbox { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Où placer la jauge de Marque de mort ?</h1>
+<p class="lead">Le bas de ton écran, à l'échelle et recadré sur les côtés : le bloc de combat, la barre d'icônes de la manette, et la jauge. Aujourd'hui elle tombe sur la barre de la manette. Choisis un emplacement pour comparer.</p>
+
+<div class="bar" id="choices">
+  <button class="bad" data-k="now" aria-pressed="true">Aujourd'hui (le problème)</button>
+  <button data-k="above" aria-pressed="false">A · Au-dessus de la cible</button>
+  <button data-k="right" aria-pressed="false">B · À droite de la cible</button>
+  <button data-k="under" aria-pressed="false">C · Sous la barre de la manette</button>
+  <button data-k="centre" aria-pressed="false">D · Centrée au-dessus du bloc</button>
+</div>
+<div class="bar" style="margin-top:8px"><button id="cast" aria-pressed="false">La cible incante : montrer la bulle d'interruption</button></div>
+
+<div class="scroll"><div class="fit" id="fit"><div class="screen" id="screen"></div></div></div>
+
+<div class="legend">
+  <span><i style="background:linear-gradient(90deg,#8f2f28,#e3bd5b)"></i>jauge de Marque de mort (6 s après la pose)</span>
+  <span><i style="border:1px dashed rgba(124,194,106,.7)"></i>annonce « PRÊT », par moments</span>
+  <span><i style="border:1px dashed rgba(235,230,220,.5)"></i>bulle d'interruption, quand la cible incante</span>
+  <span><i style="background:#2b2f3a;border:1px solid rgba(235,230,220,.3)"></i>barre d'icônes de la manette</span>
+</div>
+
+<div class="verdict bad" id="verdict"></div>
+<p class="lead">Quel que soit le choix, la jauge reste déplaçable à la main dans le mode édition. La question porte sur l'emplacement d'origine.</p>
+</main>
+
+<script>
+// Game units. Screen slice 1380 x 660 (cropped on both sides), bottom edge = bottom of the screen.
+// Block: bottom 320 above the screen's bottom, 684 x 150, centred.
+const CX = 647, TOP = 190, W = 300, CW = 84;
+const meX = CX - CW / 2 - W, foeX = CX + CW / 2;
+const scr = document.getElementById('screen');
+function box(cls, x, y, w, h, html) {
+  const d = document.createElement('div');
+  d.className = cls; d.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+  if (html) d.innerHTML = html;
+  scr.appendChild(d); return d;
+}
+// player column
+box('nm', meX, TOP, W, 16, 'Voleuse <span>· 60</span>');
+box('hpbar me', meX, TOP + 22, W, 40, '<i style="width:86%"></i><b>86 %</b>');
+box('sub', meX, TOP + 68, W, 16, '<i style="width:64%"></i>');
+box('sub', meX, TOP + 88, W, 12);
+for (let i = 0; i < 3; i++) box('ico', meX + i * 40, TOP + 106, 36, 36);
+// centre
+box('slot', CX - 24, TOP + 18, 48, 48, 'HÉ');
+for (let i = 0; i < 5; i++) box('pip' + (i < 3 ? ' on' : ''), CX - 38 + i * 16, TOP + 71, 12, 9);
+box('rot', CX - 60, TOP + 154, 120, 12, 'INSTINCT');
+// target column
+box('nm', foeX, TOP, W, 16, 'Ogre de Cognepierre <span>· élite 48</span>');
+box('hpbar foe', foeX, TOP + 22, W, 40, '<i style="width:58%"></i><b>58 %</b>');
+box('sub', foeX, TOP + 68, W, 16);
+box('skull', foeX + W + 16, TOP + 30, 24, 24, '☠');
+for (let i = 0; i < 3; i++) box('ico bleed', foeX + i * 40, TOP + 106, 36, 36);
+for (let i = 0; i < 5; i++) box('ico small', foeX + i * 29, TOP + 154, 26, 26);
+// trigger bar: 4 sections of 280, 32 apart, 26 under the block
+const LABELS = ['SANS GÂCHETTE', 'LT', 'RT', 'LT + RT'];
+const barY = TOP + 150 + 26;
+for (let s = 0; s < 4; s++) {
+  const sx = CX - 608 + s * 312;
+  box('seclab', sx, barY, 200, 24, LABELS[s]);
+  for (let k = 0; k < 8; k++) box('pad', sx + (k < 4 ? 0 : 146) + (k % 4) * 34, barY + 24, 32, 32);
+  for (const px of [68, 102, 146, 180]) box('pad p', sx + px, barY + 58, 32, 32);
+}
+// occasional pieces above the centre
+const intr = box('ghostbox', CX - 34, TOP - 68, 68, 62, 'inter-<br>ruption');
+const pop = box('ghostbox pop', CX - 100, TOP - 70, 200, 32, 'ÉVASION PRÊTE');
+// the gauge
+const dm = box('dm', 0, 0, W, 72,
+  '<span class="lab">MARQUE DE MORT</span><span class="tier">II</span>' +
+  '<span class="num"><small>≈</small>1 340</span>' +
+  '<div class="track"><span class="ghost"></span><span class="fill"></span><s style="left:25%"></s><s style="left:50%"></s><s style="left:75%"></s></div>' +
+  '<div class="clock"></div><span class="cap" style="left:0">3,2 s</span><span class="cap" style="right:0">plafond 2 400 à 5 points</span>');
+box('edge', 0, 659, 1380, 1); box('edgeTxt', 1145, 636, 225, 14, 'BAS DE L\'ÉCRAN');
+scr.lastChild.style.textAlign = 'right';
+
+const SPOTS = {
+  now:    { x: foeX, y: TOP + 150 + 38, pop: CX - 100, bad: true, title: 'Aujourd\'hui : sous les icônes de la cible',
+            notes: ['La jauge recouvre presque toute la section RT de la barre de la manette, étiquette, icônes et palettes.',
+                    'Cause : la barre commence 26 px sous le bloc, la jauge 38 px sous le bloc. Je n\'avais pas tenu compte de la barre.'] },
+  above:  { x: foeX, y: TOP - 8 - 72, pop: CX - 42 - 8 - 200, left: true, title: 'A · Au-dessus de la cible',
+            notes: ['Collée au nom de la cible, même largeur que sa barre de vie : le regard ne quitte pas la cible.',
+                    'Les annonces « PRÊT » glissent côté joueur tant que la jauge est affichée, puis reviennent au centre.',
+                    'La bulle d\'interruption garde sa place, à 8 px de la jauge. Quand elle est là, les annonces passent à sa gauche au lieu de sa droite.'] },
+  right:  { x: foeX + W + 16 + 24 + 16, y: TOP, pop: CX - 100, title: 'B · À droite de la cible',
+            notes: ['À hauteur de la barre de vie, après la case du crâne. Zone libre : rien d\'autre à déplacer.',
+                    'Plus excentrée : le chiffre se trouve à environ 700 px du centre de l\'écran, contre 340 pour les autres.'] },
+  under:  { x: foeX, y: TOP + 150 + 26 + 90 + 10, pop: CX - 100, title: 'C · Sous la barre de la manette',
+            notes: ['Même colonne qu\'aujourd\'hui, descendue sous les palettes. Rien d\'autre à déplacer.',
+                    'Loin de la barre de vie : 126 px sous le bloc, et les icônes de la manette passent entre les deux.'] },
+  centre: { x: CX - W / 2, y: TOP - 70 - 8 - 72, pop: CX - 100, title: 'D · Centrée au-dessus du bloc',
+            notes: ['Dans l\'axe de l\'écran, au-dessus des annonces « PRÊT » et de la bulle d\'interruption : très visible.',
+                    'Plus haute : 78 px au-dessus du bloc, donc plus près du milieu de l\'écran et de l\'action.'] },
+};
+const verdict = document.getElementById('verdict');
+const castBtn = document.getElementById('cast');
+let cur = 'now', casting = false;
+function show(k) {
+  const s = SPOTS[k]; cur = k;
+  dm.style.left = s.x + 'px'; dm.style.top = s.y + 'px';
+  dm.classList.toggle('clash', !!s.bad);
+  // The announcement sits above the centre; beside the bubble while the target casts
+  // (on its right today, on its left when the gauge takes that side).
+  intr.hidden = !casting;
+  pop.style.left = (casting ? (s.left ? CX - 34 - 14 - 200 : CX + 34 + 14) : s.pop) + 'px';
+  pop.style.top = (casting ? TOP - 6 - 32 : TOP - 70) + 'px';
+  verdict.className = 'verdict' + (s.bad ? ' bad' : '');
+  verdict.innerHTML = '<h2>' + s.title + '</h2><ul>' + s.notes.map(n => '<li>' + n + '</li>').join('') + '</ul>';
+  for (const b of document.querySelectorAll('#choices button')) b.setAttribute('aria-pressed', b.dataset.k === k ? 'true' : 'false');
+}
+document.getElementById('choices').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.k); });
+castBtn.addEventListener('click', () => { casting = !casting; castBtn.setAttribute('aria-pressed', casting); show(cur); });
+show('now');
+
+// Scale the slice to the page; never smaller than 45 % (then it scrolls sideways).
+const fit = document.getElementById('fit');
+function scale() {
+  const k = Math.max(0.45, Math.min(1, fit.parentElement.clientWidth / 1380));
+  scr.style.transform = 'scale(' + k + ')';
+  fit.style.width = 1380 * k + 'px'; fit.style.height = 660 * k + 'px';
+}
+new ResizeObserver(scale).observe(fit.parentElement); scale();
+</script>
+</body>
+</html>

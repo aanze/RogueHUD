@@ -1,5 +1,5 @@
 -- Death Mark gauge (1.3.0): while one of our marks is on the target, a bar
--- under the target's debuff rows fills with what the mark has stored so far,
+-- above the target's name fills with what the mark has stored so far,
 -- like the combo damage counter of an action game, until the burst.
 --   * solid fill: already stored (bleed ticks dealt in the window, direct
 --     hits, white swings), as burst damage, out of the mark's cap;
@@ -242,20 +242,26 @@ function G.Layout()
     end
 end
 
--- Default place: under the target's second debuff row, as wide as the
--- target bar; db.offsets.markGauge moves it (edit mode). Called by C.Place.
-function G.DefaultY()
-    local A = ns.modules.Auras
-    local row = A and tonumber(A.otherIconSize) or 20
-    return -(4 + row + 8)
-end
+-- Default place: above the target's name, as wide as the target bar;
+-- db.offsets.markGauge moves it (edit mode). Called by C.Place. Until 1.4.1
+-- it sat under the target's debuff rows, on top of the trigger bar, which
+-- starts 26 units under the block (mockups/jauge-emplacement.html).
+G.GAP = 8
 function G.Place(frames)
     if not gauge then return end
     local x, y = C.Offset(G.KEY)
     gauge:ClearAllPoints()
-    gauge:SetPoint("TOPLEFT", C.foe.icons, "BOTTOMLEFT", x, G.DefaultY() + y)
+    gauge:SetPoint("BOTTOMLEFT", C.foe, "TOPLEFT", x, G.GAP + y)
     gauge:SetWidth(G.Width())
     if frames then frames[G.KEY] = gauge end
+end
+-- At its default place the gauge takes the room of the "READY" pops' right
+-- half: they move over the player's column while it is shown (not for the
+-- edit mode's still sample: there the pops show their own place).
+local function pops(shown)
+    local x, y = C.Offset(G.KEY)
+    local sample = st.test and st.test.kind == "sample"
+    C.PlacePops(nil, shown and not sample and x == 0 and y == 0)
 end
 table.insert(C.placers, function(frames) G.Place(frames) end)
 
@@ -306,7 +312,7 @@ reset()
 
 function G.HideNow()
     reset()
-    if gauge then gauge:Hide() end
+    if gauge then gauge:Hide() pops(false) end
 end
 
 local function setNumber(v)
@@ -343,6 +349,7 @@ local function start(id, c, now)
     Call(gauge.holder.SetScale, gauge.holder, 1)
     gauge:SetAlpha(0)
     gauge:Show()
+    pops(true)
     setNumber(c.banked)
 end
 

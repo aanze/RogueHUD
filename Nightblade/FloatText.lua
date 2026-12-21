@@ -24,11 +24,24 @@ local L = ns.L
 F.MAX = 18
 F.AFTER, F.BEFORE = 0.4, 0.25          -- strike window around our cast event
 F.TICK_WINDOW = 0.45                    -- bleed tick schedule match
--- Death Mark burst around the mark's end (seconds before, after). 1.3.0:
--- one burst per mark, the hit closest to the end (until 1.2.0 every plain
--- hit within 0.6 s of the end took the mark's icon: a white swing of 43
--- read as a second burst).
-F.DM_WINDOW = { before = 0.3, after = 0.6 }
+-- Death Mark burst around the mark's end (seconds before, after). Until
+-- 1.2.0 every plain hit within 0.6 s of the end took the mark's icon (a
+-- white swing of 43 read as a second burst); 1.3.0 gave it to the hit
+-- closest to the end. 1.4.2, from two real journals: time cannot tell. A
+-- swing 31 ms before the end took the burst, and the real one, 96 ms after
+-- the end in the same frame as a bleed tick, read as a tick. So the amount
+-- decides, in the widgets (it is hidden from Lua): every plain hit in the
+-- window is drawn twice, as what it would be otherwise and as the burst,
+-- each behind a gate (ns.SecretGate's bar): the burst shows when the amount
+-- reaches the threshold, the other one below it. Real bursts came 10 to
+-- 96 ms after the end, never before.
+F.DM_WINDOW = { before = 0.05, after = 0.6 }
+-- Threshold: that share of the model's estimate (real bursts ran 1.3 to 2
+-- times over it), and at least `over` times the biggest crit tick of our
+-- bleeds on the target, so a tick or a swing cannot pass.
+F.DM_GATE = { share = 0.5, over = 1.25 }
+F.GATED = 8                             -- entries with a gate (two per hit in the window)
+F.GATE = { w = 1000, h = 240, len = 60000 }
 F.DM_NOTES = 6                          -- journal lines per mark
 -- Strikes that hit at once (bleeds start later, controls deal nothing).
 F.STRIKES = { sinister = true, hemo = true, backstab = true, ambush = true, ghostly = true, shank = true,
@@ -55,6 +68,7 @@ F.POP = { crit = { 1.7, 0.1, 0.5 }, burst = { 2.2, 0.16, 0.9 } }
 F.FADE = 0.4
 
 local pool, live = {}, {}
+local gpool = {}                        -- gated entries (Death Mark's end)
 local driver
 local lastCast                          -- { id, key, at, used }
 local lastPlain                         -- last unattributed entry { e, at }
@@ -62,7 +76,7 @@ local fanSide = 1
 local fanLane = { [1] = 0, [-1] = 0 }
 F.LANES = 3                             -- fan: lanes per side (1.1.6)
 F.COL_DRIFT = 18                        -- column: slow rise, px/s
-F.live, F.pool = live, pool
+F.live, F.pool, F.gpool = live, pool, gpool
 
 local function on() return ns.db and ns.db.floatDamage ~= false end
 
@@ -85,14 +99,24 @@ end
 ---------------------------------------------------------------------------
 -- Frames
 ---------------------------------------------------------------------------
-local function newEntry()
+-- gated: the icon and the texts live in a gate's content (a clipping window
+-- centred on the entry), shown or not by the amount (setGate).
+local function newEntry(gated)
     local e = CreateFrame("Frame", nil, UIParent)
     e:SetFrameStrata("MEDIUM")
     e:SetSize(1, 1)
     e:EnableMouse(false)
-    e.icon = C.Icon(e, 20, false)
-    e.num = e:CreateFontString(nil, "OVERLAY")
-    e.lbl = e:CreateFontString(nil, "OVERLAY")
+    e.host = e
+    if gated and ns.SecretGate then
+        e.gate = ns.SecretGate(e, F.GATE.w, F.GATE.len)
+        e.gate:SetSize(F.GATE.w, F.GATE.h)
+        e.gate:SetPoint("CENTER", e, "CENTER", 0, 0)
+        e.host = e.gate.content
+    end
+    e.gated = gated and true or nil
+    e.icon = C.Icon(e.host, 20, false)
+    e.num = e.host:CreateFontString(nil, "OVERLAY")
+    e.lbl = e.host:CreateFontString(nil, "OVERLAY")
     font(e.num, 20)
     font(e.lbl, 14)
     e:Hide()
@@ -101,6 +125,7 @@ end
 
 local function build()
     for i = 1, F.MAX do pool[i] = newEntry() end
+    for i = 1, F.GATED do gpool[i] = newEntry(true) end
     driver = CreateFrame("Frame")
     driver:Hide()
     driver:SetScript("OnUpdate", function(_, dt) F.Step(dt) end)
@@ -129,12 +154,12 @@ local function dress(e)
     if e.tex then
         e.icon:SetSize(isz, isz)
         e.icon.icon:SetTexture(e.tex)
-        e.icon:SetPoint("RIGHT", e, "CENTER", -2, 0)
+        e.icon:SetPoint("RIGHT", e.host, "CENTER", -2, 0)
         e.icon:Show()
-        e.num:SetPoint("LEFT", e, "CENTER", 2, 0)
+        e.num:SetPoint("LEFT", e.host, "CENTER", 2, 0)
     else
         e.icon:Hide()
-        e.num:SetPoint("CENTER", e, "CENTER", 0, 0)
+        e.num:SetPoint("CENTER", e.host, "CENTER", 0, 0)
     end
     if e.name and ns.db.floatLabel == "name" then
         font(e.lbl, math.max(12, math.floor(size * 0.55)))
@@ -147,13 +172,39 @@ local function dress(e)
     end
 end
 
-local function take()
-    local e = table.remove(pool)
+local function take(gated)
+    local e = table.remove(gated and gpool or pool)
     if e then return e end
-    -- All in flight: recycle the oldest.
-    e = table.remove(live, 1)
-    if e then e:Hide() end
-    return e
+    -- All in flight: recycle the oldest of that sort.
+    for i, o in ipairs(live) do
+        if (o.gated or false) == (gated or false) then
+            table.remove(live, i)
+            o:Hide()
+            return o
+        end
+    end
+end
+
+-- gate.min: shown when the amount reaches it; gate.max: shown up to it;
+-- no gate: shown. The amount only goes to the bar. A refused call leaves
+-- the burst hidden and the other drawing shown. Returns whether it is set.
+local function setGate(e, amount, gate)
+    local bar = e.gate.bar
+    bar:SetMinMaxValues(0, 1)
+    if not gate then bar:SetValue(1) return true end
+    local burst = gate.min ~= nil
+    bar:SetValue(burst and 0 or 1)
+    local ok
+    if burst then
+        ok = Present(amount) and pcall(bar.SetMinMaxValues, bar, 0, gate.min) and pcall(bar.SetValue, bar, amount)
+    else
+        ok = Present(amount) and pcall(bar.SetMinMaxValues, bar, 0, amount) and pcall(bar.SetValue, bar, gate.max)
+    end
+    if not ok then
+        bar:SetMinMaxValues(0, 1)
+        bar:SetValue(burst and 0 or 1)
+    end
+    return ok and true or false
 end
 
 -- Journal: where the entries were anchored (diag.floatAnchors), to see in
@@ -165,12 +216,15 @@ function F.NoteAnchor(where)
     d.floatAnchors[where] = (d.floatAnchors[where] or 0) + 1
 end
 
--- kind, amount (secret or nil), text (avoids), spell id (icon and name)
-function F.Spawn(kind, amount, text, spellID, tex)
+-- kind, amount (secret or nil), text (avoids), spell id (icon and name);
+-- gate: { min = n } or { max = n }, drawn only when the amount is on that
+-- side; twin: the other drawing of the same hit (they share a line).
+function F.Spawn(kind, amount, text, spellID, tex, gate, twin)
     if not driver then return nil end
-    local e = take()
+    local e = take(gate and true or false)
     if not e then return nil end
-    e.claim = nil
+    e.gateSet = nil
+    if e.gate then e.gateSet = setGate(e, amount, gate) end
     e.kind = kind
     e.tex = tex or (spellID and ns.SpellTexture(spellID)) or nil
     e.name = spellID and ns.SpellName(spellID) or nil
@@ -191,8 +245,10 @@ function F.Spawn(kind, amount, text, spellID, tex)
         -- A stack: the new line starts at the bottom and pushes the lines
         -- already there up by its own height (1.1.6: no overlap).
         local h = (F.STYLE[kind][1] + 6) * k
-        for _, o in ipairs(live) do
-            if o.col and o.ty then o.ty = o.ty + h end
+        if not (twin and twin.col) then
+            for _, o in ipairs(live) do
+                if o.col and o.ty then o.ty = o.ty + h end
+            end
         end
         e.x, e.y = 60, 10
         e.vx, e.vy = 0, F.COL_DRIFT
@@ -232,7 +288,8 @@ function F.Step(dt)
         if e.age >= e.life then
             e:Hide()
             table.remove(live, i)
-            pool[#pool + 1] = e
+            local back = e.gated and gpool or pool
+            back[#back + 1] = e
         else
             -- Crits pop (1.7 -> 1 in 0.1 s) and hang a little before rising;
             -- the Death Mark burst likewise, bigger and longer (1.3.0).
@@ -265,7 +322,8 @@ end
 function F.Clear()
     for i = #live, 1, -1 do
         live[i]:Hide()
-        pool[#pool + 1] = live[i]
+        local back = live[i].gated and gpool or pool
+        back[#back + 1] = live[i]
         live[i] = nil
     end
     if driver then driver:Hide() end
@@ -308,48 +366,47 @@ function F.MarkBurst(now)
     end
 end
 
--- A plain Physical hit while a mark of ours ends. The amount is hidden, so
--- the time decides: a bleed tick closer to its own schedule than to the
--- mark's end stays a tick; else the hit closest to the end is the burst,
--- once per mark. A closer hit takes the burst from an earlier one, which
--- goes back to what it would have been. Each hit goes to the journal
--- ("dm float": off in ms, as), to check the rule against real fights.
-function F.TakeBurst(now, amount, crit)
+-- The amount from which a plain hit at that mark's end is its burst, or
+-- nil when the model has no estimate (then nothing is called a burst).
+function F.BurstGate(mark, now)
+    local K = ns.modules.Kill
+    local M = K and K.Model
+    local id = K and K.TargetId and K.TargetId()
+    local est = mark and mark.est
+    if not (M and id and type(est) == "number" and est >= 1) then return nil end
+    local top = 0
+    for _, dot in pairs(M.dots[id] or {}) do
+        local v = M.Tick(dot) * M.Factor(id, dot.key, now) * (M.LEARN.critMult or 2)
+        if v > top then top = v end
+    end
+    return math.floor(math.max(est * F.DM_GATE.share, top * F.DM_GATE.over) + 0.5)
+end
+
+-- A plain Physical hit while a mark of ours ends: drawn twice, as the tick
+-- or the swing it would be otherwise and as the burst, the amount choosing
+-- which one is seen (see F.DM_WINDOW). Each hit goes to the journal ("dm
+-- float": off in ms, gate, tick distance), to check against real fights.
+function F.MarkHit(now, amount, crit)
     local id, mark, off = F.MarkBurst(now)
     if not id then return nil end
-    local d = math.abs(off)
+    local gate = F.BurstGate(mark, now)
     local tick, dTick = F.BleedTick(now)
-    local had = mark.float
-    local as
-    if tick and dTick < d then as = "tick"
-    elseif had and had.d <= d then as = "plain"
-    else as = "burst" end
+    local plain, burst
+    if gate then
+        local kind = tick and (crit and "crit" or "tick") or (grouped() and "other" or (crit and "crit" or "white"))
+        plain = F.Spawn(kind, amount, nil, tick, nil, { max = gate * (1 - F.GATE.w / F.GATE.len) })
+        burst = F.Spawn("burst", amount, nil, id, nil, { min = gate }, plain)
+    end
     mark.floatNotes = (mark.floatNotes or 0) + 1
     if mark.floatNotes <= F.DM_NOTES then
         local K = ns.modules.Kill
         if K and K.Diag then
-            K.Diag("dm float", { off = math.floor(off * 1000 + 0.5), as = as, crit = crit or nil,
-                tick = dTick and math.floor(dTick * 1000 + 0.5) or nil, took = (as == "burst" and had) and "from an earlier hit" or nil })
+            K.Diag("dm float", { off = math.floor(off * 1000 + 0.5), gate = gate or "no estimate", crit = crit or nil,
+                tick = dTick and math.floor(dTick * 1000 + 0.5) or nil,
+                set = gate and ((burst and burst.gateSet and plain and plain.gateSet) and "yes" or "refused") or nil })
         end
     end
-    if as ~= "burst" then return nil end
-    if had and had.e and had.e.claim == had and had.e:IsShown() then
-        local e = had.e
-        e.claim = nil
-        e.kind = had.kind
-        e.tex = had.id and ns.SpellTexture(had.id) or nil
-        e.name = had.id and ns.SpellName(had.id) or nil
-        e.life = math.max(e.age + 0.2, F.STYLE[e.kind][4])
-        e:SetScale(1)
-        dress(e)
-    end
-    local e = F.Spawn("burst", amount, nil, id)
-    -- What this hit is, should a closer one take the burst from it.
-    local kind = tick and (crit and "crit" or "tick") or (grouped() and "other" or (crit and "crit" or "white"))
-    local claim = { e = e, d = d, kind = kind, id = tick }
-    mark.float = claim
-    if e then e.claim = claim end
-    return e or true
+    return plain or burst
 end
 
 -- A fresh strike of ours, used once.
@@ -376,9 +433,9 @@ function F.OnCombat(action, flag, amount, school)
     local id = strike(now)
     if id then return F.Spawn(crit and "crit" or "hit", amount, nil, id) end
     if school == 1 then
-        -- 1.3.0: the burst has its own style, crit or not, so that it reads
-        -- as one event with the end of the gauge.
-        if F.TakeBurst(now, amount, crit) then return end
+        -- The burst has its own style, crit or not, so that it reads as one
+        -- event with the end of the gauge (1.3.0); told by its amount (1.4.2).
+        if F.MarkHit(now, amount, crit) then return end
         local tick = F.BleedTick(now)
         if tick then return F.Spawn(crit and "crit" or "tick", amount, nil, tick) end
     end

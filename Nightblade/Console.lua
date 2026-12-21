@@ -434,7 +434,7 @@ function C.Place()
     x, y = C.Offset("centre")
     core:ClearAllPoints()
     core:SetPoint("TOP", root, "TOP", x, y)
-    C.PlacePops()
+    C.PlacePops(false)            -- as before 1.4.2: a layout puts them back at their own place
     x, y = C.Offset("intr")
     core.intr:ClearAllPoints()
     core.intr:SetPoint("BOTTOM", core, "TOP", x, 6 + y)
@@ -473,13 +473,21 @@ function C.Place()
 end
 
 -- "READY" pops: their place, or beside the interrupt bubble while it is shown
--- (plain frames: allowed in combat).
-function C.PlacePops(aside)
+-- (plain frames: allowed in combat). 1.4.2: `left` while the Death Mark
+-- gauge is shown above the target (MarkGauge.lua): over the player's column
+-- then, and on the bubble's left. nil keeps what was last said (Reminders
+-- says `aside`, the gauge says `left`).
+function C.PlacePops(aside, left)
     if not core then return end
+    if aside ~= nil then C.popsAside = aside and true or false end
+    if left ~= nil then C.popsLeft = left and true or false end
     local x, y = C.Offset("pops")
     core.pops:ClearAllPoints()
-    if aside then
-        core.pops:SetPoint("BOTTOMLEFT", core.intr, "BOTTOMRIGHT", 14, 0)
+    if C.popsAside then
+        if C.popsLeft then core.pops:SetPoint("BOTTOMRIGHT", core.intr, "BOTTOMLEFT", -14, 0)
+        else core.pops:SetPoint("BOTTOMLEFT", core.intr, "BOTTOMRIGHT", 14, 0) end
+    elseif C.popsLeft then
+        core.pops:SetPoint("BOTTOMRIGHT", core, "TOPLEFT", x - 8, 38 + y)
     else
         core.pops:SetPoint("BOTTOM", core, "TOP", x, 38 + y)
     end

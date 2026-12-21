@@ -2894,9 +2894,11 @@ def mark_gauge_runs():
     r.expect(f"{M}.MarkCharge(UnitGUID('target')) == nil and {M}.MarkCharge(nil) == nil", "accessor: nil without a mark")
     r.expect(f"{FR}.label.noFont == nil and {FR}.tier.text.noFont == nil and {FR}.num.noFont == nil and {FR}.approx.noFont == nil"
              f" and {FR}.left.noFont == nil and {FR}.cap.noFont == nil", "every text has its font before any text")
-    r.expect(f"{FR}.parent == RH.modules.Console.foe and {FR}.points[1][2] == RH.modules.Console.foe.icons"
-             f" and {FR}.points[1][3] == 'BOTTOMLEFT' and {FR}.points[1][5] < -20 and {FR}.width == RH.db.width",
-             "placed under the target's debuff rows, as wide as the target bar, inside the block (its scale)")
+    r.expect(f"{FR}.parent == RH.modules.Console.foe and {FR}.points[1][1] == 'BOTTOMLEFT' and {FR}.points[1][2] == RH.modules.Console.foe"
+             f" and {FR}.points[1][3] == 'TOPLEFT' and {FR}.points[1][5] == 8 and {FR}.width == RH.db.width",
+             "1.4.2: placed above the target's name (the trigger bar is under the block), as wide as the target bar, inside the block (its scale)")
+    POPS = "RH.modules.Console.core.pops.points[1]"
+    r.expect(f"{POPS}[1] == 'BOTTOM' and {POPS}[2] == RH.modules.Console.core", "no gauge: the pops above the centre")
     r.do(f"{M}.Store().hitAvg = {{ [11294] = {{ avg = 215, weight = 10 }} }}")
     cast(r, 11275)
     r.do("Advance(0.1)")
@@ -2904,6 +2906,12 @@ def mark_gauge_runs():
     r.expect(f"{FR}.shown and {ST}.phase == 'live' and {ST}.cap == 1500 and {ST}.points == 5", "shown on our Death Mark: cap and points from the description")
     r.expect(f"{FR}.cap.text == 'cap 1500 at 5 points' and {FR}.label.text == 'DEATH MARK' and {FR}.tier.text.text == 'I' and {FR}.num.text == '0'",
              "captions, tier I, nothing stored yet")
+    r.expect(f"{POPS}[1] == 'BOTTOMRIGHT' and {POPS}[2] == RH.modules.Console.core and {POPS}[3] == 'TOPLEFT' and {POPS}[4] == -8 and {POPS}[5] == 38",
+             "gauge shown above the target: the pops move over the player's column")
+    r.do("RH.modules.Console.PlacePops(true)")
+    r.expect(f"{POPS}[1] == 'BOTTOMRIGHT' and {POPS}[2] == RH.modules.Console.core.intr and {POPS}[3] == 'BOTTOMLEFT' and {POPS}[4] == -14",
+             "with the interrupt bubble: on its left, away from the gauge")
+    r.do("RH.modules.Console.PlacePops(false)")
     r.expect(f"(function() local c = {M}.MarkCharge(UnitGUID('target')) return c.banked == 0 and math.abs(c.projected - 337.5) < 0.01"
              f" and c.cap == 1500 and c.points == 5 and c.duration == 6 and c.left > 5.5 and c.landed == false end)()",
              "accessor: nothing banked, 3 ticks x 112.5 x 2 x 50 % projected")
@@ -2932,6 +2940,7 @@ def mark_gauge_runs():
     # Setting off / on, live.
     r.do("RH.db.markGauge = false; RH.Apply.markGauge(); Advance(0.3)")
     r.expect(f"not {FR}.shown and {ST}.phase == nil", "setting off: hidden, and stays so")
+    r.expect(f"{POPS}[1] == 'BOTTOM' and {POPS}[2] == RH.modules.Console.core and {POPS}[4] == 0", "gauge hidden: the pops back above the centre")
     r.do("RH.db.markGauge = true; RH.Apply.markGauge()")
     r.expect(f"{FR}.shown and {ST}.phase == 'live'", "setting on: back")
     # Tiers: a huge hit fills to the cap.
@@ -2995,6 +3004,8 @@ def mark_gauge_runs():
              f" and RH.modules.Console.componentFrames.markGauge == {FR} and {E}.handles.markGauge.allPoints == {FR}",
              "edit mode: a handle over the gauge")
     r.expect(f"{FR}.shown and {ST}.test.kind == 'sample' and {FR}.tier.text.text == 'II'", "edit mode: a sample gauge to place")
+    r.expect(f"{FR}.shown and RH.modules.Console.popsLeft ~= true and RH.modules.Console.core.pops.points[1][1] ~= 'BOTTOMRIGHT'",
+             "edit mode's sample: the pops are not moved aside for it")
     r.do(f"Y0 = {FR}.points[1][5]; {E}.SetOffset('markGauge', 12, -30)")
     r.expect(f"RH.db.offsets.markGauge[1] == 12 and RH.db.offsets.markGauge[2] == -30 and {FR}.points[1][4] == 12 and {FR}.points[1][5] == Y0 - 30",
              "moved")
@@ -3032,7 +3043,9 @@ def mark_fixes_runs():
 function Note(ev, field, value) for _, e in ipairs(NightbladeDB.diag.kill) do if e.ev == ev and e[field] == value then return e end end end
 function Kinds(kind) local n = 0 for _, e in ipairs(RH.modules.FloatText.live) do if e.kind == kind then n = n + 1 end end return n end
 function MarkEnd(off) Advance(RH.modules.Kill.Model.marks[UnitGUID('target')].expiresAt + off - GetTime()) end
-function Hit(flag) Fire("UNIT_COMBAT", "target", "WOUND", flag or "", MakeSecret(43), 1) end
+function Hit(flag, amount) Fire("UNIT_COMBAT", "target", "WOUND", flag or "", MakeSecret(amount or 43), 1) end
+function Seen(kind) local n = 0 for _, e in ipairs(RH.modules.FloatText.live) do if e.kind == kind and (e.gate == nil or GateShows(e.gate)) then n = n + 1 end end return n end
+function At(t) Advance(t - GetTime()) end
 """)
         return r
 
@@ -3059,36 +3072,48 @@ function Hit(flag) Fire("UNIT_COMBAT", "target", "WOUND", flag or "", MakeSecret
     r.do('STATE.targetCP = 5; Advance(0.1); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
     r.expect(f"{MARK} ~= nil and {MARK}.unsure == nil and {FR}.shown", "no avoid before: on at once")
 
-    # One burst per mark: the hit closest to the mark's end.
-    r = run("one burst per mark")
-    r.do('STATE.targetCP = 5; Advance(0.1); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
-    r.do("MarkEnd(-0.5); Hit()")
-    r.expect("Kinds('burst') == 0 and Kinds('white') == 1", "a swing 0.5 s before the end: white")
-    r.do("MarkEnd(-0.2); Hit()")
-    r.expect("Kinds('burst') == 1 and Kinds('white') == 1", "a swing 0.2 s before the end: taken for the burst, nothing closer yet")
-    r.do("MarkEnd(0); Hit('CRITICAL')")  # the bench steps by 0.05 s
-    r.expect("Kinds('burst') == 1 and Kinds('white') == 2", "the real burst, closer to the end: it takes the style, the swing goes back to white")
-    r.expect(f"{FT}.live[#{FT}.live].kind == 'burst' and {FT}.live[#{FT}.live].tex == RH.SpellTexture(1325758)", "the burst is the last hit, with the mark's icon")
-    r.expect(f"{FT}.live[#{FT}.live - 1].kind == 'white' and {FT}.live[#{FT}.live - 1].tex == nil and {FT}.live[#{FT}.live - 1].claim == nil",
-             "the earlier swing: white, no icon")
-    r.do("MarkEnd(0.1); Hit()")
-    r.expect("Kinds('burst') == 1 and Kinds('white') == 3", "a swing right after: white, one burst per mark")
-    r.expect("""(function() local n, burst, plain = 0, 0, 0
-        for _, e in ipairs(NightbladeDB.diag.kill) do if e.ev == 'dm float' then n = n + 1
-            if e.as == 'burst' then burst = burst + 1 elseif e.as == 'plain' then plain = plain + 1 end end end
-        return n == 3 and burst == 2 and plain == 1 end)()""", "journal: each hit around the end, with its offset")
-    r.expect("Note('dm float', 'off', -200) ~= nil and Note('dm float', 'off', 0) ~= nil and Note('dm float', 'took', 'from an earlier hit') ~= nil",
-             "journal: offsets in ms, the take-over said")
-    # A bleed tick due at the same time stays a tick.
-    r = run("tick beside the burst")
+    # 1.4.2, from two real journals: the burst is told by its amount, not by its time.
+    r = run("burst told by its amount")
     r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11275); T0 = GetTime(); Advance(0.15)')
-    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
-    r.do("Advance(T0 + 6 - GetTime()); Hit()")
-    r.expect(f"Kinds('burst') == 0 and {FT}.live[#{FT}.live].kind == 'tick' and {FT}.live[#{FT}.live].tex == RH.SpellTexture(11275)",
-             "Rupture's 6 s tick, 0.15 s before the mark's end: a tick")
-    r.do("MarkEnd(0); Hit()")
-    r.expect(f"Kinds('burst') == 1 and {FT}.live[#{FT}.live].kind == 'burst'", "then the burst")
-    r.expect("Note('dm float', 'as', 'tick') ~= nil", "journal: the tick is written too")
+    r.do('STATE.targetCP = 5; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
+    r.do("At(T0 + 2); Hit(nil, 110); At(T0 + 4); Hit(nil, 110); MarkEnd(-0.5); Hit()")
+    r.expect(f"Kinds('burst') == 0 and {FT}.live[#{FT}.live].gate == nil", "a hit 0.5 s before the end: outside the window, drawn once")
+    r.do("At(T0 + 6); Hit(nil, 110)")
+    r.expect(f"Kinds('burst') == 0 and {FT}.live[#{FT}.live].kind == 'tick' and {FT}.live[#{FT}.live].gate == nil", "Rupture's tick 0.15 s before the end: a tick, drawn once")
+    r.expect(f"math.abs({MARK}.est - 337.5) < 0.01 and {FT}.BurstGate({MARK}, GetTime()) == 281", "threshold: half the estimate, at least 1.25 x the biggest crit tick")
+    r.do("MarkEnd(0); Hit(nil, 43)")
+    r.expect("Kinds('burst') == 1 and Seen('burst') == 0", "a swing of 43 at the very end: drawn as a burst too, not seen as one")
+    r.expect(f"{FT}.live[#{FT}.live - 1].gate ~= nil and GateShows({FT}.live[#{FT}.live - 1].gate) and {FT}.live[#{FT}.live - 1].kind ~= 'burst'", "it is seen as what it is")
+    r.expect(f"issecretvalue({FT}.live[#{FT}.live].gate.bar.value) and issecretvalue({FT}.live[#{FT}.live - 1].gate.bar.max)", "the amount only goes to the bars")
+    r.do("MarkEnd(0.1); Hit('CRITICAL', 2000)")
+    r.expect("Kinds('burst') == 2 and Seen('burst') == 1 and Seen('crit') == 0", "the real burst right after: seen as the burst, its other drawing hidden")
+    r.expect(f"{FT}.live[#{FT}.live].kind == 'burst' and GateShows({FT}.live[#{FT}.live].gate) and {FT}.live[#{FT}.live].tex == RH.SpellTexture(1325758)",
+             "with the mark's icon")
+    r.expect("Note('dm float', 'off', 0) ~= nil and Note('dm float', 'off', 100) ~= nil and Note('dm float', 'gate', 281) ~= nil and Note('dm float', 'set', 'yes') ~= nil"
+             " and Note('dm float', 'off', -500) == nil", "journal: the hits in the window, their offset and the threshold")
+    r.do("Advance(4)")
+    r.expect(f"#{FT}.gpool == {FT}.GATED and #{FT}.live == 0", "the gated entries go back to their own pool")
+    # The real case: the burst in the same frame as a bleed tick, 50 ms after the end.
+    r = run("burst beside a tick")
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11275); T0 = GetTime(); Advance(1.95)')
+    r.do('STATE.targetCP = 5; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
+    r.do("At(T0 + 2); Hit(nil, 110); At(T0 + 4); Hit(nil, 110); At(T0 + 6); Hit(nil, 110); At(T0 + 8); Hit(nil, 150); Hit(nil, 2000)")
+    r.expect("Kinds('burst') == 2 and Kinds('tick') == 2", "two hits in the frame: each drawn both ways")
+    r.expect("Seen('burst') == 1 and Seen('tick') == 1", "one is seen as the tick, the other as the burst")
+    r.expect(f"GateShows({FT}.live[#{FT}.live].gate) and {FT}.live[#{FT}.live].kind == 'burst' and not GateShows({FT}.live[#{FT}.live - 2].gate)",
+             "the burst is the hit of 2000, not the tick of 150")
+    r.expect(f"{FT}.live[#{FT}.live - 3].kind == 'tick' and {FT}.live[#{FT}.live - 3].tex == RH.SpellTexture(11275) and GateShows({FT}.live[#{FT}.live - 3].gate)",
+             "the tick keeps Rupture's icon")
+    # Nothing stored: no estimate, nothing is called a burst.
+    r = run("burst without an estimate")
+    r.do('STATE.targetCP = 5; Advance(0.1); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
+    r.do("MarkEnd(0); Hit(nil, 2000)")
+    r.expect("Kinds('burst') == 0 and Kinds('white') == 1 and Note('dm float', 'gate', 'no estimate') ~= nil", "no estimate: a plain hit, said in the journal")
+    # Gauge moved by hand: the pops stay where they are.
+    r = run("gauge moved, pops stay")
+    r.do("RH.db.offsets.markGauge = { 12, -30 }")  # as saved by the edit mode (placing is for out of combat)
+    r.do('STATE.targetCP = 5; Advance(0.1); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
+    r.expect(f"{FR}.shown and RH.modules.Console.core.pops.points[1][1] == 'BOTTOM'", "a gauge moved in edit mode: the pops keep their place")
 
     # 1.4.0: after the fight, each bleed's meter total beside the model's ticks (journal only).
     r = run("bleed check")
@@ -3385,7 +3410,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.4.1" not in read("Nightblade.toc"):
+    if "## Version: 1.4.2" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
