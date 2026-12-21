@@ -1,9 +1,9 @@
-"""Kill marks for RogueHUD's « Mise à mort »: Media/kill-skull.tga (the
+"""Kill marks for Nightblade's « Mise à mort »: Media/kill-skull.tga (the
 bleeds will kill) and Media/kill-exec.tga (Eviscerate kills). 64 x 64,
 bone / gold on a dark round plate, antialiased (4x4 supersampling)."""
 import numpy as np, sys, os
 from PIL import Image
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'RogueHUD', 'Media') + os.sep
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'Nightblade', 'Media') + os.sep
 N, S = 64, 4
 ys, xs = np.mgrid[0:N * S, 0:N * S]
 X = (xs + .5) / S; Y = (ys + .5) / S

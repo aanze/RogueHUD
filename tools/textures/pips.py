@@ -1,4 +1,4 @@
-"""Combo point pip textures for RogueHUD (Media/pip-*.tga).
+"""Combo point pip textures for Nightblade (Media/pip-*.tga).
 
 Each pip is 12 x 9 logical px in game; textures are drawn at 64 x 64 (power-of-two
 sides; the game stretches the image back onto the 12 x 9 pip), antialiased by 4x4
@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image
 import os, sys
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'RogueHUD', 'Media') + os.sep
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'Nightblade', 'Media') + os.sep
 W, H = 64, 64              # power-of-two sides (the game refuses other sizes); the pip is shown at 12 x 9
 S = 4                       # supersampling
 K = W / 12.0                # texture px per logical px, across

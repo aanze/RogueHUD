@@ -1,4 +1,4 @@
-"""Key shapes for the "Galet" style of RogueHUD's gamepad bars (Media/key-*.tga).
+"""Key shapes for the "Galet" style of Nightblade's gamepad bars (Media/key-*.tga).
 
 A slot is 32 x 32 logical px in game; textures are drawn at 64 x 64 (power-of-two
 sides, 2 texture px per logical px), white, antialiased by 4x4 supersampling,
@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 import os, sys
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'RogueHUD', 'Media') + os.sep
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'Nightblade', 'Media') + os.sep
 N, S = 64, 4
 K = N / 32.0                  # texture px per logical px
 

@@ -1,0 +1,9 @@
+<Bindings>
+	<Binding name="CLICK NightbladePoisonNext:LeftButton" header="NIGHTBLADE" category="ADDONS"/>
+	<Binding name="CLICK NightbladePoisonMH:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK NightbladePoisonOH:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK NightbladeLockpick:LeftButton" category="ADDONS"/>
+	<Binding name="NIGHTBLADE_ROTATION_TOGGLE" category="ADDONS">Nightblade_RotationToggle()</Binding>
+	<Binding name="NIGHTBLADE_ROTATION_NEXT" category="ADDONS">Nightblade_RotationNext()</Binding>
+	<Binding name="NIGHTBLADE_ROTATION_AUTO" category="ADDONS">Nightblade_RotationAuto()</Binding>
+</Bindings>

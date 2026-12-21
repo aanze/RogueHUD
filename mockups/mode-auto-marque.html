@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette mode auto et jauge de Marque de mort</title>
+<meta name="claude:search" content="Maquette interactive pour un addon de voleur sur WoW Forever. Une jauge de Marque de mort qui monte à chaque coup comme un compteur de combo, jusqu'à l'explosion. Un mode auto qui suggère la prochaine attaque et choisit le coup de grâce selon la vie restante, avec des situations à essayer. Un éditeur de priorités par spécialisation, Finesse, Combat ou Assassinat. Fond sombre, accents or et rouge.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #0d0f13; --bone: #ebe6dc; --mute: #8d919b; --gold: #e3bd5b; --blood: #c9473d;
+  --venom: #7cc26a; --steel: #7ea6d6; --line: rgba(235, 230, 220, .18);
+  --hud: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ink); color: var(--bone); font: 16px/1.55 var(--body); overflow-x: clip; }
+main { max-width: 1240px; margin: 0 auto; padding: 28px 18px 64px; }
+h1 { font: 600 40px/1.05 var(--hud); margin: 0 0 8px; }
+h2 { font: 600 28px/1.1 var(--hud); margin: 44px 0 4px; }
+h3 { font: 600 19px/1.2 var(--hud); margin: 18px 0 4px; color: var(--gold); }
+p { max-width: 72ch; margin: 6px 0; }
+.lead { color: var(--mute); }
+button { font: 600 16px/1 var(--hud); color: var(--bone); background: transparent; border: 1px solid var(--line); min-height: 44px; padding: 0 16px; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+button.go { background: var(--gold); color: #17130a; border-color: var(--gold); }
+button[aria-pressed="true"], button[aria-selected="true"] { border-color: var(--gold); color: var(--gold); background: rgba(227, 189, 91, .08); }
+.stage { margin-top: 16px; background:
+  radial-gradient(60% 50% at 40% 20%, rgba(214, 150, 96, .14), transparent 70%),
+  linear-gradient(#131924, #222734 45%, #16181d 46%, #0a0b0e); border: 1px solid var(--line); padding: 30px 16px; display: grid; place-items: center; gap: 18px; overflow: hidden; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 6px 28px; margin-top: 8px; }
+
+/* target block */
+.foe { width: min(100%, 420px); font-family: var(--hud); position: relative; }
+.foe .nm { display: flex; justify-content: space-between; font-size: 17px; margin-bottom: 3px; }
+.foe .nm span { color: var(--mute); }
+.foe.marked .nm { margin-bottom: 24px; }
+.hp { height: 28px; background: #1a1d24; border: 1px solid rgba(235, 230, 220, .3); position: relative; }
+.hp i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(#d2584c, #a8362e); transition: width .5s; }
+.hp b { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--gold); }
+.hp b::after { content: attr(data-t); position: absolute; top: -19px; left: 50%; transform: translateX(-50%); font: 600 12px/1 var(--hud); color: var(--gold); white-space: nowrap; }
+.hp b.late { background: var(--steel); }
+.hp b.late::after { color: var(--steel); top: auto; bottom: -19px; }
+
+/* Death Mark gauge */
+.dm { margin-top: 10px; opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .25s; }
+.dm.on { opacity: 1; transform: none; }
+.dm .top { display: flex; align-items: flex-end; gap: 10px; }
+.dm .lab { font: 600 15px/1 var(--hud); letter-spacing: .08em; color: var(--mute); padding-bottom: 5px; }
+.dm .tier { font: 700 15px/1 var(--hud); color: var(--gold); border: 1px solid rgba(227, 189, 91, .6); padding: 3px 7px; margin-bottom: 3px; }
+.dm .num { margin-left: auto; font: 700 44px/.9 var(--hud); color: var(--gold); text-shadow: 0 2px 0 #000, 0 0 18px rgba(227, 189, 91, .35); transform-origin: right bottom; }
+.dm .num small { font: 600 18px/1 var(--hud); color: var(--mute); margin-right: 4px; }
+.dm .num.pop { animation: pop .28s ease-out; }
+@keyframes pop { from { transform: scale(1.45); color: #fff; } to { transform: scale(1); } }
+.track { height: 16px; margin-top: 4px; background: #14161b; border: 1px solid rgba(235, 230, 220, .28); position: relative; transform: skewX(-14deg); }
+.track .ghost { position: absolute; inset: 0 auto 0 0; background: repeating-linear-gradient(-45deg, rgba(227, 189, 91, .28) 0 4px, transparent 4px 8px); transition: width .3s; }
+.track .fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #8f2f28, #c9473d 45%, #e3bd5b); transition: width .22s cubic-bezier(.2, 1.4, .4, 1); }
+.track .fill::after { content: ""; position: absolute; top: -3px; bottom: -3px; right: -2px; width: 4px; background: #fff; opacity: 0; }
+.track .fill.hit::after { animation: edge .3s ease-out; }
+@keyframes edge { from { opacity: 1; box-shadow: 0 0 14px 4px rgba(255, 240, 200, .9); } to { opacity: 0; } }
+.track s { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(13, 15, 19, .8); }
+.dm .meta { display: flex; justify-content: space-between; font: 500 13px/1 var(--hud); color: var(--mute); margin-top: 5px; }
+.clock { height: 2px; background: var(--steel); margin-top: 4px; transform-origin: left; }
+.plus { position: absolute; right: 124px; font: 600 16px/1 var(--hud); color: #f3e4b8; pointer-events: none; animation: rise 1s ease-out forwards; white-space: nowrap; }
+@keyframes rise { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-20px); } }
+.boom { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); font: 700 76px/1 var(--hud); color: var(--gold); text-shadow: 0 3px 0 #000, 0 0 30px rgba(227, 189, 91, .7); pointer-events: none; opacity: 0; white-space: nowrap; }
+.boom small { display: block; font: 600 16px/1.4 var(--hud); letter-spacing: .14em; color: var(--bone); text-align: center; }
+.boom.go { animation: boom 1.8s ease-out forwards; }
+@keyframes boom { 0% { opacity: 0; transform: translate(-50%, -50%) scale(2.4); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -70%) scale(1); } }
+.shake { animation: shake .35s; }
+@keyframes shake { 20% { transform: translateX(-5px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); } }
+@media (prefers-reduced-motion: reduce) { .dm .num.pop, .track .fill.hit::after, .shake { animation: none; } .track .fill { transition: none; } }
+
+/* auto mode */
+.core { display: grid; justify-items: center; gap: 6px; font-family: var(--hud); }
+.core .sp { font-size: 19px; }
+.slot { width: 64px; height: 64px; border: 2px solid var(--bone); display: grid; place-items: center; font: 700 20px/1 var(--hud); background: #1a1d24; position: relative; }
+.slot.kill { border-color: var(--blood); box-shadow: 0 0 16px rgba(201, 71, 61, .6); }
+.slot .drain { position: absolute; left: 2px; bottom: 2px; height: 2px; width: 60%; background: var(--gold); }
+.pips { display: flex; gap: 4px; }
+.pips i { width: 22px; height: 7px; background: #2a2e37; transform: skewX(-18deg); }
+.pips i.on { background: var(--gold); } .pips.full i.on { background: var(--blood); }
+.why { font: 400 15px/1.4 var(--body); color: var(--bone); text-align: center; max-width: 46ch; min-height: 3em; }
+.mode { font: 600 14px/1 var(--hud); color: var(--mute); border: 1px solid var(--line); padding: 5px 9px; }
+.mode.auto { color: var(--venom); border-color: rgba(124, 194, 106, .6); }
+.fx { display: flex; gap: 5px; min-height: 26px; }
+.fx span { font: 600 12px/1 var(--hud); border: 1px solid rgba(201, 71, 61, .7); color: #f08277; padding: 6px 6px; }
+
+/* priorities */
+.win { width: 100%; max-width: 940px; background: rgba(12, 14, 19, .95); border: 1px solid rgba(227, 189, 91, .45); font-family: var(--hud); }
+.title { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.title b { font-size: 22px; font-weight: 600; }
+.title span { color: var(--mute); font-size: 15px; margin-left: auto; }
+.specs { display: flex; border-bottom: 1px solid var(--line); }
+.specs button { flex: 1; border: 0; border-bottom: 2px solid transparent; color: var(--mute); background: transparent; }
+.specs button[aria-selected="true"] { color: var(--bone); border-bottom-color: var(--gold); background: transparent; }
+.body { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; padding: 16px; }
+@media (max-width: 760px) { .body { grid-template-columns: minmax(0, 1fr); } }
+.tested { font-size: 15px; margin: 0 0 10px; color: var(--venom); }
+.tested.no { color: var(--gold); }
+.rows { display: grid; gap: 4px; }
+.row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; border: 1px solid var(--line); background: rgba(235, 230, 220, .03); padding: 6px 10px; min-height: 44px; }
+.row .n { color: var(--mute); font-size: 15px; }
+.row .s { font-size: 17px; }
+.row .c { font: 500 14px/1.2 var(--hud); color: var(--steel); border: 1px solid rgba(126, 166, 214, .5); padding: 5px 8px; text-align: right; }
+.row.smart { border-color: rgba(227, 189, 91, .7); background: rgba(227, 189, 91, .07); grid-template-columns: 22px minmax(0, 1fr); }
+.row.smart .s { color: var(--gold); }
+.row.smart ol { grid-column: 2; margin: 2px 0 2px; padding-left: 18px; font: 400 14px/1.45 var(--body); color: var(--bone); }
+.side { border: 1px solid var(--line); background: rgba(9, 11, 15, .6); padding: 12px; }
+.side h4 { font: 600 15px/1.2 var(--hud); color: var(--mute); margin: 0 0 8px; letter-spacing: .02em; }
+.side ul { margin: 0 0 12px; padding-left: 18px; font: 400 14px/1.5 var(--body); }
+.side .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Nightblade : mode auto et jauge de Marque de mort</h1>
+<p class="lead">Trois écrans à valider avant d'écrire le code : la jauge qui monte pendant la Marque de mort, le mode auto qui choisit la prochaine attaque, et l'éditeur de priorités ouvert aux trois spécialisations. Les chiffres sont des exemples.</p>
+
+<h2>1. La jauge de Marque de mort</h2>
+<p class="lead">Elle apparaît sous la barre de la cible quand tu poses la marque, et monte à chaque coup, tic de saignement et frappe blanche. À la fin des 6 secondes, le vrai chiffre du jeu éclate.</p>
+<div class="stage" id="dmStage">
+  <div class="foe" id="foe1">
+    <div class="nm"><b>Ogre de Cognepierre</b><span>élite · 48</span></div>
+    <div class="hp"><i id="hp1" style="width:74%"></i></div>
+    <div class="dm" id="dm">
+      <div class="top"><span class="lab">MARQUE DE MORT</span><span class="tier" id="tier">I</span><span class="num" id="num"><small>≈</small><span id="numv">0</span></span></div>
+      <div class="track"><span class="ghost" id="ghost"></span><span class="fill" id="fill"></span><s style="left:25%"></s><s style="left:50%"></s><s style="left:75%"></s></div>
+      <div class="clock" id="clock"></div>
+      <div class="meta"><span id="left">6,0 s</span><span>plafond 2 400 à 5 points</span></div>
+    </div>
+    <div class="boom" id="boom"><span id="boomv">2 140</span><small>MARQUE DE MORT</small></div>
+  </div>
+  <div class="bar"><button class="go" id="play">Poser la marque</button><button id="capped" aria-pressed="false">Variante : plafond atteint</button></div>
+</div>
+<div class="cols">
+  <div><h3>Ce qu'on voit</h3><p>La partie pleine : ce qui est déjà engrangé. La partie hachurée : ce que tes saignements et tes frappes blanches ajouteront encore d'ici la fin. Les crans I, II, III et MAX marquent les quarts du plafond.</p></div>
+  <div><h3>D'où viennent les chiffres</h3><p>Le jeu cache les montants en combat. La jauge affiche donc une estimation, marquée « ≈ » : tes moyennes par sort, apprises après chaque combat. Le chiffre de l'explosion, lui, est le vrai.</p></div>
+  <div><h3>Réglages prévus</h3><p>Afficher ou non, taille, place (sous la cible ou près de la case du centre), secousse à l'explosion. Rien de nouveau à mesurer en jeu : l'addon calcule déjà cette estimation pour la tranche de saignement.</p></div>
+</div>
+
+<h2>2. Le mode auto</h2>
+<p class="lead">La case du centre propose toujours la meilleure attaque du moment, d'après tes priorités. Choisis une situation.</p>
+<div class="stage">
+  <div class="foe marked">
+    <div class="nm"><b>Ogre de Cognepierre</b><span id="hpTxt">80 %</span></div>
+    <div class="hp"><i id="hp2" style="width:80%"></i><b id="mEv" data-t="Évis tue" style="left:12%"></b><b class="late" id="mDm" data-t="trop tard pour la marque" style="left:24%"></b></div>
+    <div class="fx" id="fx" style="margin-top:22px"></div>
+  </div>
+  <div class="core">
+    <span class="sp" id="spName">Hémorragie</span>
+    <div class="slot" id="slot">HÉ</div>
+    <div class="pips" id="pips"></div>
+    <span class="mode" id="mode">Fondre · séquence</span>
+  </div>
+  <p class="why" id="why"></p>
+  <div class="bar" id="scen"></div>
+</div>
+<div class="cols">
+  <div><h3>Le coup de grâce intelligent</h3><p>À 5 points : Rupture s'il n'y en a pas, Marque de mort si un saignement est déjà posé, Éviscération sinon. Je compare aussi les dégâts estimés de chacun.</p></div>
+  <div><h3>Selon la vie restante</h3><p>Sous le repère or, Éviscération tue : elle prend la case. Sous le repère bleu, la cible mourra avant la fin de la marque : Éviscération aussi. La vie est cachée en combat ; c'est l'affichage qui tranche, comme pour le crâne actuel.</p></div>
+  <div><h3>Le relais</h3><p>Si tu lances deux sorts hors de ta séquence, ou si elle se termine, le mode auto reprend la case jusqu'à la fin du combat. Une étiquette verte le signale.</p></div>
+</div>
+
+<h2>3. Les priorités, par spécialisation</h2>
+<p class="lead">Une liste lue de haut en bas : la première ligne dont la condition est vraie et dont le sort est prêt gagne la case.</p>
+<div class="stage">
+  <div class="win">
+    <div class="title"><b>Réglages › Rotation › Priorités</b><span>hors combat</span></div>
+    <div class="specs" role="tablist" id="specs">
+      <button role="tab" aria-selected="true" data-s="fin">Finesse</button>
+      <button role="tab" aria-selected="false" data-s="cbt">Combat</button>
+      <button role="tab" aria-selected="false" data-s="ass">Assassinat</button>
+    </div>
+    <div class="body">
+      <div><p class="tested" id="tested"></p><div class="rows" id="rows"></div></div>
+      <div class="side">
+        <h4>AJOUTER UNE LIGNE</h4>
+        <ul><li>Le sort : choisi dans ton grimoire, tous les sorts que ton personnage connaît.</li></ul>
+        <h4>CONDITIONS DISPONIBLES</h4>
+        <ul>
+          <li>toujours · en camouflage</li>
+          <li>à N points ou plus · sous N points</li>
+          <li>mon effet X est absent, ou actif</li>
+          <li>dans les N s après le sort Y</li>
+          <li>quand le jeu rend le sort utilisable</li>
+          <li>la cible vivra moins de N s</li>
+          <li>seul, ou en groupe</li>
+        </ul>
+        <h4>ENTRE AMIS</h4>
+        <div class="acts"><button>Copier le code</button><button>Coller un code</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="cols">
+  <div><h3>Pour un ami Combat ou Assassinat</h3><p>Il part du modèle de sa spécialisation et le corrige. Ses sorts viennent de son grimoire, je n'ai pas à les connaître d'avance.</p></div>
+  <div><h3>Les effets suivis</h3><p>« Mon effet X » est un minuteur lancé sur ton propre sort. Sa durée est lue dans la description du sort, et reste modifiable.</p></div>
+  <div><h3>Ce qui reste Finesse</h3><p>La jauge de Marque de mort, la fenêtre de Garrot et l'estimation des saignements connaissent la mécanique en détail. Les autres spécialisations ont les mêmes outils, sans ces calculs fins.</p></div>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, " ");
+
+/* ---- Death Mark gauge ---- */
+const CAP = 2400, DUR = 6;
+const HITS = [[.4, 150, "Hémorragie"], [1.0, 55, "frappe"], [1.5, 190, "Garrot ×2"], [2.0, 260, "Rupture ×2"], [2.3, 120, "Shank"],
+              [3.0, 55, "frappe"], [3.4, 150, "Hémorragie"], [4.0, 260, "Rupture ×2"], [4.5, 190, "Garrot ×2"], [5.0, 210, "Frappe fantomatique"],
+              [5.5, 150, "Hémorragie"], [5.9, 260, "Rupture ×2"]];
+const SURE = k => k === "frappe" || k.includes("×2");
+let run = null, boost = 1;
+function tierOf(v) { const q = v / CAP; return q >= 1 ? "MAX" : q >= .75 ? "III" : q >= .5 ? "II" : "I"; }
+function play() {
+  if (run) cancelAnimationFrame(run.raf);
+  const dm = $("dm"), t0 = performance.now(); let done = 0, banked = 0;
+  $("boom").classList.remove("go"); dm.classList.add("on"); $("play").disabled = true;
+  $("fill").style.width = "0%"; $("numv").textContent = "0"; $("tier").textContent = "I";
+  const step = now => {
+    const t = (now - t0) / 1000;
+    while (done < HITS.length && HITS[done][0] <= t) {
+      const h = HITS[done++]; banked = Math.min(CAP, banked + h[1] * boost);
+      $("fill").style.width = banked / CAP * 100 + "%";
+      $("numv").textContent = fmt(banked); $("tier").textContent = tierOf(banked);
+      for (const [el, cls] of [[$("num"), "pop"], [$("fill"), "hit"]]) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+      const p = document.createElement("span"); p.className = "plus"; p.textContent = "+" + fmt(h[1] * boost) + " " + h[2];
+      p.style.top = (done % 2 ? 86 : 70) + "px"; $("foe1").append(p); setTimeout(() => p.remove(), 1000);
+    }
+    let coming = 0; for (let i = done; i < HITS.length; i++) if (SURE(HITS[i][2])) coming += HITS[i][1] * boost;
+    $("ghost").style.width = Math.min(100, (banked + coming) / CAP * 100) + "%";
+    const left = Math.max(0, DUR - t);
+    $("left").textContent = left.toFixed(1).replace(".", ",") + " s";
+    $("clock").style.transform = "scaleX(" + left / DUR + ")";
+    if (t < DUR) { run = { raf: requestAnimationFrame(step) }; return; }
+    dm.classList.remove("on");
+    $("boomv").textContent = fmt(banked * 1.04); $("boom").classList.add("go");
+    $("hp1").style.width = "38%"; $("foe1").classList.remove("shake"); void $("foe1").offsetWidth; $("foe1").classList.add("shake");
+    setTimeout(() => { $("hp1").style.width = "74%"; $("play").disabled = false; }, 2200);
+    run = null;
+  };
+  run = { raf: requestAnimationFrame(step) };
+}
+$("play").addEventListener("click", play);
+$("capped").addEventListener("click", e => { boost = boost === 1 ? 1.5 : 1; e.currentTarget.setAttribute("aria-pressed", boost > 1 ? "true" : "false"); });
+
+/* ---- auto mode scenarios ---- */
+const SCEN = [
+  { b: "Camouflée", hp: 100, cp: 0, ab: "CB", sp: "Coup bas", fx: [], mode: "Fondre · séquence", why: "Première étape de ta séquence d'ouverture." },
+  { b: "Frappe prête", hp: 92, cp: 1, ab: "FF", sp: "Frappe fantomatique", fx: [], mode: "Auto · Finesse", auto: 1, why: "Elle est prête : un point de plus, et elle ouvre la fenêtre de Garrot." },
+  { b: "Fenêtre de Garrot", hp: 88, cp: 2, ab: "GA", sp: "Garrot", fx: [], drain: 1, mode: "Auto · Finesse", auto: 1, why: "Frappe fantomatique vient de toucher : Garrot est utilisable pendant 7 s." },
+  { b: "5 points, rien de posé", hp: 80, cp: 5, ab: "RU", sp: "Rupture", fx: ["Garrot 12 s"], mode: "Auto · Finesse", auto: 1, why: "Pas de Rupture sur la cible, et elle vivra plus de 8 s : Rupture par-dessus Garrot." },
+  { b: "5 points, saignements posés", hp: 60, cp: 5, ab: "MM", sp: "Marque de mort", fx: ["Garrot 6 s", "Rupture 13 s"], mode: "Auto · Finesse", auto: 1, why: "Deux saignements posés. Explosion estimée ≈ 2 050, contre ≈ 900 pour Éviscération." },
+  { b: "5 points, cible à 18 %", hp: 18, cp: 5, ab: "ÉV", sp: "Éviscération", fx: ["Rupture 9 s"], mode: "Auto · Finesse", auto: 1, why: "Elle mourra avant la fin de la marque : Éviscération tout de suite." },
+  { b: "3 points, Évis tue", hp: 9, cp: 3, ab: "ÉV", sp: "Éviscération", fx: ["Rupture 4 s"], kill: 1, mode: "Auto · Finesse", auto: 1, why: "Éviscération la tue maintenant, même à 3 points." },
+  { b: "Séquence ignorée", hp: 70, cp: 2, ab: "HÉ", sp: "Hémorragie", fx: ["Garrot 10 s"], mode: "Fondre → auto", auto: 1, why: "Deux sorts lancés hors de la séquence : le mode auto prend le relais jusqu'à la fin du combat." }
+];
+function scen(i) {
+  const s = SCEN[i];
+  $("hp2").style.width = s.hp + "%"; $("hpTxt").textContent = s.hp + " %";
+  $("spName").textContent = s.sp;
+  const slot = $("slot"); slot.textContent = s.ab; slot.className = "slot" + (s.kill ? " kill" : "");
+  if (s.drain) { const d = document.createElement("span"); d.className = "drain"; slot.append(d); }
+  const pips = $("pips"); pips.replaceChildren(); pips.className = "pips" + (s.cp === 5 ? " full" : "");
+  for (let k = 1; k <= 5; k++) { const p = document.createElement("i"); if (k <= s.cp) p.className = "on"; pips.append(p); }
+  const fx = $("fx"); fx.replaceChildren(); s.fx.forEach(t => { const e = document.createElement("span"); e.textContent = t; fx.append(e); });
+  $("mode").textContent = s.mode; $("mode").className = "mode" + (s.auto ? " auto" : "");
+  $("why").textContent = s.why;
+  document.querySelectorAll("#scen button").forEach((b, k) => b.setAttribute("aria-pressed", k === i ? "true" : "false"));
+}
+SCEN.forEach((s, i) => { const b = document.createElement("button"); b.textContent = s.b; b.addEventListener("click", () => scen(i)); $("scen").append(b); });
+scen(4);
+
+/* ---- priorities ---- */
+const SMART = { fin: ["Rupture, s'il n'y en a pas et si la cible vivra plus de 8 s", "Marque de mort, si un saignement est posé et si la cible vivra plus de 6 s", "Éviscération sinon", "Éviscération à tout moment si elle tue"],
+                cbt: ["Rupture, si la cible vivra plus de 12 s", "Éviscération sinon", "Éviscération à tout moment si elle tue"],
+                ass: ["Rupture, s'il n'y en a pas et si la cible vivra plus de 8 s", "Éviscération sinon", "Éviscération à tout moment si elle tue"] };
+const PRIO = {
+  fin: { ok: true, t: "Modèle Finesse : celui que tu joues, testé en jeu.",
+    rows: [["Garrot", "dans les 7 s après Frappe fantomatique"], ["Frappe fantomatique", "dès qu'elle est prête"], ["SMART", "à 5 points"], ["Shank", "dès qu'il est prêt"], ["Hémorragie", "sinon"]] },
+  cbt: { ok: false, t: "Modèle Combat : point de départ, jamais testé en jeu. À corriger par celui qui le joue.",
+    rows: [["Débiter", "mon effet Débiter est absent, à 2 points ou plus"], ["Riposte", "quand le jeu la rend utilisable"], ["SMART", "à 5 points"], ["Attaque pernicieuse", "sinon"]] },
+  ass: { ok: false, t: "Modèle Assassinat : point de départ, jamais testé en jeu. À corriger par celui qui le joue.",
+    rows: [["Débiter", "mon effet Débiter est absent, à 2 points ou plus"], ["Sang-froid", "à 5 points, dès qu'il est prêt"], ["SMART", "à 5 points"], ["Estropier", "sinon"]] }
+};
+function prio(s) {
+  const d = PRIO[s], rows = $("rows"); rows.replaceChildren();
+  $("tested").textContent = d.t; $("tested").className = "tested" + (d.ok ? "" : " no");
+  d.rows.forEach((r, i) => {
+    const row = document.createElement("div"), n = document.createElement("span"), sp = document.createElement("span");
+    n.className = "n"; n.textContent = i + 1; sp.className = "s";
+    if (r[0] === "SMART") {
+      row.className = "row smart"; sp.textContent = "Coup de grâce intelligent · " + r[1];
+      const ol = document.createElement("ol"); SMART[s].forEach(t => { const li = document.createElement("li"); li.textContent = t; ol.append(li); });
+      row.append(n, sp, ol);
+    } else {
+      row.className = "row"; sp.textContent = r[0];
+      const c = document.createElement("span"); c.className = "c"; c.textContent = r[1]; row.append(n, sp, c);
+    }
+    rows.append(row);
+  });
+}
+$("specs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#specs button").forEach(x => x.setAttribute("aria-selected", x === b ? "true" : "false"));
+  prio(b.dataset.s);
+});
+prio("fin");
+</script>
+</body>
+</html>

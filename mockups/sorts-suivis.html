@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette sorts suivis depuis le grimoire</title>
+<meta name="claude:search" content="Maquette d'une page de réglages pour un addon de voleur sur WoW Forever : la liste des sorts suivis est lue dans le grimoire du personnage au lieu d'être écrite dans l'addon. Chaque sort à temps de recharge reçoit un niveau (à lancer, à savoir, rangée seule, ignoré). Un sélecteur montre le résultat pour Finesse, Combat et Assassinat. Fond sombre, accents or.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #0d0f13; --bone: #ebe6dc; --mute: #8d919b; --gold: #e3bd5b; --blood: #c9473d;
+  --venom: #7cc26a; --steel: #7ea6d6; --line: rgba(235, 230, 220, .18);
+  --hud: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ink); color: var(--bone); font: 16px/1.55 var(--body); overflow-x: clip; }
+main { max-width: 1240px; margin: 0 auto; padding: 28px 18px 64px; }
+h1 { font: 600 40px/1.05 var(--hud); margin: 0 0 8px; }
+h3 { font: 600 19px/1.2 var(--hud); margin: 18px 0 4px; color: var(--gold); }
+p { max-width: 72ch; margin: 6px 0; }
+.lead { color: var(--mute); }
+.stage { margin-top: 20px; background:
+  radial-gradient(60% 50% at 40% 20%, rgba(214, 150, 96, .14), transparent 70%),
+  linear-gradient(#131924, #222734 45%, #16181d 46%, #0a0b0e); border: 1px solid var(--line); padding: 26px 16px; display: grid; place-items: center; }
+.win { width: 100%; max-width: 900px; background: rgba(12, 14, 19, .95); border: 1px solid rgba(227, 189, 91, .45); font-family: var(--hud); }
+.title { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.title b { font-size: 22px; font-weight: 600; }
+.title span { color: var(--mute); font-size: 15px; margin-left: auto; }
+.specs { display: flex; border-bottom: 1px solid var(--line); }
+.specs button { flex: 1; font: 600 16px/1 var(--hud); color: var(--mute); background: transparent; border: 0; min-height: 44px; cursor: pointer; border-bottom: 2px solid transparent; }
+.specs button[aria-selected="true"] { color: var(--bone); border-bottom-color: var(--gold); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.body { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 18px; padding: 16px; }
+@media (max-width: 760px) { .body { grid-template-columns: minmax(0, 1fr); } }
+.found { font-size: 15px; color: var(--venom); margin: 0 0 10px; }
+.rows { display: grid; gap: 4px; }
+.row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: center; border: 1px solid var(--line); background: rgba(235, 230, 220, .03); padding: 5px 8px; min-height: 44px; }
+.row.new { border-color: rgba(124, 194, 106, .55); }
+.ico { width: 30px; height: 30px; border: 1px solid rgba(235, 230, 220, .35); display: grid; place-items: center; font: 700 13px/1 var(--hud); color: var(--mute); background: #1a1d24; }
+.name { font-size: 17px; }
+.name small { display: block; color: var(--mute); font: 400 13px/1.2 var(--body); }
+.lvl { font: 600 14px/1 var(--hud); padding: 6px 9px; border: 1px solid var(--line); color: var(--mute); white-space: nowrap; }
+.lvl.cast { color: #17130a; background: var(--gold); border-color: var(--gold); }
+.lvl.know { color: var(--steel); border-color: rgba(126, 166, 214, .6); }
+.lvl.rowonly { color: var(--bone); }
+.preview { border: 1px solid var(--line); background: rgba(9, 11, 15, .6); padding: 12px; }
+.preview h4 { font: 600 15px/1.2 var(--hud); color: var(--mute); margin: 0 0 8px; letter-spacing: .02em; }
+.cdrow { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.cdrow .ico.core { width: 44px; height: 44px; border-color: var(--gold); color: var(--gold); font-size: 15px; }
+.cdrow .ico.cool { color: var(--blood); border-color: rgba(201, 71, 61, .6); }
+.note { font: 400 14px/1.4 var(--body); color: var(--mute); margin-top: 10px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 6px 28px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Sorts suivis : lus dans le grimoire</h1>
+<p class="lead">Aujourd'hui l'addon suit dix-neuf sorts écrits à la main, ceux d'une voleuse Finesse. Proposition : il lit le grimoire du personnage et propose tout sort à temps de recharge. Les noms de sorts ci-dessous sont des exemples ; la liste réelle vient du jeu.</p>
+<div class="stage">
+  <div class="win">
+    <div class="title"><b>Réglages › Conseils › Sorts suivis</b><span>hors combat</span></div>
+    <div class="specs" role="tablist" id="specs">
+      <button role="tab" aria-selected="true" data-s="fin">Finesse</button>
+      <button role="tab" aria-selected="false" data-s="cbt">Combat</button>
+      <button role="tab" aria-selected="false" data-s="ass">Assassinat</button>
+    </div>
+    <div class="body">
+      <div>
+        <p class="found" id="found"></p>
+        <div class="rows" id="rows"></div>
+      </div>
+      <div class="preview">
+        <h4>RANGÉE DES TEMPS DE RECHARGE, EN COMBAT</h4>
+        <div class="cdrow" id="cdrow"></div>
+        <p class="note" id="note"></p>
+        <h4 style="margin-top:14px">LÉGENDE</h4>
+        <p class="note"><span class="lvl cast">à lancer</span> remplit la case du centre quand le sort est prêt.<br><br><span class="lvl know">à savoir</span> petite icône « prêt » pendant 3 s.<br><br><span class="lvl rowonly">rangée</span> visible dans la rangée, sans rappel.<br><br><span class="lvl">ignoré</span> jamais affiché.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="cols">
+  <div>
+    <h3>Ce que ça change</h3>
+    <p>Plus de liste à tenir à jour à chaque patch : un sort appris apparaît seul, bordé de vert, avec le niveau « rangée ». Les trois spécialisations sont servies sans que j'aie à connaître leurs sorts à l'avance.</p>
+  </div>
+  <div>
+    <h3>Ce que ça demande</h3>
+    <p>Lire le grimoire hors combat et garder les sorts qui ont un temps de recharge. Remplacer les dix clés fixes des rappels par des identifiants de sort. Tes réglages actuels sont repris tels quels.</p>
+  </div>
+  <div>
+    <h3>Ce qui reste écrit à la main</h3>
+    <p>Les saignements et l'estimation de mort, les fenêtres propres à un talent (Garrot après Frappe fantomatique), et les modèles de rotation. Ceux-là demandent de connaître la mécanique.</p>
+  </div>
+</div>
+</main>
+<script>
+const DATA = {
+  fin: { found: "14 sorts à temps de recharge trouvés dans ton grimoire.", note: "Ce que tu as aujourd'hui, inchangé.",
+    rows: [["CP", "Coup de pied", "10 s", "know"], ["AP", "Aiguillon perfide", "20 s", "know"], ["SH", "Shank", "6 s", "cast"],
+           ["FF", "Frappe fantomatique", "20 s", "cast"], ["SU", "Suriner", "10 s", "know"], ["ÉV", "Évasion", "5 min", "know"],
+           ["DI", "Disparition", "5 min", "know"], ["PR", "Préparation", "10 min · appris hier", "rowonly", true], ["SP", "Sprint", "5 min", "off"]] },
+  cbt: { found: "13 sorts à temps de recharge trouvés dans ton grimoire.", note: "Une voleuse Combat voit ses propres sorts, sans réglage.",
+    rows: [["CP", "Coup de pied", "10 s", "know"], ["PA", "Poussée d'adrénaline", "5 min", "cast"], ["DL", "Déluge de lames", "2 min", "cast"],
+           ["RI", "Riposte", "6 s", "cast"], ["AP", "Aiguillon perfide", "20 s", "know"], ["SU", "Suriner", "10 s", "know"],
+           ["ÉV", "Évasion", "5 min", "know"], ["DI", "Disparition", "5 min", "know"], ["SP", "Sprint", "5 min", "rowonly"]] },
+  ass: { found: "12 sorts à temps de recharge trouvés dans ton grimoire.", note: "Sang froid se place seul dans la rangée.",
+    rows: [["CP", "Coup de pied", "10 s", "know"], ["SF", "Sang froid", "3 min", "cast"], ["AP", "Aiguillon perfide", "20 s", "know"],
+           ["SU", "Suriner", "10 s", "know"], ["ÉV", "Évasion", "5 min", "know"], ["DI", "Disparition", "5 min", "know"],
+           ["CÉ", "Cécité", "5 min", "rowonly"], ["SP", "Sprint", "5 min", "off"]] }
+};
+const LABEL = { cast: "à lancer", know: "à savoir", rowonly: "rangée", off: "ignoré" };
+function draw(s) {
+  const d = DATA[s];
+  document.getElementById("found").textContent = d.found;
+  document.getElementById("note").textContent = d.note;
+  const rows = document.getElementById("rows"), cd = document.getElementById("cdrow");
+  rows.replaceChildren(); cd.replaceChildren();
+  const core = document.createElement("span"); core.className = "ico core"; core.textContent = "DÉ"; core.title = "Débiter"; cd.append(core);
+  d.rows.forEach((r, i) => {
+    const row = document.createElement("div"); row.className = "row" + (r[4] ? " new" : "");
+    const ico = document.createElement("span"); ico.className = "ico"; ico.textContent = r[0];
+    const name = document.createElement("span"); name.className = "name"; name.textContent = r[1];
+    const small = document.createElement("small"); small.textContent = r[2]; name.append(small);
+    const lvl = document.createElement("span"); lvl.className = "lvl " + (r[3] === "off" ? "" : r[3]); lvl.textContent = LABEL[r[3]];
+    row.append(ico, name, lvl); rows.append(row);
+    if (r[3] !== "off") { const c = document.createElement("span"); c.className = "ico" + (i % 3 === 1 ? " cool" : ""); c.textContent = r[0]; c.title = r[1]; cd.append(c); }
+  });
+}
+document.getElementById("specs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#specs button").forEach(x => x.setAttribute("aria-selected", x === b ? "true" : "false"));
+  draw(b.dataset.s);
+});
+draw("fin");
+</script>
+</body>
+</html>

@@ -1,8 +1,8 @@
-# RogueHUD
+# Nightblade
 
 A single player / target block for the **rogue** on **WoW Forever** (interface 16001), designed for gamepad play: everything worth watching in combat, in one place.
 
-> Personal project under active development. The name is provisional.
+> Personal project under active development, shared with a few friends. Formerly named RogueHUD (renamed in 1.2.0).
 
 ## What the addon does
 
@@ -15,14 +15,14 @@ A single player / target block for the **rogue** on **WoW Forever** (interface 1
 - **Incoming heals and shields** on the bars, bandages and food included.
 - **Utilities**: weapon poisons in one click, quick lockpicking of boxes (unlock, open and loot in one click).
 - **Gamepad**: the game's gamepad bars drawn in the same style, and an embedded copy of Backhand for the paddle slots when the standalone addon is not enabled.
-- **Edit mode** to move each element, and a settings window organised in tabs (`/rhud`).
-- **Languages**: English by default; French is available through the Language setting or `/rhud lang fr` (then `/reload`).
+- **Edit mode** to move each element, and a settings window organised in tabs (`/nb`).
+- **Languages**: English by default; French is available through the Language setting or `/nb lang fr` (then `/reload`).
 
 ## Installation
 
-Copy the `RogueHUD` folder into `World of Warcraft/_forever_/Interface/AddOns/`, then `/reload`.
+Copy the `Nightblade` folder into `World of Warcraft/_forever_/Interface/AddOns/`, then `/reload`.
 
-Commands: `/rhud` (settings), `/rhud test` (preview), `/rhud rotation on|off|next|auto on|off`, `/rhud lang en|fr`.
+Commands: `/nb` (settings), `/nb test` (preview), `/nb rotation on|off|next|auto on|off`, `/nb lang en|fr`.
 
 ## Client constraints
 
@@ -32,14 +32,14 @@ In combat, WoW Forever "seals" most values (health, energy, auras, damage amount
 
 | Folder | Contents |
 |---|---|
-| `RogueHUD/` | the addon |
-| `RogueHUD_tests/` | offline test bench (`python RogueHUD_tests/run_test.py`, requires `lupa`) |
+| `Nightblade/` | the addon |
+| `Nightblade_tests/` | offline test bench (`python Nightblade_tests/run_test.py`, requires `lupa`) |
 | `RogueProbe/` | small probe addon used to measure what the client lets addons read |
 | `tools/textures/` | scripts that generate the textures (`Media/*.tga`) |
 | `mockups/` | HTML mockups of the screens |
 
 ## Licence and credits
 
-GPL-3.0-or-later, see [RogueHUD/LICENSE](RogueHUD/LICENSE).
+GPL-3.0-or-later, see [Nightblade/LICENSE](Nightblade/LICENSE).
 
-The bleed and execute calculations are adapted from **UsefulPlatesAndTooltips / DoesItDiePlus** by Ironship (GPL-3.0-or-later), itself derived from **Does It Die** by Joe Greive (MIT). The shields and incoming-heals display follow the same addon's ShieldsInfo and HealPrediction modules. The bar animation is inspired by **SmoothAnimatedBars** by Jordan (MIT), whose approach the bandage / food heal watermark also follows. The paddle slots run an embedded copy of **Backhand** by SillyNameRandomNumber (MIT, notice kept in `RogueHUD/Backhand/LICENSE`). Details in [RogueHUD/CREDITS.md](RogueHUD/CREDITS.md).
+The bleed and execute calculations are adapted from **UsefulPlatesAndTooltips / DoesItDiePlus** by Ironship (GPL-3.0-or-later), itself derived from **Does It Die** by Joe Greive (MIT). The shields and incoming-heals display follow the same addon's ShieldsInfo and HealPrediction modules. The bar animation is inspired by **SmoothAnimatedBars** by Jordan (MIT), whose approach the bandage / food heal watermark also follows. The paddle slots run an embedded copy of **Backhand** by SillyNameRandomNumber (MIT, notice kept in `Nightblade/Backhand/LICENSE`). Details in [Nightblade/CREDITS.md](Nightblade/CREDITS.md).

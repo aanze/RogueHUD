@@ -2,7 +2,7 @@ from PIL import Image, ImageDraw
 import os, numpy as np
 import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace('\\', '/')
-D = ROOT + '/RogueHUD/Media/'
+D = ROOT + '/Nightblade/Media/'
 SP = os.path.join(tempfile.gettempdir(), 'roguehud-tex').replace('\\', '/') + '/'
 os.makedirs(SP, exist_ok=True)
 names = sorted(f for f in os.listdir(D) if f.endswith('.tga'))

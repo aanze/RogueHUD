@@ -5,7 +5,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SP = os.path.join(tempfile.gettempdir(), 'roguehud-tex').replace('\\', '/') + '/'
 os.makedirs(SP, exist_ok=True)
 SRC = ROOT + '/mockups/barres-variantes.html'
-OUT = ROOT + '/RogueHUD/Media/'
+OUT = ROOT + '/Nightblade/Media/'
 EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 s = open(SRC, encoding='utf-8').read()
 def sym(i):

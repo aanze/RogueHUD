@@ -1,0 +1,62 @@
+## Interface: 16001
+## Title: Nightblade
+## Notes: Single player / target block for rogues (WoW Forever)
+## Notes-frFR: Bloc unique joueur / cible pour voleur (WoW Forever)
+## Version: 1.2.0
+## X-License: GPL-3.0-or-later
+## SavedVariables: NightbladeDB, Nightblade_BackhandDB
+## SavedVariablesPerCharacter: NightbladeCharDB, Nightblade_BackhandCharDB
+## OptionalDeps: UsefulPlatesAndTooltips, Backhand, RogueHUD
+
+Locale.lua
+Locales\fr_options.lua
+Locales\fr_hud.lua
+Locales\fr_kill.lua
+Locales\fr_misc.lua
+Core.lua
+Diag.lua
+Console.lua
+Bars.lua
+Skin.lua
+Backhand\_Guard.lua
+Backhand\Core.lua
+Backhand\Database.lua
+Backhand\ActionStorage.lua
+Backhand\PageNavigation.lua
+Backhand\Buttons.lua
+Backhand\FocusRouting.lua
+Backhand\Layers.lua
+Backhand\Stances.lua
+Backhand\RawInput.lua
+Backhand\Controller.lua
+Backhand\Panels.lua
+Backhand\PaddleKeys.lua
+Backhand\Diagnostics.lua
+Backhand\Settings.lua
+Backhand\Backhand.lua
+Pad.lua
+UnitClick.lua
+CastBar.lua
+PlayerCast.lua
+HealOverlay.lua
+Shields.lua
+Auras.lua
+Cooldowns.lua
+Garrote.lua
+Rotation.lua
+RotationAuto.lua
+RotationUI.lua
+Kill.lua
+KillModel.lua
+Parity.lua
+FloatText.lua
+Reminders.lua
+BagGuard.lua
+Poisons.lua
+Lockpick.lua
+Widgets.lua
+RotationEditor.lua
+Edit.lua
+Options.lua
+Minimap.lua
+Slash.lua
