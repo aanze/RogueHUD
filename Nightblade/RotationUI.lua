@@ -211,7 +211,14 @@ function U.Label()
     label:Show()
     local on = Rot.db.enabled
     local r = Rot.Current()
-    if on and r then
+    if on and r and Rot.state.takeover then
+        -- 1.4.0: Instinct took over an ignored sequence, in the "ready" green.
+        label.text:SetText(r.name:upper() .. " → " .. Tr["Instinct"]:upper())
+        label.text:SetTextColor(COL.green[1], COL.green[2], COL.green[3], 1)
+        label.dia:SetVertexColor(COL.green[1], COL.green[2], COL.green[3])
+        label.hole:Hide()
+        label:SetAlpha(1)
+    elseif on and r then
         local A = ns.modules.RotationAuto
         label.text:SetText(r.name:upper() .. ((A and A.IsAuto()) and " · auto" or ""))
         label.text:SetTextColor(COL.gold[1], COL.gold[2], COL.gold[3], 1)
@@ -247,12 +254,33 @@ local function feedSweep(id)
     if s and du and du > 1.6 then pcall(cd.SetCooldown, cd, s, du) else cd:Clear() end
 end
 
+-- 1.4.0: the long finisher (Rupture, Death Mark) the slot shows when the
+-- pseudo-spell "finisher" chose it, or nil: Kill.lua lays Eviscerate over
+-- it when the mob will not live long enough (by the hidden health).
+local function longFinisher(cur)
+    if cur and cur.finisher and (cur.key == "rupture" or cur.key == "deathmark") then return cur.key end
+    return nil
+end
+function U.Finisher()
+    if not (L and L:IsShown()) then return nil end
+    return longFinisher(U.cur)
+end
+-- The overlay follows the slot at once, not at Kill.lua's next refresh.
+local function finisherChanged(key)
+    if key == U.finShown then return end
+    U.finShown = key
+    local K = ns.modules.Kill
+    if K and K.Update then K.Update() end
+end
+
 -- Shows `cur` ({ key, state, step, idx }) or hides the layer. Returns shown.
 function U.Show(cur, nameShown)
     if not L then return false end
     if not cur then
         L:Hide()
         shownKey = nil
+        U.cur = nil
+        finisherChanged(nil)
         return false
     end
     local Rot = ns.modules.Rotation
@@ -284,6 +312,7 @@ function U.Show(cur, nameShown)
     L.name:SetShown(nameShown ~= false)
     U.cur = cur
     L:Show()
+    finisherChanged(longFinisher(cur))
     U.Animate()
     return true
 end

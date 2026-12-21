@@ -176,4 +176,13 @@ ns.AddLocale("fr", {
     ["Hide the game's damage numbers while ours are shown"] = "Masquer les chiffres de dégâts du jeu tant que les nôtres sont affichés",
     ["This client has no such setting."] = "Ce client n'a pas ce réglage.",
     ["The game refused: untick Damage under Options, Combat, floating text."] = "Le jeu a refusé : décochez Dégâts dans Options, Combat, texte flottant.",
+
+    -- Instinct (RotationEditor.lua, 1.4.0)
+    ["Finisher (auto)"] = "Coup de grâce (auto)",
+    ["Instinct takes over an ignored rotation"] = "Instinct prend le relais d'une rotation ignorée",
+    ["Caution in a group (Instinct)"] = "Prudence en groupe (Instinct)",
+    ["In a group the others' damage is unknown: the damage expected before a long finisher is multiplied by this."] = "En groupe, les dégâts des autres sont inconnus : les dégâts attendus avant un long finisseur sont multipliés par ce nombre.",
+    ["Finisher (auto): Rupture if it is missing, Death Mark when a bleed is on, else Eviscerate; Eviscerate over them when the target will not live long enough."] = "Coup de grâce (auto) : Rupture si elle manque, Marque de mort quand un saignement est posé, sinon Éviscération ; Éviscération par-dessus quand la cible ne vivra pas assez longtemps.",
+    ["No steps: the priorities below play from the start of the fight."] = "Aucune étape : les priorités ci-dessous jouent dès le début du combat.",
+    ["No steps: nothing to play. Add a step, or choose the priority loop below."] = "Aucune étape : rien à jouer. Ajoutez une étape, ou choisissez la boucle de priorités ci-dessous.",
 })

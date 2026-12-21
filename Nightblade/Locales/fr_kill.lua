@@ -97,4 +97,10 @@ ns.AddLocale("fr", {
     ["  %s: unknown (signal: %s)"] = "  %s : inconnu (signal : %s)",
     ["  last error: %s: %s"] = "  dernière erreur : %s : %s",
     ["full detail in the SavedVariables file (NightbladeDB.diag) after /reload."] = "détail complet dans le fichier SavedVariables (NightbladeDB.diag) après /reload.",
+
+    -- Instinct (Rotation.lua, RotationUI.lua, 1.4.0)
+    ["Instinct"] = "Instinct",
+    ["no script: the best strike at every moment"] = "sans script : la meilleure attaque à chaque instant",
+    ["Rupture if missing, Death Mark on a bleed, else Eviscerate"] = "Rupture si elle manque, Marque de mort sur un saignement, sinon Éviscération",
+    ["%s: Instinct takes over"] = "%s : Instinct prend le relais",
 })

@@ -11,6 +11,7 @@ A single player / target block for the **rogue** on **WoW Forever** (interface 1
 - **Bleeds and effects** applied to the target, as icons with a clockwise sweep.
 - **Suggestions**: interrupt (Kick, Gouge, Kidney Shot), Slice and Dice, Garrote after Ghostly Strike.
 - **Rotation mode**: editable sequences (built from templates), automatic choice by target, quick switching.
+- **Instinct**: a rotation with no script, only priorities; its finisher is chosen for you (Rupture if missing, Death Mark on a bleed, else Eviscerate), with Eviscerate shown instead when the target will not live long enough. It can also take over a scripted rotation you stop following.
 - **Kill estimate**: the share of health the bleeds will still take (hatched area), a "will die from the bleeds" mark, an execute marker based on combo points and Eviscerate damage.
 - **Death Mark gauge**: while your mark is on the target, a gauge fills with what it has stored so far (an estimate), with the part still to come hatched, up to the burst.
 - **Incoming heals and shields** on the bars, bandages and food included.

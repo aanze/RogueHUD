@@ -283,6 +283,27 @@ local function distance(dot, now)
     return math.abs(now - (dot.appliedAt + k * dot.interval)), k
 end
 
+-- 1.4.0, journal only ("bleed check" after each fight): per bleed, the
+-- ticks seen on our target and what the model gave them, those inside a
+-- Death Mark of ours apart, to set beside the meter's total. Two real
+-- bursts came out 24 % and 68 % over their estimate with nothing to tell
+-- why: the tick amounts are hidden in combat, the meter's totals are not.
+local bleedTally = {}
+M.bleedTally = bleedTally
+local function tallyTick(guid, dot, now)
+    local t = bleedTally[dot.spellID]
+    if not t then
+        t = { key = dot.key, ticks = 0, model = 0, marked = 0, markedModel = 0 }
+        bleedTally[dot.spellID] = t
+    end
+    local v = M.Tick(dot) * M.Factor(guid, dot.key, now)
+    t.ticks, t.model = t.ticks + 1, t.model + v
+    local mark = M.marks[guid]
+    if mark and not mark.unsure and now >= mark.castAt and now <= mark.expiresAt + M.WINDOW then
+        t.marked, t.markedModel = t.marked + 1, t.markedModel + v
+    end
+end
+
 local function onTickTiming(guid, now)
     local dots = M.dots[guid]
     if not dots then return end
@@ -294,6 +315,7 @@ local function onTickTiming(guid, now)
     if not best then return end
     best.ticksSeen = best.ticksSeen + 1
     best.missed, best.hiddenSlot = 0, bestK
+    tallyTick(guid, best, now)
     best.nextTickAt = math.max(best.nextTickAt, best.appliedAt + (bestK + 1) * best.interval)
     M.seenTicks = (M.seenTicks or 0) + 1
 end
@@ -534,14 +556,17 @@ end, "target")
 ---------------------------------------------------------------------------
 -- Death Mark burst (DeathMark.lua WindowDamage / Entry, "dots" mode)
 ---------------------------------------------------------------------------
-function M.WindowDamage(dot, mark, guid, now)
+-- A bleed's ticks inside [from, to], amplifiers included, not doubled:
+-- those already due (counted only once the bleed was seen ticking) and
+-- those still to come. The window is at most a few ticks long.
+local function ticksIn(dot, guid, from, to, now)
     local tick = M.Tick(dot)
     local past, future = 0, 0
-    local span = math.ceil(M.DM.duration / dot.interval) + 2
+    local span = math.ceil(math.max(M.DM.duration, to - from) / dot.interval) + 2
     local last = dot.expiresAt + dot.interval / 2
     for k = -span, span do
         local at = dot.nextTickAt + k * dot.interval
-        if at > dot.appliedAt and at <= last and at >= mark.castAt and at <= mark.expiresAt then
+        if at > dot.appliedAt and at <= last and at >= from and at <= to then
             local amount = tick * M.Factor(guid, dot.key, at)
             if at <= now then
                 if dot.ticksSeen > 0 then past = past + amount end
@@ -550,8 +575,51 @@ function M.WindowDamage(dot, mark, guid, now)
             end
         end
     end
+    return past, future
+end
+
+function M.WindowDamage(dot, mark, guid, now)
+    local past, future = ticksIn(dot, guid, mark.castAt, mark.expiresAt, now)
     local double = M.DM.doubled[dot.key] and 2 or 1
     return past * double, future * double
+end
+
+-- 1.4.0, plain numbers for the rotation (Instinct's finisher) and for the
+-- display: the ticks our bleeds on that mob will deal in the next `secs`
+-- seconds (amplifiers included).
+function M.BleedWithin(guid, secs, now)
+    now = now or GetTime()
+    local total = 0
+    for _, dot in pairs(guid and M.dots[guid] or {}) do
+        local _, f = ticksIn(dot, guid, now, now + secs, now)
+        total = total + f
+    end
+    return total
+end
+
+-- 1.4.0, read-only: what a Death Mark cast now with `cp` points would
+-- burst on that mob, as M.DeathMark would work it out at the cast: the
+-- bleed ticks of the next M.DM.duration seconds (doubled for the keys of
+-- M.DM.doubled, amplifiers included) + the white swings over the duration
+-- (M.WhiteDps), x the stored share for the points (Coup de grace as in
+-- M.OnCast), x the learned ratio, capped. nil when the mark's description
+-- cannot be read (or the spell is not known).
+function M.PredictMark(guid, cp, now)
+    now = now or GetTime()
+    local id = ns.SPELLS.deathmark and ns.SPELLS.deathmark.known
+    if not id then return nil end
+    local caps, pcts = M.ParseDeathMark(description(id))
+    if not caps then return nil end
+    local n = math.max(1, math.min((cp and cp > 0) and cp or 1, #caps))
+    local pct = pcts[n] * (M.CdGFactor(pcts[n], n, id))
+    local window = { castAt = now, expiresAt = now + M.DM.duration }
+    local stored = 0
+    for _, dot in pairs(guid and M.dots[guid] or {}) do
+        local p, f = M.WindowDamage(dot, window, guid, now)
+        stored = stored + p + f
+    end
+    stored = stored + (M.WhiteDps() or 0) * M.DM.duration
+    return math.min(caps[n], stored * pct / 100 * M.DMRatio())
 end
 
 function M.DeathMark(guid, now)
@@ -865,12 +933,24 @@ function M.LearnHits(totals, counted)
     end
 end
 
-local function learnHitsAfterCombat(counted, duration, triesLeft, dm)
+-- The meter's total of each bleed beside the model's (ticks seen only:
+-- ticks on a mob that was not our target are on the meter, not here).
+function M.BleedCheck(totals, bleeds, duration)
+    for id, t in pairs(bleeds or {}) do
+        local meter = totals[id]
+        diag("bleed check", { key = t.key, id = id, meter = meter or "none", ticks = t.ticks, model = math.floor(t.model + 0.5),
+            marked = t.marked, markedModel = math.floor(t.markedModel + 0.5),
+            ratio = (meter and t.model > 0) and math.floor(meter / t.model * 1000 + 0.5) / 1000 or nil,
+            secs = duration and math.floor(duration + 0.5) or nil })
+    end
+end
+
+local function learnHitsAfterCombat(counted, duration, triesLeft, dm, bleeds)
     if ns.InCombat() then return end
     local totals, why = M.MeterTotals(triesLeft <= 0)
     if not totals then
         if why == "wait" and triesLeft > 0 and C_Timer and C_Timer.After then
-            C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, triesLeft - 1, dm) end)
+            C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, triesLeft - 1, dm, bleeds) end)
             return
         end
         diag("hit learn", { skipped = "meter: " .. tostring(why) })
@@ -879,6 +959,7 @@ local function learnHitsAfterCombat(counted, duration, triesLeft, dm)
     if next(counted) then M.LearnHits(totals, counted) end
     M.LearnWhite(totals, duration)
     M.LearnDM(totals, dm)
+    M.BleedCheck(totals, bleeds, duration)
     diag("meter rows", { rows = meterRows(totals) })
 end
 
@@ -895,9 +976,11 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     end
     local dm = { expected = dmTally.expected, n = dmTally.n }
     dmTally.expected, dmTally.n = 0, 0
-    if next(counted) == nil and dm.n == 0 and not (duration and duration >= M.WHITE.minFight) then return end
+    local bleeds = {}
+    for id, t in pairs(bleedTally) do bleeds[id] = t bleedTally[id] = nil end
+    if next(counted) == nil and dm.n == 0 and next(bleeds) == nil and not (duration and duration >= M.WHITE.minFight) then return end
     if C_Timer and C_Timer.After then
-        C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, M.LEARN.tries, dm) end)
+        C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, M.LEARN.tries, dm, bleeds) end)
     end
 end)
 

@@ -10,7 +10,14 @@
 --
 -- Saved in NightbladeDB.rotations = { enabled, active, list = { { name,
 -- template, steps = { { s, c, w } | { br = true, c, a, b } }, after = {
--- mode = "repeat" | "free" | "loop", from } } } }. Validated on load.
+-- mode = "repeat" | "free" | "loop", from, loop = { { s, c } } } } },
+-- instinctAdded, caution, takeover }. Validated on load.
+--
+-- 1.4.0, « Instinct »: a rotation with no steps whose loop plays from the
+-- start (pure priorities); the pseudo-spell "finisher" in loop lines; and
+-- Instinct taking over a scripted sequence the player ignores (two
+-- offensive casts in a row the script did not expect) until the fight ends
+-- or the target changes.
 local ADDON, ns = ...
 local Rot = {}
 ns.modules.Rotation = Rot
@@ -69,6 +76,19 @@ Rot.TIMER_NOTE = translated({
     cp5 = "Read live: combo points.", lt5 = "Read live: combo points.", cp3 = "Read live: combo points.",
     always = "The step shows as soon as the previous one is done.",
 })
+-- 1.4.0: a loop line may name the pseudo-spell "finisher" instead of a real
+-- spell (never a step): resolved to Rupture, Death Mark or Eviscerate by
+-- Rot.ResolveFinisher before anything is shown or compared.
+Rot.PSEUDO = { finisher = true }
+Rot.HINT_PSEUDO = translated({ finisher = "Rupture if missing, Death Mark on a bleed, else Eviscerate" })
+local function loopSpell(k) return Rot.IS_SPELL[k] or Rot.PSEUDO[k] or false end
+Rot.IsLoopSpell = loopSpell
+-- 1.4.0, takeover: the spells that count as playing off the script when
+-- the sequence did not expect them. Utility (Kick, Gouge, Kidney Shot,
+-- Vanish, Sprint, Evasion, Feint, Blind, Sap) and anything else: neither
+-- counts nor resets.
+Rot.OFFENSIVE = { cheap = true, ambush = true, garrote = true, hemo = true, ghostly = true, sinister = true, backstab = true,
+                  shank = true, rupture = true, deathmark = true, evis = true, snd = true }
 Rot.AFTER = { "repeat", "free", "loop" }
 -- Target kinds for the automatic choice: creatures by power type, players by class.
 Rot.KINDS = { "melee", "caster", "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
@@ -110,9 +130,14 @@ Rot.TEMPLATES = {
         { s = "shank", c = "always", w = "skip" },
         { s = "rupture", c = "always", w = "wait" },
     }, after = { mode = "free", from = 1, loop = Rot.DefaultLoop() } } end,
+    -- 1.4.0, « Instinct »: no script, pure priorities (the loop from the start).
+    smart = function() return { name = L["Instinct"], template = "smart", steps = {},
+        after = { mode = "loop", from = 1, loop = Rot.InstinctLoop() } } end,
 }
-Rot.TEMPLATE_NAMES = translated({ fondre = "Melt down", stun = "Stun lock" })
-Rot.TEMPLATE_HINTS = translated({ fondre = "melee that can neither stun nor flee", stun = "chain the stuns, then move away" })
+Rot.TEMPLATE_ORDER = { "fondre", "stun", "smart" }
+Rot.TEMPLATE_NAMES = translated({ fondre = "Melt down", stun = "Stun lock", smart = "Instinct" })
+Rot.TEMPLATE_HINTS = translated({ fondre = "melee that can neither stun nor flee", stun = "chain the stuns, then move away",
+                                  smart = "no script: the best strike at every moment" })
 
 ---------------------------------------------------------------------------
 -- Saved data and validation
@@ -147,7 +172,7 @@ local function validRotation(r)
     local loop = {}
     if type(a.loop) == "table" then
         for _, l in ipairs(a.loop) do
-            if type(l) == "table" and Rot.IS_SPELL[l.s] then
+            if type(l) == "table" and loopSpell(l.s) then
                 loop[#loop + 1] = { s = l.s, c = Rot.COND_TEXT[l.c] and l.c or "always" }
             else
                 Rot.dropped = (Rot.dropped or 0) + 1
@@ -160,23 +185,47 @@ local function validRotation(r)
     return out
 end
 
+-- The shipped rotations of a new install (rotations stay off).
+local function defaults() return { Rot.TEMPLATES.fondre(), Rot.TEMPLATES.stun(), Rot.TEMPLATES.smart() } end
+
+-- Settings of the rotation mode kept beside the list (1.4.0): caution, the
+-- multiplier of the expected damage in a group (Instinct's Eviscerate
+-- overlay, 1 to 6); takeover, Instinct taking over an ignored sequence.
+Rot.CAUTION = { min = 1, max = 6, default = 3 }
+local function caution(v)
+    v = math.floor(tonumber(v) or Rot.CAUTION.default)
+    if v < Rot.CAUTION.min then v = Rot.CAUTION.min elseif v > Rot.CAUTION.max then v = Rot.CAUTION.max end
+    return v
+end
+
 -- Repairs NightbladeDB.rotations in place (never raises).
 function Rot.Validate()
     local db = NightbladeDB
     local R = db.rotations
     Rot.dropped = 0
+    Rot.migrated = nil
     if type(R) ~= "table" or type(R.list) ~= "table" then
-        R = { enabled = false, active = 1, list = { Rot.TEMPLATES.fondre(), Rot.TEMPLATES.stun() } }
+        R = { enabled = false, active = 1, list = defaults(), instinctAdded = true }
     else
         local list = {}
         for _, r in ipairs(R.list) do
             local v = validRotation(r)
             if v then list[#list + 1] = v else Rot.dropped = Rot.dropped + 1 end
         end
-        if #list == 0 then list = { Rot.TEMPLATES.fondre(), Rot.TEMPLATES.stun() } end
-        R = { enabled = R.enabled == true, autoPick = R.autoPick == true, active = math.floor(tonumber(R.active) or 1), list = list }
+        local added = R.instinctAdded == true
+        if #list == 0 then list = defaults() added = true end
+        -- 1.4.0: an existing list gets Instinct once; deleted, it stays gone.
+        if not added then
+            list[#list + 1] = Rot.TEMPLATES.smart()
+            added = true
+            Rot.migrated = "instinct added"
+        end
+        R = { enabled = R.enabled == true, autoPick = R.autoPick == true, active = math.floor(tonumber(R.active) or 1), list = list,
+              instinctAdded = added, caution = R.caution, takeover = R.takeover }
         if R.active < 1 or R.active > #list then R.active = 1 end
     end
+    R.caution = caution(R.caution)
+    R.takeover = R.takeover ~= false
     -- Automatic choice: each rotation's target kinds, a kind in one rotation only.
     local taken = {}
     for _, r in ipairs(R.list) do
@@ -203,7 +252,9 @@ end
 ---------------------------------------------------------------------------
 -- State
 ---------------------------------------------------------------------------
-local S = { idx = 1, pass = 0, free = false }
+-- takeover: Instinct plays the slot after an ignored sequence (1.4.0);
+-- offKeys: the offensive casts in a row the sequence did not expect.
+local S = { idx = 1, pass = 0, free = false, takeover = false }
 Rot.state = S
 local timers = {}               -- name -> { at, ends, dur }
 Rot.timers = timers
@@ -337,24 +388,98 @@ end
 function Rot.DefaultLoop()
     return { { s = "rupture", c = "norup" }, { s = "deathmark", c = "cp5" }, { s = "shank", c = "always" }, { s = "hemo", c = "always" } }
 end
-function Rot.Loop(now)
-    local R = Rot.Current()
-    local lines = R and R.after.loop or {}
+-- Instinct's priorities (1.4.0). Lines whose spell is unknown are skipped:
+-- a rogue without Hemorrhage falls through to Sinister Strike.
+Rot.INSTINCT = {
+    { s = "cheap", c = "stealth" }, { s = "garrote", c = "gswin" }, { s = "ghostly", c = "always" },
+    { s = "finisher", c = "cp5" }, { s = "shank", c = "always" }, { s = "hemo", c = "always" }, { s = "sinister", c = "always" },
+}
+function Rot.InstinctLoop()
+    local out = {}
+    for i, l in ipairs(Rot.INSTINCT) do out[i] = { s = l.s, c = l.c } end
+    return out
+end
+
+local function knownKey(k) return ns.SPELLS[k] ~= nil and ns.SPELLS[k].known ~= nil end
+
+-- The pseudo-spell "finisher", by plain logic only (the target's health is
+-- for the display, Kill.lua): Rupture when it is not on the target; else
+-- Death Mark when it is off cooldown and one of our bleeds is on the target,
+-- unless a mark cast now would burst for less than Eviscerate at these
+-- points; else Eviscerate. An unknown spell falls to the next rule.
+-- Returns the real key (or nil) and the rule that chose it.
+function Rot.ResolveFinisher(now)
+    now = now or GetTime()
+    if knownKey("rupture") and Rot.Cond("norup", now) then return "rupture", "no rupture" end
+    local K = ns.modules.Kill
+    local M = K and K.Model
+    if knownKey("deathmark") and M and Rot.Cooling("deathmark") ~= true then
+        local guid = K.TargetId and K.TargetId()
+        if guid and (M.Has(guid, "rupture", now) or M.Has(guid, "garrote", now)) then
+            local cp = Rot.CP()
+            local burst = M.PredictMark and M.PredictMark(guid, cp, now)
+            local evis = knownKey("evis") and cp and cp >= 1 and M.Execute(cp) or nil
+            if not (burst and evis and burst < evis) then return "deathmark", "bleed on" end
+            if knownKey("evis") then return "evis", "mark under eviscerate" end
+        end
+    end
+    if knownKey("evis") then return "evis", "default" end
+    return nil, "none known"
+end
+
+-- lines: the priority list (default: the active rotation's own loop).
+function Rot.Loop(now, lines)
+    if not lines then
+        local R = Rot.Current()
+        lines = R and R.after.loop or {}
+    end
     local waiting
     for n, l in ipairs(lines) do
-        if ns.SPELLS[l.s] and ns.SPELLS[l.s].known and Rot.Cond(l.c, now) then
-            local r = Rot.Readiness(l.s)
-            if r == "ready" then return { key = l.s, state = "ready", loop = true, line = n, step = l } end
-            if r == "energy" and not waiting then waiting = { key = l.s, state = "energy", loop = true, line = n, step = l } end
+        if Rot.Cond(l.c, now) then
+            local key, fin = l.s, nil
+            if Rot.PSEUDO[key] then
+                local why
+                key, why = Rot.ResolveFinisher(now)
+                fin = true
+                if key ~= S.finisherKey then
+                    S.finisherKey = key
+                    journal("finisher", { key = key or "none", why = why })
+                end
+            end
+            if key and knownKey(key) then
+                local r = Rot.Readiness(key)
+                if r == "ready" then return { key = key, state = "ready", loop = true, line = n, step = l, finisher = fin } end
+                if r == "energy" and not waiting then waiting = { key = key, state = "energy", loop = true, line = n, step = l, finisher = fin } end
+            end
         end
     end
     return waiting
 end
 
+-- The priorities Instinct plays when it takes over a sequence, and where
+-- they come from: the rotation's own priorities when it ends in them
+-- (mode "loop"); else the user's Instinct rotation, as edited; else the
+-- built-in list. A template's loop that its rotation never plays (Melt
+-- down repeats) is not used: it has neither Garrote nor Ghostly Strike.
+function Rot.TakeoverLines(R)
+    local own = R and R.after and R.after.loop
+    if own and #own > 0 and R.after.mode == "loop" then return own, "own priorities" end
+    for _, r in ipairs(Rot.db and Rot.db.list or {}) do
+        if r.template == "smart" and r.after and r.after.loop and #r.after.loop > 0 then return r.after.loop, "instinct rotation" end
+    end
+    return Rot.INSTINCT, "built-in"
+end
+
 -- Returns { key, state, step, idx } or nil (nothing to show).
 function Rot.Evaluate(now)
     local R = Rot.Current()
-    if not R or #R.steps == 0 then return nil end
+    if not R then return nil end
+    if S.takeover then return Rot.Loop(now, Rot.TakeoverLines(R)) end
+    -- No steps: valid only as pure priorities (Instinct).
+    if #R.steps == 0 then
+        if R.after.mode == "loop" then return Rot.Loop(now) end
+        return nil
+    end
     if S.free then return nil end
     now = now or GetTime()
     for _ = 1, 40 do
@@ -481,21 +606,26 @@ function Rot.OnCast(key)
     local R = Rot.Current()
     if not (Rot.Enabled() and R) then return end
     if S.free then return end
+    if S.takeover then
+        Rot.fired = Rot.fired + 1
+        journal("cast", { key = key, move = "takeover" })
+        return
+    end
     local st = R.steps[S.idx]
     if st then
         local want = st.br and (Rot.Cond(st.c) and st.a or st.b) or st.s
         if st.br then
             if key == st.a then
-                S.idx = S.idx + 1 Rot.fired = Rot.fired + 1
+                S.idx = S.idx + 1 Rot.fired = Rot.fired + 1 S.offKeys = nil
                 journal("cast", { key = key, move = "branch A, next" })
                 return
             elseif key == st.b then
-                Rot.fired = Rot.fired + 1
+                Rot.fired = Rot.fired + 1 S.offKeys = nil
                 journal("cast", { key = key, move = "branch B, stays" })
                 return
             end
         elseif key == want then
-            S.idx = S.idx + 1 Rot.fired = Rot.fired + 1
+            S.idx = S.idx + 1 Rot.fired = Rot.fired + 1 S.offKeys = nil
             journal("cast", { key = key, move = "next" })
             return
         end
@@ -503,17 +633,36 @@ function Rot.OnCast(key)
     for j = S.idx + 1, #R.steps do
         local s2 = R.steps[j]
         if s2.s == key or (s2.br and s2.a == key) then
-            S.idx = j + 1 Rot.fired = Rot.fired + 1
+            S.idx = j + 1 Rot.fired = Rot.fired + 1 S.offKeys = nil
             journal("cast", { key = key, move = "jump", to = S.idx })
             return
         end
     end
     journal("cast", { key = key, move = "none" })
+    -- Off the script: two offensive casts in a row hand the slot to Instinct
+    -- (only while a step is pending and the rotation shows in the slot).
+    if st and Rot.OFFENSIVE[key] and Rot.db.takeover ~= false and Rot.Owns() then
+        S.offKeys = S.offKeys or {}
+        S.offKeys[#S.offKeys + 1] = key
+        if #S.offKeys >= 2 then Rot.TakeOver(S.offKeys[#S.offKeys - 1], key) end
+    end
+end
+
+-- Instinct takes over the sequence until the fight ends or the target
+-- changes (Rot.Restart clears it).
+function Rot.TakeOver(first, second)
+    local R = Rot.Current()
+    S.takeover = true
+    S.offKeys = nil
+    journal("takeover", { first = first, second = second, lines = select(2, Rot.TakeoverLines(R)) })
+    local U = ns.modules.RotationUI
+    if U and R then U.Toast(L("%s: Instinct takes over", R.name)) end
 end
 
 -- Restart at the first step (the walk skips what does not hold).
 function Rot.Restart(why)
     S.idx, S.free = 1, false
+    S.takeover, S.offKeys = false, nil
     S.pass = S.pass + 1
     journal("reset", { why = why })
     Rot.Changed()
@@ -541,7 +690,7 @@ end, "player")
 ns.On("PLAYER_REGEN_ENABLED", function()
     timers.gs = nil
     Rot.ClearTargetTimers()
-    if S.idx ~= 1 or S.free then Rot.Restart("combat end") end
+    if S.idx ~= 1 or S.free or S.takeover or S.offKeys then Rot.Restart("combat end") end
 end)
 local lastTarget
 ns.On("PLAYER_TARGET_CHANGED", function()
@@ -549,7 +698,7 @@ ns.On("PLAYER_TARGET_CHANGED", function()
     if g ~= lastTarget then
         lastTarget = g
         Rot.ClearTargetTimers()
-        if inCombat() then Rot.Restart("target changed") end
+        if inCombat() or S.takeover or S.offKeys then Rot.Restart("target changed") end
     end
 end)
 ns.On("UNIT_HEALTH", function()
@@ -698,7 +847,7 @@ function Rot.SetStep(i, n, field, value)
 end
 function Rot.AddLoop(i, key)
     local r = Rot.db.list[i]
-    if r and Rot.IS_SPELL[key] then r.after.loop[#r.after.loop + 1] = { s = key, c = "always" } Rot.Edited(i) end
+    if r and loopSpell(key) then r.after.loop[#r.after.loop + 1] = { s = key, c = "always" } Rot.Edited(i) end
 end
 function Rot.DeleteLoop(i, n)
     local r = Rot.db.list[i]
@@ -717,8 +866,18 @@ function Rot.SetLoop(i, n, field, value)
     local line = r and r.after.loop[n]
     if not line then return end
     if field == "c" and Rot.COND_TEXT[value] then line.c = value end
-    if field == "s" and Rot.IS_SPELL[value] then line.s = value end
+    if field == "s" and loopSpell(value) then line.s = value end
     Rot.Edited(i)
+end
+-- Settings of the mode (1.4.0).
+function Rot.SetCaution(v)
+    Rot.db.caution = caution(v)
+    local K = ns.modules.Kill
+    if K and K.Update then K.Update() end
+end
+function Rot.SetTakeover(on)
+    Rot.db.takeover = on and true or false
+    if not on and (S.takeover or S.offKeys) then Rot.Restart("takeover off") end
 end
 function Rot.SetAfter(i, mode, from)
     local r = Rot.db.list[i]
@@ -741,4 +900,5 @@ ns.Listen("BUILT", function()
     if not Rot.db then Rot.Validate() end
     Rot.ReadDurations()
     if Rot.dropped and Rot.dropped > 0 then journal("validated", { dropped = Rot.dropped }) end
+    if Rot.migrated then journal("migrated", { what = Rot.migrated }) end
 end)

@@ -29,15 +29,25 @@ local function sel()
     if not E.sel or not R.list[E.sel] then E.sel = R.active end
     return E.sel, R.list[E.sel]
 end
+-- The pseudo-spell "finisher" (loop lines only, 1.4.0): its own name, the
+-- Eviscerate icon, known when one of the spells it can become is.
 local function spellName(key)
+    if key == "finisher" then return L["Finisher (auto)"] end
     local s = ns.SPELLS[key]
     return s and ns.SpellName(s.known or s.ids[1]) or key
 end
 local function spellIcon(key)
+    if key == "finisher" then key = "evis" end
     local s = ns.SPELLS[key]
     return s and ns.SpellTexture(s.known or s.ids[1]) or 134400
 end
-local function known(key) return ns.SPELLS[key] and ns.SPELLS[key].known ~= nil end
+local function known(key)
+    if key == "finisher" then
+        for _, k in ipairs({ "rupture", "deathmark", "evis" }) do if ns.SPELLS[k].known then return true end end
+        return false
+    end
+    return ns.SPELLS[key] and ns.SPELLS[key].known ~= nil
+end
 
 local function condOptions(list)
     local out = {}
@@ -83,7 +93,24 @@ function E.Build(parent, x, y, width)
     frame.autoPick = W.Check(frame, L["Pick the rotation by target"],
         function() return Rot().db.autoPick end, function(v) ns.modules.RotationAuto.SetEnabled(v) E.Refresh() end)
     frame.autoPick:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -top)
-    top = top + 30
+    top = top + 24
+    -- 1.4.0: Instinct taking over an ignored sequence; its caution in a group.
+    frame.takeover = W.Check(frame, L["Instinct takes over an ignored rotation"],
+        function() return Rot().db.takeover ~= false end, function(v) Rot().SetTakeover(v) E.Refresh() end)
+    frame.takeover:SetWidth(width)
+    frame.takeover:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -top)
+    top = top + 24
+    frame.cautionLabel = W.Label(frame, L["Caution in a group (Instinct)"], 12)
+    frame.cautionLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 22, -(top + 4))
+    frame.caution = W.Stepper(frame, Rot().CAUTION.min, Rot().CAUTION.max, 1, "×%d",
+        function() return Rot().db.caution end, function(v) Rot().SetCaution(v) end)
+    frame.caution:SetPoint("TOPLEFT", frame, "TOPLEFT", 240, -top)
+    top = top + 26
+    frame.cautionNote = W.Label(frame, L["In a group the others' damage is unknown: the damage expected before a long finisher is multiplied by this."], 11, COL.mute)
+    Call(frame.cautionNote.SetWidth, frame.cautionNote, width - 22)
+    Call(frame.cautionNote.SetWordWrap, frame.cautionNote, true)
+    frame.cautionNote:SetPoint("TOPLEFT", frame, "TOPLEFT", 22, -top)
+    top = top + 34
     frame.listTitle = W.Label(frame, L["My rotations"], 12, COL.gold)
     frame.listTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -top)
     E.listTop = top + 20
@@ -104,7 +131,7 @@ function E.Build(parent, x, y, width)
     -- Templates.
     frame.tplTitle = W.Label(frame, L["Start from a template"], 12, COL.gold)
     frame.tpl = {}
-    for i, key in ipairs({ "fondre", "stun" }) do
+    for i, key in ipairs(Rot().TEMPLATE_ORDER) do
         local b = W.Button(frame, L[Rot().TEMPLATE_NAMES[key]], 120, 22, function()
             E.sel = Rot().FromTemplate(key) E.open = nil E.Refresh()
         end)
@@ -137,6 +164,10 @@ function E.Build(parent, x, y, width)
     frame.autoNote = W.Label(frame, L["A target kind goes to one rotation only: ticking it here removes it from the others."], 11, COL.mute)
     rowsBox = CreateFrame("Frame", nil, frame)
     rowsBox:SetSize(width, 10)
+    -- No steps (1.4.0): legal as pure priorities, said in one line.
+    frame.empty = W.Label(frame, "", 11, COL.mute)
+    Call(frame.empty.SetWidth, frame.empty, width - 22)
+    Call(frame.empty.SetWordWrap, frame.empty, true)
     -- Add a step.
     frame.add = W.Button(frame, L["+ Add a step"], 170, 22, function() E.picker = not E.picker E.Refresh() end)
     -- Then.
@@ -171,6 +202,9 @@ function E.Build(parent, x, y, width)
     frame.loopBox = CreateFrame("Frame", nil, frame)
     frame.loopBox:SetSize(E.width, 10)
     frame.loopAdd = W.Button(frame, L["+ Add a line"], 170, 22, function() E.loopPicker = not E.loopPicker E.Refresh() end)
+    frame.loopNote = W.Label(frame, L["Finisher (auto): Rupture if it is missing, Death Mark when a bleed is on, else Eviscerate; Eviscerate over them when the target will not live long enough."], 11, COL.mute)
+    Call(frame.loopNote.SetWidth, frame.loopNote, width - 22)
+    Call(frame.loopNote.SetWordWrap, frame.loopNote, true)
     frame.reset = W.Button(frame, L["Reset the template"], 170, 22, function() Rot().ResetTemplate(sel()) E.open = nil E.Refresh() end)
     frame.note = W.Label(frame, L["Changes apply at once; the active sequence starts over."], 11, COL.mute)
     return frame
@@ -383,6 +417,8 @@ function E.Refresh()
     local y = E.listTop
     frame.enable:Refresh()
     frame.showLabel:Refresh()
+    frame.takeover:Refresh()
+    frame.caution:Refresh()
     for k = 1, math.max(#R.list, #pool.rot) do
         local row = pool.rot[k]
         if k <= #R.list then
@@ -485,6 +521,16 @@ function E.Refresh()
     end
     rowsBox:SetHeight(math.max(1, ry))
     y = y + ry + 6
+    if #r.steps == 0 then
+        frame.empty:SetText(r.after.mode == "loop" and L["No steps: the priorities below play from the start of the fight."]
+            or L["No steps: nothing to play. Add a step, or choose the priority loop below."])
+        frame.empty:ClearAllPoints()
+        frame.empty:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
+        frame.empty:Show()
+        y = y + 22
+    else
+        frame.empty:Hide()
+    end
     -- Add a step.
     frame.add:ClearAllPoints()
     frame.add:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
@@ -538,6 +584,7 @@ function E.Refresh()
     local showLoop = r.after.mode == "loop"
     frame.loopBox:SetShown(showLoop)
     frame.loopAdd:SetShown(showLoop)
+    if not showLoop then frame.loopNote:Hide() end
     for _, row in pairs(pool.loop) do row:Hide() end
     local lp = {}
     if showLoop then
@@ -560,8 +607,17 @@ function E.Refresh()
         frame.loopAdd:ClearAllPoints()
         frame.loopAdd:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
         y = y + 28
+        local hasFinisher = false
+        for _, l in ipairs(lines) do if l.s == "finisher" then hasFinisher = true end end
+        frame.loopNote:SetShown(hasFinisher)
+        if hasFinisher then
+            frame.loopNote:ClearAllPoints()
+            frame.loopNote:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
+            y = y + 30
+        end
         if E.loopPicker then
             for _, k in ipairs(Rot().SPELLS) do if known(k) then lp[#lp + 1] = k end end
+            if known("finisher") then lp[#lp + 1] = "finisher" end
         end
     end
     for k = 1, math.max(#lp, #pool.loopPick) do

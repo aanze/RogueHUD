@@ -734,6 +734,20 @@ function K.Update()
     execBox:Update(hp, execThreshold)
     -- Suggestion over the centre slot (in combat, setting on, advice on).
     local suggest = execThreshold and db.killSuggest ~= false and db.advice ~= "aucun" and ns.InCombat() and execThreshold or nil
+    -- 1.4.0, Instinct: the slot shows a long finisher (Rupture, Death Mark)
+    -- chosen by the pseudo-spell "finisher"; when the mob will not live
+    -- long enough for it, Eviscerate. The same gate as the suggestion above
+    -- (both lay Eviscerate over the slot): its threshold is the larger of
+    -- the two, so there is never a second overlay.
+    local instinct
+    K.instinct = nil
+    if hostile and db.advice ~= "aucun" and ns.InCombat() and K.evisUsable then
+        instinct = K.InstinctThreshold(cp, margin)
+    end
+    local overlay = suggest
+    if instinct and instinct > (suggest or 0) then overlay = instinct end
+    K.overlay = overlay and (overlay == suggest and "kill" or "instinct") or nil
+    suggest = overlay
     sug:Update(hp, suggest)
     sugName:Update(hp, suggest)
     if suggest then
@@ -746,16 +760,49 @@ function K.Update()
         local c = wait and COL.mute or COL.gold
         sugName.text:SetTextColor(c[1], c[2], c[3], 1)
     end
-    K.state = { bleed = bleed, bleedKill = bleedKill, cp = cp, evis = evis, exec = execThreshold, suggest = suggest, source = src, wait = K.evisWait }
+    K.state = { bleed = bleed, bleedKill = bleedKill, cp = cp, evis = evis, exec = execThreshold, suggest = suggest, source = src, wait = K.evisWait,
+                instinct = instinct, overlay = K.overlay }
     -- Diagnostics: the plain thresholds handed to the gates, when they change
     -- (the decision itself is made by the gates on the hidden health).
-    local sig = string.format("%s|%d|%d|%s|%s", src, math.floor(bleedKill or 0), math.floor(execThreshold or 0), tostring(cp), tostring(K.evisWait))
+    local sig = string.format("%s|%d|%d|%s|%s|%d", src, math.floor(bleedKill or 0), math.floor(execThreshold or 0), tostring(cp), tostring(K.evisWait),
+        math.floor(instinct or 0))
     if sig ~= last.sig then
         last.sig = sig
         K.Diag("thresholds", { source = src, bleed = math.floor(bleed), bleedKill = bleedKill and math.floor(bleedKill) or "off",
             cp = cp or "?", evis = evis and math.floor(evis) or "off", exec = execThreshold and math.floor(execThreshold) or "off",
-            energy = K.evisWait and "waiting" or nil, refused = (refused and not K.evisWait) and true or nil })
+            energy = K.evisWait and "waiting" or nil, refused = (refused and not K.evisWait) and true or nil,
+            instinct = instinct and math.floor(instinct) or nil, finisher = instinct and K.instinct and K.instinct.key or nil })
     end
+end
+
+-- 1.4.0, Instinct's Eviscerate overlay: the plain threshold under which the
+-- target's hidden health shows Eviscerate over a long finisher, or nil when
+-- the slot shows no such finisher. max(Eviscerate's kill estimate at these
+-- points, our expected damage on that mob over N seconds), N = the mark's
+-- duration for Death Mark, 8 s for Rupture; the expected damage (bleed
+-- ticks in N s + white swings x N, our own model) is multiplied in a group
+-- by the caution setting, the others' damage being unknown.
+K.INSTINCT_RUPTURE_SECS = 8
+function K.InstinctThreshold(cp, margin, now)
+    K.instinct = nil
+    local U = ns.modules.RotationUI
+    local key = U and U.Finisher and U.Finisher()
+    if not key then return nil end
+    if not (ns.SPELLS.evis and ns.SPELLS.evis.known) then return nil end
+    now = now or GetTime()
+    local M = K.Model
+    local secs = key == "deathmark" and M.DM.duration or K.INSTINCT_RUPTURE_SECS
+    local expected = M.BleedWithin(K.TargetId(), secs, now) + (M.WhiteDps() or 0) * secs
+    local group = ns.Bool(Call(IsInGroup)) == true
+    local Rot = ns.modules.Rotation
+    local mult = group and (Rot and Rot.db and Rot.db.caution or 3) or 1
+    expected = expected * mult
+    local evis = (cp and cp >= 1) and K.Execute(cp) or nil
+    local kill = evis and evis * (1 - (margin or 0)) or 0
+    local t = math.max(kill, expected)
+    K.instinct = { key = key, secs = secs, expected = expected, kill = kill, group = group, mult = mult, threshold = t }
+    if t <= 0 then return nil end
+    return t
 end
 
 function K.Diag(ev, extra)

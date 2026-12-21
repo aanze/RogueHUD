@@ -1297,8 +1297,8 @@ def rotation_runs():
     r = Run("rotation faire fondre")
     r.do(LOGIN)
     r.lua.globals().RH = r.ns
-    r.expect(f"{RO}.db.enabled == false and #{RO}.db.list == 2 and {RO}.db.list[1].name == 'Faire fondre' and {RO}.db.active == 1",
-             "new install: both templates, « Faire fondre » active, rotations off")
+    r.expect(f"{RO}.db.enabled == false and #{RO}.db.list == 3 and {RO}.db.list[1].name == 'Faire fondre' and {RO}.db.list[3].name == 'Instinct' and {RO}.db.active == 1",
+             "new install: the three templates (1.4.0: Instinct), « Faire fondre » active, rotations off")
     r.expect("NightbladeRotationLabel.shown and NightbladeRotationLabel.text.text == 'ROTATION COUPÉE' and NightbladeRotationLabel.hole.shown",
              "label: hollow diamond, rotation coupée")
     def cast(i):
@@ -1373,7 +1373,9 @@ def rotation_runs():
     r.expect(f"{RO}.db.active == 2 and {U}.toastText == 'Rotation : Stun lock' and NightbladeRotationLabel.text.text == 'STUN LOCK'",
              "right click in combat: next rotation")
     r.do("NightbladeRotationLabel.scripts.OnMouseWheel(NightbladeRotationLabel, -1)")
-    r.expect(f"{RO}.db.active == 1", "mouse wheel: next")
+    r.expect(f"{RO}.db.active == 3", "mouse wheel: next (1.4.0: Instinct third)")
+    r.do("NightbladeRotationLabel.scripts.OnMouseWheel(NightbladeRotationLabel, -1)")
+    r.expect(f"{RO}.db.active == 1", "mouse wheel: wraps to the first")
     r.do("Nightblade_RotationToggle(); Advance(0.15)")
     r.expect(f"not {RO}.db.enabled and {U}.toastText == 'Rotation coupée' and not {U}.layer.shown and {R}.layers.shank.shown",
              "binding: off; 0.5.2 behaviour back (Surin suggested)")
@@ -1444,21 +1446,21 @@ def rotation_runs():
     r.do(f"{E}.frame.reset.scripts.OnClick()")
     r.expect(f"{RO}.db.list[1].steps[3].c == 'always' and {RO}.db.list[1].after.mode == 'repeat'", "Réinitialiser le modèle")
     r.do(f"{E}.frame.bDup.scripts.OnClick()")
-    r.expect(f"#{RO}.db.list == 3 and {RO}.db.list[3].name == 'Faire fondre (copie)' and {E}.sel == 3", "Dupliquer")
+    r.expect(f"#{RO}.db.list == 4 and {RO}.db.list[4].name == 'Faire fondre (copie)' and {E}.sel == 4", "Dupliquer")
     r.do(f"{E}.frame.name:SetText('Ma rotation'); {E}.frame.name.scripts.OnEnterPressed({E}.frame.name)")
-    r.expect(f"{RO}.db.list[3].name == 'Ma rotation'", "Renommer")
+    r.expect(f"{RO}.db.list[4].name == 'Ma rotation'", "Renommer")
     r.do(f"{E}.frame.play.scripts.OnClick()")
-    r.expect(f"{RO}.db.active == 3", "Jouer celle-ci")
+    r.expect(f"{RO}.db.active == 4", "Jouer celle-ci")
     r.do(f"{E}.frame.bDel.scripts.OnClick()")
-    r.expect(f"#{RO}.db.list == 2 and {RO}.db.active == 1", "Supprimer")
+    r.expect(f"#{RO}.db.list == 3 and {RO}.db.active == 1", "Supprimer")
     r.do(f"{E}.frame.tpl[2].scripts.OnClick(); {E}.frame.bNew.scripts.OnClick()")
-    r.expect(f"#{RO}.db.list == 4 and {RO}.db.list[3].name == 'Stun lock' and {RO}.db.list[4].name == 'Nouvelle rotation'", "modèle, nouvelle")
+    r.expect(f"#{RO}.db.list == 5 and {RO}.db.list[4].name == 'Stun lock' and {RO}.db.list[5].name == 'Nouvelle rotation'", "modèle, nouvelle")
 
     # Corrupted saved data.
     r = Run("rotation données abîmées")
     r.do("NightbladeDB = { rotations = { enabled = 'oui', active = 7, list = { { name = 5, steps = { { s = 'bogus' }, { s = 'hemo', c = 'zzz' }, 'junk', { br = true, a = 'hemo' } }, after = { mode = 'x', from = 99 } }, 'bad' } } }" + LOGIN)
     r.lua.globals().RH = r.ns
-    r.expect(f"#{RO}.db.list == 1 and {RO}.db.list[1].name == 'Rotation' and #{RO}.db.list[1].steps == 1 and {RO}.db.list[1].steps[1].c == 'always' and {RO}.db.list[1].after.mode == 'free' and {RO}.db.list[1].after.from == 1 and {RO}.db.active == 1 and {RO}.db.enabled == false",
+    r.expect(f"#{RO}.db.list == 2 and {RO}.db.list[2].template == 'smart' and {RO}.db.list[1].name == 'Rotation' and #{RO}.db.list[1].steps == 1 and {RO}.db.list[1].steps[1].c == 'always' and {RO}.db.list[1].after.mode == 'free' and {RO}.db.list[1].after.from == 1 and {RO}.db.active == 1 and {RO}.db.enabled == false",
              "validated: bad steps dropped, defaults restored")
     r.expect("(function() for _, e in ipairs(NightbladeDB.diag.rotation) do if e.ev == 'validated' and e.dropped > 0 then return true end end end)()", "diag: repairs recorded")
     r.do('RH.modules.Rotation.SetEnabled(true); STATE.target = true; inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.3)')
@@ -1810,7 +1812,7 @@ def kill_runs():
     r4 = Run("auto label")
     r4.do(LOGIN)
     r4.lua.globals().RH = r4.ns
-    r4.do(f"{RO}.SetEnabled(true); {RO}.db.list[2].auto.MAGE = true; STATE.target = true; STATE.tPlayer = true; STATE.tClass = 'MAGE'; Fire('PLAYER_TARGET_CHANGED'); Nightblade_RotationNext(); Nightblade_RotationNext()")
+    r4.do(f"{RO}.SetEnabled(true); {RO}.db.list[2].auto.MAGE = true; STATE.target = true; STATE.tPlayer = true; STATE.tClass = 'MAGE'; Fire('PLAYER_TARGET_CHANGED'); Nightblade_RotationNext(); Nightblade_RotationNext(); Nightblade_RotationNext()")
     r4.expect(f"{RO}.db.active == 1 and NightbladeRotationLabel.text.text == 'FAIRE FONDRE'", "hand-picked rotation")
     r4.do('Slash("rotation auto on")')
     r4.expect(f"{RO}.db.active == 2 and NightbladeRotationLabel.text.text == 'STUN LOCK · auto'", "switched on: applied at once to the current target")
@@ -3086,6 +3088,245 @@ function Hit(flag) Fire("UNIT_COMBAT", "target", "WOUND", flag or "", MakeSecret
     r.expect(f"Kinds('burst') == 1 and {FT}.live[#{FT}.live].kind == 'burst'", "then the burst")
     r.expect("Note('dm float', 'as', 'tick') ~= nil", "journal: the tick is written too")
 
+    # 1.4.0: after the fight, each bleed's meter total beside the model's ticks (journal only).
+    r = run("bleed check")
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11275); Advance(2); Hit(); Advance(0.1)')
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758); Advance(1.9); Hit(); Advance(2); Hit()')
+    r.expect(f"{M}.bleedTally[11275].ticks == 3 and {M}.bleedTally[11275].marked == 2 and math.abs({M}.bleedTally[11275].model - 337.5) < 0.01",
+             "three Rupture ticks seen, two of them inside the mark, 112.5 each in the model")
+    r.do("METER.spells = { [11275] = 675 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
+    r.expect("(function() local e = Note('bleed check', 'key', 'rupture') return e and e.meter == 675 and e.ticks == 3 and e.model == 338"
+             " and e.marked == 2 and e.markedModel == 225 and e.ratio == 2 end)()", "journal: meter 675 for 337.5 in the model, ratio 2")
+    r.expect(f"next({M}.bleedTally) == nil", "the tally starts again with the next fight")
+
+
+def instinct_runs():
+    """1.4.0: Instinct (pure priorities), the « finisher » pseudo-spell, the Eviscerate overlay over a long finisher, takeover."""
+    RO, U, K, M = "RH.modules.Rotation", "RH.modules.RotationUI", "RH.modules.Kill", "RH.modules.Kill.Model"
+    E = "RH.modules.RotationEditor"
+    GUID = "UnitGUID('target')"
+
+    def cur():
+        return f"({U}.cur and {U}.layer.shown and {U}.cur.key)"
+
+    def cast(r, sid, cp=None, settle=0.45):
+        if cp is not None:
+            r.do(f"STATE.targetCP = {cp}; Advance(0.1)")
+        r.do(f'Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", {sid}); Advance({settle})')
+
+    def instinct(name, pre=""):
+        r = Run(name, lang="en")
+        r.do(DESCS + pre + LOGIN)
+        r.lua.globals().RH = r.ns
+        r.do(f"{RO}.SetActive(3, true); {RO}.SetEnabled(true)")
+        return r
+
+    # The template, zero steps, the slot owned, priorities in order.
+    r = instinct("instinct: priorities")
+    r.expect(f"{RO}.TEMPLATES.smart ~= nil and {RO}.db.list[3].template == 'smart' and {RO}.db.list[3].name == 'Instinct'"
+             f" and #{RO}.db.list[3].steps == 0 and {RO}.db.list[3].after.mode == 'loop'", "template: zero steps, the loop from the start")
+    r.expect(f"""(function() local want = {{ 'cheap', 'garrote', 'ghostly', 'finisher', 'shank', 'hemo', 'sinister' }}
+        local l = {RO}.db.list[3].after.loop
+        for i, k in ipairs(want) do if l[i].s ~= k then return false end end
+        return #l == 7 and l[1].c == 'stealth' and l[2].c == 'gswin' and l[4].c == 'cp5' end)()""", "priority list in order")
+    r.expect(f"{RO}.TEMPLATE_NAMES.smart == 'Instinct' and {RO}.TEMPLATE_HINTS.smart == 'no script: the best strike at every moment'", "template name and hint")
+    r.do(f"{RO}.Validate()")
+    r.expect(f"#{RO}.db.list == 3 and #{RO}.db.list[3].steps == 0 and {RO}.db.list[3].after.loop[4].s == 'finisher'", "validated: zero steps and the finisher line kept")
+    r.do('STATE.stealthed = true; STATE.target = true; STATE.targetCP = 0; Fire("PLAYER_TARGET_CHANGED"); Advance(0.2)')
+    r.expect(f"{RO}.Owns() and {cur()} == 'cheap' and {U}.cur.loop", "stealthed with a target: owned, Cheap Shot")
+    cast(r, 1833)
+    r.do('STATE.stealthed = false; STATE.targetCP = 2; inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.2)')
+    r.expect(f"{RO}.Owns() and {cur()} == 'ghostly'", "in combat: Ghostly Strike first")
+    cast(r, 14278)
+    r.expect(f"{cur()} == 'garrote'", "Ghostly Strike's window: Garrote")
+    r.do("STATE.cooldowns[14278] = true")
+    cast(r, 11290, cp=3)
+    r.expect(f"{cur()} == 'shank'", "window used: Shank")
+    r.do("STATE.cooldowns[1329549] = true; Advance(0.2)")
+    r.expect(f"{cur()} == 'hemo'", "Shank cooling: Hemorrhage")
+    r.do("STATE.targetCP = 5; Advance(0.2)")
+    r.expect(f"{cur()} == 'rupture' and {U}.cur.finisher and {U}.cur.step.s == 'finisher'", "5 points: the finisher, Rupture missing -> Rupture")
+
+    # Finisher resolution (a fresh fight: no Garrote on).
+    r = instinct("instinct: finisher")
+    r.do(FIGHT + "STATE.cooldowns[14278] = true; Advance(0.2)")
+    r.expect(f"{cur()} == 'rupture' and select(2, {RO}.ResolveFinisher()) == 'no rupture'", "no Rupture: Rupture")
+    cast(r, 11275, cp=5, settle=0.1)
+    r.do("STATE.targetCP = 5; Advance(0.1)")
+    r.expect(f"{M}.Has({GUID}, 'rupture') and math.abs({M}.PredictMark({GUID}, 5) - 337.5) < 0.01", "predictor: 3 Rupture ticks x 112.5 x 2 x 50 %")
+    r.expect(f"{cur()} == 'evis' and {U}.cur.finisher and select(2, {RO}.ResolveFinisher()) == 'mark under eviscerate'",
+             "a mark now would burst 337.5, under Eviscerate's 500: Eviscerate")
+    r.do(f"{M}.Store().white = {{ dps = 100 }}; Advance(0.1)")
+    r.expect(f"math.abs({M}.PredictMark({GUID}, 5) - (337.5 + 300)) < 0.01", "predictor: + white swings 100/s x 6 s x 50 %")
+    r.expect(f"{cur()} == 'deathmark' and {U}.cur.finisher", "Rupture on, the mark ready and worth it: Death Mark")
+    r.do("STATE.cooldowns[1325758] = true; Advance(0.1)")
+    r.expect(f"{cur()} == 'evis'", "the mark cooling: Eviscerate")
+    r.do("STATE.cooldowns[1325758] = nil; STATE.unusable = { [1325758] = true, [1329549] = true, [17348] = true, [11294] = true }; Advance(0.1)")
+    r.expect(f"{RO}.ResolveFinisher() == 'deathmark' and {cur()} == 'deathmark' and {U}.cur.state == 'energy'", "short of energy: still the mark, dimmed (only a cooldown sends it to Eviscerate)")
+    r.do("STATE.unusable = nil")
+    r.expect(f"{M}.PredictMark({GUID}, 3) == math.min(900, (337.5 * 2 + 600) * 0.3)", "predictor: share and cap for 3 points")
+    r.do(f"{M}.Store().white = nil")
+    # Agreement with the live estimate right after the cast (same ticks, no hits, no swings).
+    r.do(f"PRED = {M}.PredictMark({GUID}, 5, GetTime()); STATE.targetCP = 5; Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 1325758); LIVE = {M}.DeathMark({GUID}, GetTime())")
+    r.expect("PRED and LIVE and math.abs(PRED - LIVE) < 0.01 and math.abs(LIVE - 337.5) < 0.01", "predicted burst == M.DeathMark right after the cast")
+    r.expect(f"""(function() for _, e in ipairs(NightbladeDB.diag.rotation) do if e.ev == 'finisher' and e.key == 'deathmark' then return true end end end)()""",
+             "journal: the finisher's choice")
+
+    # No bleed (Rupture unknown) -> Eviscerate; Hemorrhage unknown -> Sinister Strike.
+    r = instinct("instinct: unknown spells", pre="STATE.known[11275] = nil; STATE.known[17348] = nil; ")
+    r.do(FIGHT + "STATE.cooldowns[14278] = true; Advance(0.2)")
+    r.expect(f"not {M}.Has({GUID}, 'rupture') and not {M}.Has({GUID}, 'garrote') and {cur()} == 'evis'", "no bleed, Rupture unknown: Eviscerate")
+    r.do("STATE.targetCP = 2; STATE.cooldowns[14278] = true; STATE.cooldowns[1329549] = true; Advance(0.2)")
+    r.expect(f"{cur()} == 'sinister'", "Hemorrhage unknown: Sinister Strike builds")
+    r.do("STATE.known[11300] = nil; STATE.known[1325758] = nil; Fire('SPELLS_CHANGED'); STATE.targetCP = 5; Advance(0.3)")
+    r.expect(f"{RO}.ResolveFinisher() == nil and {cur()} == 'sinister'", "no finisher known: the line is skipped")
+
+    # The overlay: Eviscerate over a long finisher, in the suggestion's gate.
+    r = instinct("instinct: overlay")
+    r.do(FIGHT + f"STATE.cooldowns[14278] = true; {M}.Store().white = {{ dps = 100 }}; Advance(0.6)")
+    r.expect(f"{cur()} == 'rupture' and {U}.Finisher() == 'rupture'", "Rupture shown by the finisher")
+    # Rupture: N = 8 s, no bleed: 100 x 8 = 800; Eviscerate 500 x 0.9 = 450.
+    r.expect(f"{K}.overlay == 'instinct' and {K}.instinct.secs == 8 and math.abs({K}.state.instinct - 800) < 0.01 and math.abs({K}.sug.threshold - 800) < 0.01"
+             f" and math.abs({K}.state.exec - 450) < 0.01", "solo threshold: max(450, 800)")
+    r.do("STATE.tHealth = 790; Advance(0.6)")
+    r.expect(f"GateShows({K}.sug) and GateShows({K}.sugName) and {K}.sug.icon.texture == 100000 + 11300", "health under it: Eviscerate over the slot")
+    r.do("STATE.tHealth = 820; Advance(0.6)")
+    r.expect(f"not GateShows({K}.sug)", "health above: hidden")
+    r.do("STATE.inGroup = true; Advance(0.6)")
+    r.expect(f"math.abs({K}.sug.threshold - 2400) < 0.01 and {K}.instinct.group and {K}.instinct.mult == 3 and GateShows({K}.sug)",
+             "in a group: the expected part x caution 3")
+    r.do(f"{RO}.SetCaution(9); Advance(0.6)")
+    r.expect(f"{RO}.db.caution == 6 and math.abs({K}.sug.threshold - 4800) < 0.01", "caution capped at 6")
+    r.do(f"{RO}.SetCaution(1); STATE.inGroup = false; STATE.tHealth = 5000")
+    # Death Mark: N = 6 s; Rupture on: 3 ticks x 112.5 (not doubled) + 600 = 937.5.
+    cast(r, 11275, cp=5, settle=0.1)
+    r.do("STATE.targetCP = 5; Advance(0.6)")
+    r.expect(f"{cur()} == 'deathmark' and {U}.Finisher() == 'deathmark' and {K}.instinct.secs == 6 and math.abs({K}.state.instinct - (3 * 112.5 + 600)) < 0.01",
+             "Death Mark: N = the mark's 6 s")
+    # Not a long finisher: no Instinct overlay, the suggestion as before.
+    r.do("STATE.cooldowns[1325758] = true; Advance(0.6)")
+    r.expect(f"{cur()} == 'evis' and {U}.Finisher() == nil and {K}.state.instinct == nil and {K}.overlay == 'kill' and math.abs({K}.sug.threshold - 450) < 0.01",
+             "Eviscerate in the slot: only the kill suggestion")
+    r.do("STATE.cooldowns[1325758] = nil; STATE.targetCP = 2; Advance(0.6)")
+    r.expect(f"{cur()} == 'shank' and {K}.state.instinct == nil", "a builder: no Instinct overlay")
+    # Never two overlays: one gate, the larger threshold.
+    r.expect(f"{K}.sug ~= nil and {K}.sugName ~= nil and {K}.sug2 == nil", "one gate for both")
+    # A scripted rotation showing Rupture as a step: unchanged behaviour.
+    r.do(f"{RO}.SetActive(1, true); {RO}.state.idx = 4; STATE.targetCP = 5; Advance(0.6)")
+    r.expect(f"{cur()} == 'rupture' and not {U}.cur.finisher and {K}.state.instinct == nil and {K}.overlay == 'kill' and math.abs({K}.sug.threshold - 450) < 0.01",
+             "Melt down's own Rupture step: the suggestion as in 1.3.0")
+
+    # Takeover.
+    r = Run("instinct: takeover", lang="en")
+    r.do(DESCS + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do(f"{RO}.SetEnabled(true)" + "\n" + FIGHT + "STATE.targetCP = 2; Advance(0.2)")
+    r.expect(f"{cur()} == 'hemo' and {RO}.state.idx == 2", "Melt down: Hemorrhage expected")
+    cast(r, 11294)
+    r.expect(f"not {RO}.state.takeover and #{RO}.state.offKeys == 1", "one off-script strike: counted")
+    cast(r, 1769); cast(r, 11286)
+    r.expect(f"not {RO}.state.takeover and #{RO}.state.offKeys == 1", "Kick and Gouge: neither count nor reset")
+    cast(r, 14278)
+    r.expect(f"not {RO}.state.takeover and {RO}.state.offKeys == nil and {RO}.state.idx >= 4", "Ghostly Strike later in the script: a jump, the count reset")
+    cast(r, 11294)
+    r.expect(f"not {RO}.state.takeover and #{RO}.state.offKeys == 1", "counted again from one")
+    cast(r, 11294)
+    r.expect(f"{RO}.state.takeover and NightbladeRotationLabel.text.text == 'MELT DOWN → INSTINCT'"
+             f" and math.abs(NightbladeRotationLabel.dia.vertex[1] - RH.modules.Console.COLORS.green[1]) < 1e-6"
+             f" and {U}.toastText == 'Melt down: Instinct takes over'", "second in a row: Instinct takes over, green label, toast")
+    r.expect("""(function() local n = 0 for _, e in ipairs(NightbladeDB.diag.rotation) do
+        if e.ev == 'takeover' and e.first == 'sinister' and e.second == 'sinister' then n = n + 1 end end return n == 1 end)()""", "journal: one takeover line, both keys")
+    # The user's Instinct rotation gives the priorities (Melt down repeats: its template loop is never played).
+    r.expect(f"{RO}.db.list[3].template == 'smart' and {RO}.TakeoverLines({RO}.Current()) == {RO}.db.list[3].after.loop"
+             f" and {cur()} == 'garrote' and {U}.cur.loop and {U}.cur.step.c == 'gswin'",
+             "the Instinct rotation's priorities played (Garrote in the Ghostly Strike window)")
+    r.expect("""(function() for _, e in ipairs(NightbladeDB.diag.rotation) do
+        if e.ev == 'takeover' and e.lines == 'instinct rotation' then return true end end end)()""", "journal: where the priorities come from")
+    r.do(f"{RO}.Current().after.mode = 'loop'; Advance(0.2)")
+    r.expect(f"{RO}.TakeoverLines({RO}.Current()) == {RO}.Current().after.loop and {cur()} == 'rupture'",
+             "a rotation that ends in its own priorities: those (Rupture missing -> Rupture)")
+    r.do(f"{RO}.Current().after.mode = 'repeat'; table.remove({RO}.db.list, 3); Advance(0.2)")
+    r.expect(f"{RO}.TakeoverLines({RO}.Current()) == {RO}.INSTINCT and {cur()} == 'garrote' and {U}.cur.step.c == 'gswin'",
+             "Instinct rotation deleted: the built-in list")
+    r.do(f"IDX = {RO}.state.idx; TOAST_AT = {U}.toast.at")
+    cast(r, 11294)
+    r.expect(f"{RO}.state.takeover and {RO}.state.idx == IDX and {U}.toast.at == TOAST_AT", "casts under takeover: the script stays still, no new toast")
+    r.do("STATE.targetGuid = 2; Fire('PLAYER_TARGET_CHANGED'); Advance(0.2)")
+    r.expect(f"not {RO}.state.takeover and NightbladeRotationLabel.text.text == 'MELT DOWN' and {cur()} == 'hemo'", "target change: the sequence again")
+    cast(r, 11294); cast(r, 11294)
+    r.expect(f"{RO}.state.takeover", "taken over again")
+    r.do('inCombat = false; Fire("PLAYER_REGEN_ENABLED"); Advance(0.2)')
+    r.expect(f"not {RO}.state.takeover", "end of the fight: cleared")
+    r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Advance(0.2)')
+    r.do(f"{RO}.SetTakeover(false)")
+    cast(r, 11294); cast(r, 11294); cast(r, 11294)
+    r.expect(f"not {RO}.state.takeover and {cur()} == 'hemo'", "setting off: never")
+    r.do(f"{RO}.SetTakeover(true); {RO}.SetActive(2, true); Advance(0.2)")
+    cast(r, 11275); cast(r, 11294); cast(r, 11294)
+    r.expect(f"{RO}.state.free and not {RO}.state.takeover", "a sequence ended in free play: not concerned")
+
+    # Migration.
+    r = Run("instinct: migration", lang="en")
+    r.do("NightbladeDB = { rotations = { enabled = true, active = 1, list = { { name = 'Mine', steps = { { s = 'hemo' } } } } } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"#{RO}.db.list == 2 and {RO}.db.list[2].template == 'smart' and {RO}.db.instinctAdded and {RO}.db.active == 1 and {RO}.db.enabled",
+             "existing list: Instinct appended, the active one unchanged")
+    r.expect("""(function() for _, e in ipairs(NightbladeDB.diag.rotation) do if e.ev == 'migrated' then return true end end end)()""", "journal: migrated")
+    r.expect(f"{RO}.db.caution == 3 and {RO}.db.takeover == true", "settings: caution 3, takeover on")
+    r.do(f"{RO}.Validate()")
+    r.expect(f"#{RO}.db.list == 2", "validated again: added once")
+    r.do(f"{RO}.Delete(2); {RO}.Validate()")
+    r.expect(f"#{RO}.db.list == 1 and {RO}.db.list[1].name == 'Mine'", "deleted, reloaded: not brought back")
+    r = Run("instinct: new install", lang="en")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"#{RO}.db.list == 3 and {RO}.db.list[3].template == 'smart' and {RO}.db.active == 1 and {RO}.db.enabled == false and {RO}.db.instinctAdded",
+             "new install: Instinct in the defaults, not active, rotations off")
+    r.do('Slash("rotation")')
+    if "Instinct" not in r.chat()[-1]:
+        print("[instinct: new install] FAILED: /nb rotation does not list Instinct:", r.chat()[-1]); sys.exit(1)
+    r.do('Slash("rotation instinct")')
+    r.expect(f"{RO}.db.active == 3 and not {RO}.db.autoPick", "/nb rotation instinct picks it; « auto » untouched")
+
+    # Editor.
+    r.do('Slash("")')
+    r.do(f"{E}.sel = 3; {E}.Refresh()")
+    r.expect(f"{E}.frame.empty.shown and {E}.frame.empty.text == 'No steps: the priorities below play from the start of the fight.'", "no steps: one explaining line")
+    r.expect(f"{E}.pool.loop[4].shown and {E}.pool.loop[4].name.text == 'Finisher (auto)' and {E}.pool.loop[4].icon.texture == 100000 + 11300"
+             f" and {E}.frame.loopNote.shown", "the finisher line: its name, Eviscerate's icon, a hint")
+    r.do(f"{E}.frame.add.scripts.OnClick()")
+    r.expect(f"(function() for _, b in pairs({E}.pool.pick) do if b.shown and b.key == 'finisher' then return false end end return true end)()", "steps: no finisher")
+    r.do(f"{E}.frame.loopAdd.scripts.OnClick(); (function() for _, b in pairs({E}.pool.loopPick) do if b.shown and b.key == 'finisher' then b.scripts.OnClick() end end end)()")
+    r.expect(f"{RO}.db.list[3].after.loop[8].s == 'finisher'", "loop lines: the finisher can be added")
+    r.expect(f"{E}.frame.tpl[3] ~= nil and {E}.frame.tpl[3].label.text == 'Instinct'", "template button")
+    r.do(f"{E}.frame.caution.plus.scripts.OnClick()")
+    r.expect(f"{RO}.db.caution == 4 and {E}.frame.caution.value.text == '×4'", "caution stepper")
+    r.do(f"{E}.frame.takeover.scripts.OnClick()")
+    r.expect(f"{RO}.db.takeover == false", "takeover check box")
+    r.do(f"{E}.sel = 1; {E}.Refresh()")
+    r.expect(f"not {E}.frame.empty.shown", "with steps: no line")
+
+    # French.
+    r.do("NightbladeDB.lang = 'fr'")
+    r.expect(f"{RO}.TEMPLATE_NAMES.smart == 'Instinct' and {RO}.TEMPLATE_HINTS.smart == 'sans script : la meilleure attaque à chaque instant'"
+             f" and {RO}.HINT_PSEUDO.finisher == 'Rupture si elle manque, Marque de mort sur un saignement, sinon Éviscération'"
+             " and RH.L('%s: Instinct takes over', 'Faire fondre') == 'Faire fondre : Instinct prend le relais'"
+             " and RH.L['Finisher (auto)'] == 'Coup de grâce (auto)'", "French texts")
+    import glob
+    fr_keys = set()
+    for path in glob.glob(os.path.join(ADDON, "Locales", "fr_*.lua")):
+        for m in re.finditer(r'^\s*\["((?:[^"\\]|\\.)*)"\]\s*=', open(path, encoding="utf-8").read(), re.M):
+            fr_keys.add(m.group(1))
+    same = {"Stun lock", "ROTATION", "Instinct"}
+    missing = [f"{f}.lua: {m.group(1)}" for f in ["Rotation", "RotationUI", "RotationEditor", "RotationAuto", "Kill", "KillModel"]
+               for m in re.finditer(r'\b(?:L|Tr)[\[(]"((?:[^"\\]|\\.)*)"', open(os.path.join(ADDON, f + ".lua"), encoding="utf-8").read())
+               if m.group(1) not in fr_keys and m.group(1) not in same]
+    for en in ("no script: the best strike at every moment", "Rupture if missing, Death Mark on a bleed, else Eviscerate", "Instinct"):
+        if en not in fr_keys:
+            missing.append("Rotation.lua table: " + en)
+    if missing:
+        print("[instinct] FAILED: no French text for", missing); sys.exit(1)
+
 
 def game_numbers_login_runs():
     """1.1.4: at login, with our numbers on, the game's numbers are turned off (out of combat)."""
@@ -3120,7 +3361,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.3.0" not in read("Nightblade.toc"):
+    if "## Version: 1.4.0" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -3348,7 +3589,7 @@ def kill_rotation_english_runs():
     r.do("NightbladeDB = { rotations = { enabled = true, active = 1, list = { { name = 'Faire fondre', template = 'fondre', "
          "steps = { { s = 'hemo', c = 'always', w = 'wait' } } } } } }" + LOGIN)
     r.lua.globals().RH = r.ns
-    r.expect(f"#{RO}.db.list == 1 and {RO}.db.list[1].name == 'Faire fondre'", "saved name kept")
+    r.expect(f"#{RO}.db.list == 2 and {RO}.db.list[1].name == 'Faire fondre' and {RO}.db.list[2].name == 'Instinct'", "saved name kept (1.4.0: Instinct appended)")
 def hud_language_runs():
     """1.0 (HUD, gamepad bars, slash commands, edit mode): English by default,
     French command names kept as aliases, French table complete for these files."""
@@ -3505,6 +3746,7 @@ if __name__ == "__main__":
     float_runs()
     mark_gauge_runs()
     mark_fixes_runs()
+    instinct_runs()
     game_numbers_login_runs()
     licence_runs()
     s = static_review()
