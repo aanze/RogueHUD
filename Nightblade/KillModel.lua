@@ -1001,6 +1001,10 @@ function M.LogFight(totals, duration, dm, bleeds, why)
     if type(s.dmlog) ~= "table" then s.dmlog = {} end
     local e = { v = ns.VERSION, secs = duration and math.floor(duration + 0.5) or nil, bursts = dm.list, skipped = why }
     if type(date) == "function" then e.at = date("%m-%d %H:%M:%S") end
+    -- In a group the hits seen on the target are everybody's (1.4.7: a
+    -- dungeon evening showed 18 non-Physical hits in one mark).
+    local grouped = Call(IsInGroup)
+    if not IsSecret(grouped) and grouped then e.group = true end
     if totals then
         local ids, total = {}, 0
         for _, id in ipairs(ns.SPELLS.deathmark.ids) do ids[id] = true end

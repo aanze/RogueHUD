@@ -543,7 +543,8 @@ local function TakeSnapshot(reason)
     end
 
     DB.snapshots[#DB.snapshots + 1] = snapshot
-    local secrets, total = CountSecrets(snapshot)
+    local counted, secrets, total = pcall(CountSecrets, snapshot)
+    if not counted then secrets, total = -1, -1 end
     Print(string.format("relevé n°%d (%s, %s) : %d valeurs secrètes sur %d.%s",
         #DB.snapshots, reason, InCombatLockdown() and "en combat" or "hors combat", secrets, total,
         ok and "" or " ERREUR interne, voir probeError."))
@@ -771,7 +772,7 @@ local function EnsureDatabase()
     local version, build, buildDate, interface = GetBuildInfo()
     local _, class = UnitClass("player")
     DB.meta = {
-        probeVersion = "0.1.0",
+        probeVersion = "0.1.1",
         client = tostring(version) .. " build " .. tostring(build) .. " (" .. tostring(buildDate) .. "), interface " .. tostring(interface),
         locale = GetLocale(),
         class = Describe(class),
@@ -803,11 +804,19 @@ frame:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
         if ... == ADDON_NAME then
             EnsureDatabase()
-            RegisterLoggedEvents()
+            -- 0.1.1: at rest unless asked (/rprobe auto). The probe was made to
+            -- find out what the client lets addons read; left running, its
+            -- automatic readings in a dungeon raised interface errors ("Auras
+            -- cannot be accessed when secret while tainted by 'RogueProbe'").
+            if DB.auto then RegisterLoggedEvents() end
         end
         return
     end
     if not DB then
+        return
+    end
+    if not DB.auto then
+        if event == "PLAYER_LOGIN" then loggedIn = true end
         return
     end
 
@@ -817,7 +826,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
         if not ok then
             DB.api = { error = tostring(err) }
         end
-        Print("chargé. /rprobe pour un relevé manuel, /rprobe help pour l'aide.")
+        Print("relevés automatiques actifs (/rprobe auto pour les couper).")
     elseif event == "PLAYER_ENTERING_WORLD" then
         C_Timer.After(5, function()
             if not InCombatLockdown() then
@@ -825,7 +834,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
             end
         end)
     elseif event == "PLAYER_REGEN_DISABLED" then
-        LogEvent(event, ...)
+        pcall(LogEvent, event, ...)
         C_Timer.After(2, function()
             if InCombatLockdown() then
                 AutoSnapshot("combat+2s")
@@ -837,7 +846,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
             end
         end)
     elseif event == "PLAYER_REGEN_ENABLED" then
-        LogEvent(event, ...)
+        pcall(LogEvent, event, ...)
         C_Timer.After(1.5, function()
             if not InCombatLockdown() then
                 AutoSnapshot("aftercombat")
@@ -858,6 +867,9 @@ SlashCmdList.ROGUEPROBE = function(message)
         Print("pas encore initialisé.")
     elseif command == "" or command == "snap" then
         TakeSnapshot("manual")
+    elseif command == "auto" then
+        DB.auto = not DB.auto or nil
+        Print(DB.auto and "relevés automatiques : oui, après un /reload." or "relevés automatiques : non, après un /reload.")
     elseif command == "reset" then
         DB.snapshots = {}
         DB.events = {}
@@ -879,6 +891,7 @@ SlashCmdList.ROGUEPROBE = function(message)
         Print("/rprobe : relevé immédiat (cible un ennemi avant)")
         Print("/rprobe status : nombre de relevés enregistrés")
         Print("/rprobe reset : tout effacer")
-        Print("Les relevés automatiques se font en début, milieu et fin de combat. /reload écrit le fichier.")
+        Print("/rprobe auto : relevés automatiques en combat, oui / non (non par défaut)")
+        Print("Avec /rprobe auto : relevés en début, milieu et fin de combat. /reload écrit le fichier.")
     end
 end
