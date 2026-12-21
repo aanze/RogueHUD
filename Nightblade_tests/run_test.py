@@ -2038,6 +2038,11 @@ def parity_runs():
     r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(5.2)")
     r.do("METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Fire('PLAYER_LOGOUT')")
     r.expect(f"{M}.DMRatio() == 0.8", "reload right after the fight: the meter is read a last time, the burst is learned")
+    r.expect(f"(function() local l = {M}.Store().dmlog local e = l and l[1] local b = e and e.bursts[1] "
+             "return #l == 1 and e.meter == 270 and e.after == 0.8 and e.rows == '1325758:270' and #e.bursts == 1 and b.cp == 5 and b.raw == 338 "
+             "and b.ratio == 1 and b.hits == 1 and b.crits == 0 and b.phys == 1 and e.v == RH.VERSION end)()",
+             "1.4.6 the fight is kept: the burst, its estimate, what was seen during the mark, the meter's total")
+    r.expect(f"type({M}.Store().dmText) == 'string'", "the spell's own text is kept")
     r.do("Advance(1.2)")
     r.expect(f"{M}.DMRatio() == 0.8 and {M}.Store().dmRatio.weight == 1", "the reading waiting on its timer does not count the fight twice")
     r.do("Fire('PLAYER_LOGOUT')")
@@ -2052,6 +2057,8 @@ def parity_runs():
              "and tostring(e.skipped):find('back in combat', 1, true) then return true end end end)()",
              "back in combat before the meter answered: the journal says the burst was not compared (it said nothing)")
     r.expect(f"{M}.DMRatio() == 1", "and nothing is learned from a meter that now holds another fight")
+    r.expect(f"(function() local e = {M}.Store().dmlog[1] return e.meter == nil and e.skipped:find('back in combat', 1, true) and #e.bursts == 1 end)()",
+             "the burst is kept all the same, marked as not compared")
     r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Fire('PLAYER_LOGOUT')")
 
     # Real bursts learned from the meter (0.11.20).
@@ -3500,7 +3507,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.4.5" not in read("Nightblade.toc"):
+    if "## Version: 1.4.6" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

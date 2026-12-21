@@ -465,7 +465,9 @@ function M.OnCast(key, spellID, cp)
         return
     end
     if key == "deathmark" then
-        local caps, pcts = M.ParseDeathMark(description(spellID))
+        local text = description(spellID)
+        local caps, pcts = M.ParseDeathMark(text)
+        if text then M.Store().dmText = text end      -- the rule as the game words it (journal only)
         if not caps then diag("death mark", { note = "description not read" }) return end
         local avoided = avoidJustBefore(guid)
         local n = math.max(1, math.min((cp and cp > 0) and cp or 1, #caps))
@@ -549,7 +551,28 @@ function M.BurstCheck()
 end
 ns.On("UNIT_HEALTH", function() M.BurstCheck() end, "target")
 
+-- 1.4.6, journal only: what lands on the target while it is marked (hits,
+-- critical ones, Physical or not, what could not be read). The amounts are
+-- secret; the counts say whether a burst over its estimate had more hits or
+-- more critical hits than the model counts.
+function M.MarkSeen(action, indicator, school)
+    local guid = targetGuid()
+    local mark = guid and M.marks[guid]
+    if not mark or GetTime() > mark.expiresAt then return end
+    local s = mark.seen
+    if not s then s = { hits = 0, crits = 0, phys = 0, other = 0, unread = 0 } mark.seen = s end
+    if IsSecret(action) then s.unread = s.unread + 1 return end
+    action = Str(action)
+    if action ~= "WOUND" and action ~= "ABSORB" then return end
+    s.hits = s.hits + 1
+    if not IsSecret(indicator) and Str(indicator) == "CRITICAL" then s.crits = s.crits + 1 end
+    if IsSecret(school) then s.unread = s.unread + 1
+    elseif Num(school) == 1 then s.phys = s.phys + 1
+    else s.other = s.other + 1 end
+end
+
 ns.On("UNIT_COMBAT", function(_, unit, action, indicator, amount, school)
+    M.MarkSeen(action, indicator, school)
     M.OnCombat(action, school)
 end, "target")
 
@@ -699,7 +722,7 @@ end
 -- A mark whose mob died or vanished before the burst is not counted.
 ---------------------------------------------------------------------------
 M.DMLEARN = { min = 0.3, max = 3, cap = 10 }
-local dmTally = { expected = 0, n = 0 }
+local dmTally = { expected = 0, n = 0, list = {} }
 M.dmTally = dmTally
 
 function M.DMRatio()
@@ -719,6 +742,13 @@ function M.FinishMark(guid, why)
         dmTally.expected = dmTally.expected + mark.est / M.DMRatio()
         dmTally.n = dmTally.n + 1
         local p = mark.parts or {}
+        local seen = mark.seen or {}
+        local function whole(v) return v and math.floor(v + 0.5) or nil end
+        dmTally.list[#dmTally.list + 1] = {
+            cp = mark.points, pct = whole(mark.pct * 10) / 10, cap = mark.cap, est = whole(mark.est), raw = whole(mark.est / M.DMRatio()),
+            ratio = M.DMRatio(), bleeds = whole(p.bleeds), direct = whole(p.direct), white = whole(p.white),
+            hits = seen.hits, crits = seen.crits, phys = seen.phys, other = seen.other, unread = seen.unread, why = why,
+        }
         diag("dm burst", { est = math.floor(mark.est), raw = math.floor(mark.est / M.DMRatio()), cap = mark.cap, pct = mark.pct, why = why or "end of the mark",
             bleeds = p.bleeds and math.floor(p.bleeds + 0.5) or nil, direct = p.direct and math.floor(p.direct + 0.5) or nil,
             white = p.white and math.floor(p.white + 0.5) or nil })
@@ -960,6 +990,40 @@ end
 -- while the meter had not answered yet, and nothing said so. The reading is
 -- now tried a last time when the game closes the session (a reload too),
 -- and a reading given up because another fight started is written down.
+-- 1.4.6: every fight with a burst is kept, across sessions (the journal is
+-- emptied at each login and keeps its last lines only: of six marks of one
+-- evening, two could still be read). Estimate, its parts, what was seen
+-- during the mark, the meter's totals. Journal only: nothing reads it back.
+M.DMLOG = { keep = 150, rows = 14 }
+function M.LogFight(totals, duration, dm, bleeds, why)
+    if not (dm and dm.list and #dm.list > 0) then return end
+    local s = M.Store()
+    if type(s.dmlog) ~= "table" then s.dmlog = {} end
+    local e = { v = ns.VERSION, secs = duration and math.floor(duration + 0.5) or nil, bursts = dm.list, skipped = why }
+    if type(date) == "function" then e.at = date("%m-%d %H:%M:%S") end
+    if totals then
+        local ids, total = {}, 0
+        for _, id in ipairs(ns.SPELLS.deathmark.ids) do ids[id] = true end
+        for id, amount in pairs(totals) do if ids[id] then total = total + amount end end
+        e.meter = math.floor(total)
+        e.after = M.DMRatio()
+        local list = {}
+        for id, amount in pairs(totals) do list[#list + 1] = { id = id, amount = amount } end
+        table.sort(list, function(a, b) return a.amount > b.amount end)
+        local out = {}
+        for i = 1, math.min(#list, M.DMLOG.rows) do out[#out + 1] = list[i].id .. ":" .. math.floor(list[i].amount) end
+        e.rows = table.concat(out, " ")
+        local b = {}
+        for id, t in pairs(bleeds or {}) do
+            b[#b + 1] = string.format("%s:%d/%d:%d:%d", tostring(t.key or id), t.ticks or 0, t.marked or 0, math.floor(t.model or 0), math.floor(totals[id] or 0))
+        end
+        table.sort(b)
+        e.bleeds = table.concat(b, " ")     -- key : ticks seen / inside a mark : model : meter
+    end
+    s.dmlog[#s.dmlog + 1] = e
+    while #s.dmlog > M.DMLOG.keep do table.remove(s.dmlog, 1) end
+end
+
 local pendingLearn
 local function learnHitsAfterCombat(counted, duration, triesLeft, dm, bleeds, job)
     if job and job.done then return end
@@ -970,6 +1034,7 @@ local function learnHitsAfterCombat(counted, duration, triesLeft, dm, bleeds, jo
     if ns.InCombat() then
         close()
         diag("hit learn", { skipped = "back in combat before the meter answered", bursts = dm and dm.n > 0 and dm.n or nil })
+        M.LogFight(nil, duration, dm, bleeds, "back in combat before the meter answered")
         return
     end
     local totals, why = M.MeterTotals(triesLeft <= 0)
@@ -980,12 +1045,14 @@ local function learnHitsAfterCombat(counted, duration, triesLeft, dm, bleeds, jo
         end
         close()
         diag("hit learn", { skipped = "meter: " .. tostring(why) })
+        M.LogFight(nil, duration, dm, bleeds, "meter: " .. tostring(why))
         return
     end
     close()
     if next(counted) then M.LearnHits(totals, counted) end
     M.LearnWhite(totals, duration)
     M.LearnDM(totals, dm)
+    M.LogFight(totals, duration, dm, bleeds)
     M.BleedCheck(totals, bleeds, duration)
     diag("meter rows", { rows = meterRows(totals) })
 end
@@ -1001,8 +1068,8 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     for guid, mark in pairs(M.marks) do
         if nowEnd >= mark.expiresAt then M.FinishMark(guid) else M.marks[guid] = nil end
     end
-    local dm = { expected = dmTally.expected, n = dmTally.n }
-    dmTally.expected, dmTally.n = 0, 0
+    local dm = { expected = dmTally.expected, n = dmTally.n, list = dmTally.list }
+    dmTally.expected, dmTally.n, dmTally.list = 0, 0, {}
     local bleeds = {}
     for id, t in pairs(bleedTally) do bleeds[id] = t bleedTally[id] = nil end
     if next(counted) == nil and dm.n == 0 and next(bleeds) == nil and not (duration and duration >= M.WHITE.minFight) then return end
