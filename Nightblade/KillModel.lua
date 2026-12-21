@@ -955,17 +955,34 @@ function M.BleedCheck(totals, bleeds, duration)
     end
 end
 
-local function learnHitsAfterCombat(counted, duration, triesLeft, dm, bleeds)
-    if ns.InCombat() then return end
+-- job: that fight's reading, still to come (1.4.5). A real journal ended on
+-- a fight whose burst had no meter total beside it: the game was reloaded
+-- while the meter had not answered yet, and nothing said so. The reading is
+-- now tried a last time when the game closes the session (a reload too),
+-- and a reading given up because another fight started is written down.
+local pendingLearn
+local function learnHitsAfterCombat(counted, duration, triesLeft, dm, bleeds, job)
+    if job and job.done then return end
+    local function close()
+        if job then job.done = true end
+        if pendingLearn == job then pendingLearn = nil end
+    end
+    if ns.InCombat() then
+        close()
+        diag("hit learn", { skipped = "back in combat before the meter answered", bursts = dm and dm.n > 0 and dm.n or nil })
+        return
+    end
     local totals, why = M.MeterTotals(triesLeft <= 0)
     if not totals then
         if why == "wait" and triesLeft > 0 and C_Timer and C_Timer.After then
-            C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, triesLeft - 1, dm, bleeds) end)
+            C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, triesLeft - 1, dm, bleeds, job) end)
             return
         end
+        close()
         diag("hit learn", { skipped = "meter: " .. tostring(why) })
         return
     end
+    close()
     if next(counted) then M.LearnHits(totals, counted) end
     M.LearnWhite(totals, duration)
     M.LearnDM(totals, dm)
@@ -990,8 +1007,15 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     for id, t in pairs(bleedTally) do bleeds[id] = t bleedTally[id] = nil end
     if next(counted) == nil and dm.n == 0 and next(bleeds) == nil and not (duration and duration >= M.WHITE.minFight) then return end
     if C_Timer and C_Timer.After then
-        C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, M.LEARN.tries, dm, bleeds) end)
+        local job = { counted = counted, duration = duration, dm = dm, bleeds = bleeds }
+        pendingLearn = job
+        C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, M.LEARN.tries, dm, bleeds, job) end)
     end
+end)
+-- Leaving (or reloading) with a reading still to come: one last try, now.
+ns.On("PLAYER_LOGOUT", function()
+    local j = pendingLearn
+    if j and not j.done then learnHitsAfterCombat(j.counted, j.duration, 0, j.dm, j.bleeds, j) end
 end)
 
 -- Remaining damage on a mob: total, and per key (rupture, garrote, deathmark).

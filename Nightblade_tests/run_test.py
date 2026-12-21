@@ -2030,6 +2030,30 @@ def parity_runs():
     r.expect(f"math.abs({M}.WhiteDps() - 60) < 0.01", "E-white6 weapon damage up 20 %: 60 per second")
     r.do("STATE.weapon = nil; Fire('UNIT_ATTACK_POWER', 'player')")
 
+    # 1.4.5, from a real journal: the game reloaded 3 s after a fight, the burst left without its meter total.
+    r = run("marque lue au rechargement")
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(5.2)")
+    r.do("METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Fire('PLAYER_LOGOUT')")
+    r.expect(f"{M}.DMRatio() == 0.8", "reload right after the fight: the meter is read a last time, the burst is learned")
+    r.do("Advance(1.2)")
+    r.expect(f"{M}.DMRatio() == 0.8 and {M}.Store().dmRatio.weight == 1", "the reading waiting on its timer does not count the fight twice")
+    r.do("Fire('PLAYER_LOGOUT')")
+    r.expect(f"{M}.Store().dmRatio.weight == 1", "leaving later: nothing left to read")
+    r = run("marque non lue, combat repris")
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(5.2)")
+    r.do("METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(0.2); inCombat = true; Fire('PLAYER_REGEN_DISABLED'); Advance(1.2)")
+    r.expect("(function() for _, e in ipairs(NightbladeDB.diag.kill) do if e.ev == 'hit learn' and e.bursts == 1 "
+             "and tostring(e.skipped):find('back in combat', 1, true) then return true end end end)()",
+             "back in combat before the meter answered: the journal says the burst was not compared (it said nothing)")
+    r.expect(f"{M}.DMRatio() == 1", "and nothing is learned from a meter that now holds another fight")
+    r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Fire('PLAYER_LOGOUT')")
+
     # Real bursts learned from the meter (0.11.20).
     r = run("parité marque apprise")
     cast(r, 11275)
@@ -3476,7 +3500,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.4.4" not in read("Nightblade.toc"):
+    if "## Version: 1.4.5" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
