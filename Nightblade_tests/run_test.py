@@ -2031,7 +2031,7 @@ def parity_runs():
     r.do("STATE.weapon = nil; Fire('UNIT_ATTACK_POWER', 'player')")
 
     # 1.4.5, from a real journal: the game reloaded 3 s after a fight, the burst left without its meter total.
-    r = run("marque lue au rechargement")
+    r = run("marque lue au rechargement", pre="STATE.ap = 850; STATE.apBuff = 50; STATE.crit = 21.5\n")
     cast(r, 11275)
     r.do("Advance(0.1)")
     cast(r, 1325758, cp=5)
@@ -2043,6 +2043,10 @@ def parity_runs():
              "and b.ratio == 1 and b.hits == 1 and b.crits == 0 and b.phys == 1 and e.v == RH.VERSION end)()",
              "1.4.6 the fight is kept: the burst, its estimate, what was seen during the mark, the meter's total")
     r.expect(f"type({M}.Store().dmText) == 'string'", "the spell's own text is kept")
+    r.expect(f"(function() local e = {M}.Store().dmlog[1] local b = e.bursts[1] return e.ap == 900 and e.crit == 21.5 and b.ap == nil "
+             "and type(b.caps) == 'string' and select(2, b.caps:gsub('/', '')) == 4 end)()",
+             "1.4.8 the five caps read at the cast are kept with the burst, attack power and crit with the fight "
+             "(read after it: secret during it in the bench, kept on the burst too where the game lets them be read)")
     r.do("Advance(1.2)")
     r.expect(f"{M}.DMRatio() == 0.8 and {M}.Store().dmRatio.weight == 1", "the reading waiting on its timer does not count the fight twice")
     r.do("Fire('PLAYER_LOGOUT')")
@@ -3507,7 +3511,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.4.7" not in read("Nightblade.toc"):
+    if "## Version: 1.4.8" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

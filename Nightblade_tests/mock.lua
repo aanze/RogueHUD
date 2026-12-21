@@ -709,6 +709,7 @@ C_DamageMeter = {
     end,
 }
 function GetCritChance() return S(STATE.crit or 0) end
+function UnitAttackPower(unit) return S(STATE.ap or 0), S(STATE.apBuff or 0), S(0) end
 -- Optional DoT API (DoesItDiePlus): GetRemainingDamage, GetDoTs, CanTrack, RegisterCallback.
 DOT = { dmg = 0, can = true, list = {} }
 if CONFIG.dotApi then

@@ -474,6 +474,13 @@ function M.OnCast(key, spellID, cp)
         local cdg, why = M.CdGFactor(pcts[n], n, spellID)
         local pct = pcts[n] * cdg
         local mark = { castAt = now, expiresAt = now + M.DM.duration, points = n, pct = pct, cap = caps[n], past = {} }
+        -- 1.4.8, journal only: the cap's formula is in the client's data
+        -- ((156 + 245 n + 0.04 n AP) x (1 + crit) x 1.5 x Coup de Grace at rank
+        -- 4, build 71542); the five caps with the attack power and the crit
+        -- read at the cast let it be checked, and the bleeds' own attack
+        -- power part (done by the server, published nowhere) be measured.
+        mark.caps = table.concat(caps, "/")
+        mark.ap, mark.crit = M.Stats()
         M.marks[guid] = mark
         markCheck = nil
         -- An avoid just before: kept, unsure until the points tell (the gauge
@@ -550,6 +557,14 @@ function M.BurstCheck()
     end
 end
 ns.On("UNIT_HEALTH", function() M.BurstCheck() end, "target")
+
+-- The player's melee attack power and crit chance, when they can be read.
+function M.Stats()
+    local base, pos, neg = Call(UnitAttackPower, "player")
+    base, pos, neg = Num(base), Num(pos), Num(neg)
+    local crit = Num(Call(GetCritChance))
+    return base and (base + (pos or 0) + (neg or 0)) or nil, crit and math.floor(crit * 100 + 0.5) / 100 or nil
+end
 
 -- 1.4.6, journal only: what lands on the target while it is marked (hits,
 -- critical ones, Physical or not, what could not be read). The amounts are
@@ -748,6 +763,7 @@ function M.FinishMark(guid, why)
             cp = mark.points, pct = whole(mark.pct * 10) / 10, cap = mark.cap, est = whole(mark.est), raw = whole(mark.est / M.DMRatio()),
             ratio = M.DMRatio(), bleeds = whole(p.bleeds), direct = whole(p.direct), white = whole(p.white),
             hits = seen.hits, crits = seen.crits, phys = seen.phys, other = seen.other, unread = seen.unread, why = why,
+            caps = mark.caps, ap = mark.ap, crit = mark.crit,
         }
         diag("dm burst", { est = math.floor(mark.est), raw = math.floor(mark.est / M.DMRatio()), cap = mark.cap, pct = mark.pct, why = why or "end of the mark",
             bleeds = p.bleeds and math.floor(p.bleeds + 0.5) or nil, direct = p.direct and math.floor(p.direct + 0.5) or nil,
@@ -1005,6 +1021,7 @@ function M.LogFight(totals, duration, dm, bleeds, why)
     -- dungeon evening showed 18 non-Physical hits in one mark).
     local grouped = Call(IsInGroup)
     if not IsSecret(grouped) and grouped then e.group = true end
+    e.ap, e.crit = M.Stats()             -- after the fight (the cast's own are on each burst)
     if totals then
         local ids, total = {}, 0
         for _, id in ipairs(ns.SPELLS.deathmark.ids) do ids[id] = true end

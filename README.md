@@ -37,6 +37,7 @@ In combat, WoW Forever "seals" most values (health, energy, auras, damage amount
 | `Nightblade/` | the addon |
 | `Nightblade_tests/` | offline test bench (`python Nightblade_tests/run_test.py`, requires `lupa`) |
 | `RogueProbe/` | small probe addon used to measure what the client lets addons read |
+| `tools/spell_specs.py` | reads the rogue spells' formulas from the client's data tables; reference sheet in `tools/spell_specs.md` |
 | `tools/textures/` | scripts that generate the textures (`Media/*.tga`) |
 | `mockups/` | HTML mockups of the screens |
 

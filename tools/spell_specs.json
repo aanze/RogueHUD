@@ -1,0 +1,356 @@
+{
+ "build": "1.60.1.71542",
+ "source": "https://wago.tools/db2 (product wowf)",
+ "spells": {
+  "11275": {
+   "aura": "$w1 damage every $t1 seconds.",
+   "description": "Finishing move that causes damage over time, increased by your Attack Power.  Lasts longer per combo point:\r\n   1 point  : ${($m1+$b1)*(4+$<bloodS>/2)} damage over ${(8+$<bloodS>)} secs\r\n   2 points: ${($m1+$b1*2)*(5+$<bloodS>/2)} damage over ${(10+$<bloodS>)} secs\r\n   3 points: ${($m1+$b1*3)*(6+$<bloodS>/2)} damage over ${(12+$<bloodS>)} secs\r\n   4 points: ${($m1+$b1*4)*(7+$<bloodS>/2)} damage over ${(14+$<bloodS>)} secs\r\n   5 points: ${($m1+$b1*5)*(8+$<bloodS>/2)} damage over ${(16+$<bloodS>)} secs",
+   "duration_ms": {
+    "Duration": 6000,
+    "DurationPerLevel": 0,
+    "DurationPerResource": 2000,
+    "MaxDuration": 16000
+   },
+   "effects": [
+    {
+     "Effect": 6,
+     "EffectAura": 3,
+     "EffectAuraPeriod": 2000,
+     "EffectBasePointsF": 41,
+     "EffectIndex": 0,
+     "EffectPointsPerResource": 5.58
+    },
+    {
+     "Effect": 3,
+     "EffectIndex": 1
+    },
+    {
+     "Effect": 6,
+     "EffectAura": 4,
+     "EffectIndex": 2
+    }
+   ],
+   "label": "Rupture (rank 6)",
+   "name": "Rupture",
+   "rank": "Rank 6",
+   "variables": [
+    "$bloodS=$?s1329256[${$1329256m1/1000}][${0}]"
+   ]
+  },
+  "11290": {
+   "aura": "$s1 damage every $t1 seconds.",
+   "description": "Garrote the enemy, causing $o1 damage over $d, increased by your Attack Power.  Must be stealthed and behind the target.  Awards $s2 combo $lpoint:points;.",
+   "duration_ms": {
+    "Duration": 18000,
+    "DurationPerLevel": 0,
+    "DurationPerResource": 0,
+    "MaxDuration": 18000
+   },
+   "effects": [
+    {
+     "Effect": 6,
+     "EffectAura": 3,
+     "EffectAuraPeriod": 3000,
+     "EffectBasePointsF": 109,
+     "EffectIndex": 0
+    },
+    {
+     "Effect": 30,
+     "EffectBasePointsF": 1,
+     "EffectIndex": 1,
+     "EffectMiscValue_0": 4
+    }
+   ],
+   "label": "Garrote (rank 6)",
+   "name": "Garrote",
+   "rank": "Rank 6"
+  },
+  "11300": {
+   "aura": null,
+   "description": "Finishing move that causes damage per combo point, increased by Attack Power:\r\n   1 point  : ${$m1+(1*$b1*$<mult>)}-${$M1+(1*$b1*$<mult>)} damage\r\n   2 points: ${$m1+(2*$b1*$<mult>)}-${$M1+(2*$b1*$<mult>)} damage\r\n   3 points: ${$m1+(3*$b1*$<mult>)}-${$M1+(3*$b1*$<mult>)} damage\r\n   4 points: ${$m1+(4*$b1*$<mult>)}-${$M1+(4*$b1*$<mult>)} damage\r\n   5 points: ${$m1+(5*$b1*$<mult>)}-${$M1+(5*$b1*$<mult>)} damage",
+   "effects": [
+    {
+     "Effect": 2,
+     "EffectBasePointsF": 107,
+     "EffectBonusCoefficient": 1,
+     "EffectIndex": 0,
+     "EffectPointsPerResource": 168
+    },
+    {
+     "Effect": 3,
+     "EffectIndex": 1
+    }
+   ],
+   "label": "Eviscerate (rank 8)",
+   "name": "Eviscerate",
+   "rank": "Rank 8",
+   "variables": [
+    "$impE=$?s14162[${$14162m1/100+1}][${1}]\r\n$agg=$?s18427[${$18427m1/100+1}][${1}]\r\n$mult=${$<impE>*$<agg>}"
+   ]
+  },
+  "1316709": {
+   "aura": "Marked for Death. Taking $w1 damage after $d.",
+   "description": "Finishing move that marks the target, storing a portion of the damage dealt by your attacks per Combo Point. Garrote and Rupture damage is stored at twice the rate. After $d, the stored damage is dealt, up to a maximum increased by Attack Power and Critical Strike chance:\r\n   1 point  : ${1*$<ratio>}% stored, ${((63+(1*102)+1*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   2 points: ${2*$<ratio>}% stored, ${((63+(2*102)+2*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   3 points: ${3*$<ratio>}% stored, ${((63+(3*102)+3*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   4 points: ${4*$<ratio>}% stored, ${((63+(4*102)+4*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   5 points: ${5*$<ratio>}% stored, ${((63+(5*102)+5*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap",
+   "duration_ms": {
+    "Duration": 6000,
+    "DurationPerLevel": 0,
+    "DurationPerResource": 0,
+    "MaxDuration": 6000
+   },
+   "effects": [
+    {
+     "Effect": 6,
+     "EffectAura": 3,
+     "EffectAuraPeriod": 6000,
+     "EffectIndex": 0
+    },
+    {
+     "Effect": 6,
+     "EffectAura": 4,
+     "EffectIndex": 1
+    }
+   ],
+   "label": "Death Mark (rank 1)",
+   "name": "Death Mark",
+   "rank": "Rank 1",
+   "variables": [
+    "$ratio=${12}\r\n$maxAP=${0.04}\r\n$attackP=${((($MW+$mw)-($MWB+$mwb))*7)/$MWS}\r\n$coup=$?s14162[${($14162s1/100+1)*1.5}][${1.5}]"
+   ]
+  },
+  "1325756": {
+   "aura": "Marked for Death. Taking $w1 damage after $d.",
+   "description": "Finishing move that marks the target, storing a portion of the damage dealt by your attacks per Combo Point. Garrote and Rupture damage is stored at twice the rate. After $d, the stored damage is dealt, up to a maximum increased by Attack Power and Critical Strike chance:\r\n   1 point  : ${1*$<ratio>}% stored, ${((98+(1*158)+1*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   2 points: ${2*$<ratio>}% stored, ${((98+(2*158)+2*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   3 points: ${3*$<ratio>}% stored, ${((98+(3*158)+3*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   4 points: ${4*$<ratio>}% stored, ${((98+(4*158)+4*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   5 points: ${5*$<ratio>}% stored, ${((98+(5*158)+5*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap",
+   "duration_ms": {
+    "Duration": 6000,
+    "DurationPerLevel": 0,
+    "DurationPerResource": 0,
+    "MaxDuration": 6000
+   },
+   "effects": [
+    {
+     "Effect": 6,
+     "EffectAura": 3,
+     "EffectAuraPeriod": 6000,
+     "EffectIndex": 0
+    },
+    {
+     "Effect": 6,
+     "EffectAura": 4,
+     "EffectIndex": 1
+    }
+   ],
+   "label": "Death Mark (rank 2)",
+   "name": "Death Mark",
+   "rank": "Rank 2",
+   "variables": [
+    "$ratio=${12}\r\n$maxAP=${0.04}\r\n$attackP=${((($MW+$mw)-($MWB+$mwb))*7)/$MWS}\r\n$coup=$?s14162[${($14162s1/100+1)*1.5}][${1.5}]"
+   ]
+  },
+  "1325757": {
+   "aura": "Marked for Death. Taking $w1 damage after $d.",
+   "description": "Finishing move that marks the target, storing a portion of the damage dealt by your attacks per Combo Point. Garrote and Rupture damage is stored at twice the rate. After $d, the stored damage is dealt, up to a maximum increased by Attack Power and Critical Strike chance:\r\n   1 point  : ${1*$<ratio>}% stored, ${((138+(1*217)+1*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   2 points: ${2*$<ratio>}% stored, ${((138+(2*217)+2*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   3 points: ${3*$<ratio>}% stored, ${((138+(3*217)+3*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   4 points: ${4*$<ratio>}% stored, ${((138+(4*217)+4*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   5 points: ${5*$<ratio>}% stored, ${((138+(5*217)+5*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap",
+   "duration_ms": {
+    "Duration": 6000,
+    "DurationPerLevel": 0,
+    "DurationPerResource": 0,
+    "MaxDuration": 6000
+   },
+   "effects": [
+    {
+     "Effect": 6,
+     "EffectAura": 3,
+     "EffectAuraPeriod": 6000,
+     "EffectIndex": 0
+    },
+    {
+     "Effect": 6,
+     "EffectAura": 4,
+     "EffectIndex": 1
+    }
+   ],
+   "label": "Death Mark (rank 3)",
+   "name": "Death Mark",
+   "rank": "Rank 3",
+   "variables": [
+    "$ratio=${12}\r\n$maxAP=${0.04}\r\n$attackP=${((($MW+$mw)-($MWB+$mwb))*7)/$MWS}\r\n$coup=$?s14162[${($14162s1/100+1)*1.5}][${1.5}]"
+   ]
+  },
+  "1325758": {
+   "aura": "Marked for Death. Taking $w1 damage after $d.",
+   "description": "Finishing move that marks the target, storing a portion of the damage dealt by your attacks per Combo Point. Garrote and Rupture damage is stored at twice the rate. After $d, the stored damage is dealt, up to a maximum increased by Attack Power and Critical Strike chance:\r\n   1 point  : ${1*$<ratio>}% stored, ${((156+(1*245)+1*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   2 points: ${2*$<ratio>}% stored, ${((156+(2*245)+2*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   3 points: ${3*$<ratio>}% stored, ${((156+(3*245)+3*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   4 points: ${4*$<ratio>}% stored, ${((156+(4*245)+4*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap\r\n   5 points: ${5*$<ratio>}% stored, ${((156+(5*245)+5*$<maxAP>*$apm)*($mcrit/100+1))*$<coup>} damage cap",
+   "duration_ms": {
+    "Duration": 6000,
+    "DurationPerLevel": 0,
+    "DurationPerResource": 0,
+    "MaxDuration": 6000
+   },
+   "effects": [
+    {
+     "Effect": 6,
+     "EffectAura": 3,
+     "EffectAuraPeriod": 6000,
+     "EffectIndex": 0
+    },
+    {
+     "Effect": 6,
+     "EffectAura": 4,
+     "EffectIndex": 1
+    }
+   ],
+   "label": "Death Mark (rank 4)",
+   "name": "Death Mark",
+   "rank": "Rank 4",
+   "variables": [
+    "$ratio=${12}\r\n$maxAP=${0.04}\r\n$attackP=${((($MW+$mw)-($MWB+$mwb))*7)/$MWS}\r\n$coup=$?s14162[${($14162s1/100+1)*1.5}][${1.5}]"
+   ]
+  },
+  "1329256": {
+   "aura": null,
+   "description": "Increases the duration of your Rupture ability by ${$s1/1000} sec and your Garrote ability by ${$s2/1000} sec.",
+   "effects": [
+    {
+     "Effect": 6,
+     "EffectAura": 107,
+     "EffectBasePointsF": 4000,
+     "EffectBonusCoefficient": 1,
+     "EffectIndex": 0,
+     "EffectMiscValue_0": 1,
+     "EffectSpellClassMask_0": 1048576
+    },
+    {
+     "Effect": 6,
+     "EffectAura": 107,
+     "EffectBasePointsF": 6000,
+     "EffectBonusCoefficient": 1,
+     "EffectIndex": 1,
+     "EffectMiscValue_0": 1,
+     "EffectSpellClassMask_0": 256
+    }
+   ],
+   "label": "Blood Splatter (talent)",
+   "name": "Blood Splatter",
+   "rank": null
+  },
+  "14057": {
+   "aura": null,
+   "description": "Increases the damage dealt by your Backstab, Garrote, Ambush, and Mutilate abilities by $s1%.",
+   "effects": [
+    {
+     "Effect": 6,
+     "EffectAura": 108,
+     "EffectBasePointsF": 10,
+     "EffectBonusCoefficient": 1,
+     "EffectIndex": 0,
+     "EffectSpellClassMask_0": 516,
+     "EffectSpellClassMask_1": 6
+    },
+    {
+     "Effect": 6,
+     "EffectAura": 108,
+     "EffectBasePointsF": 10,
+     "EffectBonusCoefficient": 1,
+     "EffectIndex": 1,
+     "EffectMiscValue_0": 22,
+     "EffectSpellClassMask_0": 256
+    }
+   ],
+   "label": "Opportunity (talent)",
+   "name": "Opportunity",
+   "rank": null
+  },
+  "14162": {
+   "aura": null,
+   "description": "Increases the damage done by your Eviscerate ability by $m1%, and the damage and storage rate of your Death Mark ability by $m2%.",
+   "effects": [
+    {
+     "Effect": 6,
+     "EffectAura": 108,
+     "EffectBasePointsF": 20,
+     "EffectBonusCoefficient": 1,
+     "EffectIndex": 0,
+     "EffectSpellClassMask_0": 131072
+    },
+    {
+     "Effect": 6,
+     "EffectAura": 108,
+     "EffectBasePointsF": 20,
+     "EffectBonusCoefficient": 1,
+     "EffectIndex": 1,
+     "EffectSpellClassMask_2": 4
+    }
+   ],
+   "label": "Coup de Grace (talent)",
+   "name": "Coup de Grace",
+   "rank": null
+  },
+  "14171": {
+   "aura": null,
+   "description": "Causes your attacks to ignore $m1% of your target's Armor and increases the damage dealt by your Rupture ability by $m2%.",
+   "effects": [
+    {
+     "Effect": 6,
+     "EffectAura": 280,
+     "EffectBasePointsF": 9,
+     "EffectIndex": 0
+    },
+    {
+     "Effect": 6,
+     "EffectAura": 108,
+     "EffectBasePointsF": 30,
+     "EffectBonusCoefficient": 1,
+     "EffectIndex": 1,
+     "EffectMiscValue_0": 22,
+     "EffectSpellClassMask_0": 1048576
+    }
+   ],
+   "label": "Serrated Blades (talent)",
+   "name": "Serrated Blades",
+   "rank": null
+  },
+  "16511": {
+   "aura": "Taking $w3% increased Rupture and Garrote damage from the caster.",
+   "description": "An instant strike that deals $m4% weapon damage ($m5% if a Dagger is equipped) and causes the target to take $m3% increased Rupture and Garrote damage from the Rogue. Lasts $d. Awards $s2 Combo $lPoint:Points;.",
+   "duration_ms": {
+    "Duration": 15000,
+    "DurationPerLevel": 0,
+    "DurationPerResource": 0,
+    "MaxDuration": 15000
+   },
+   "effects": [
+    {
+     "Effect": 121,
+     "EffectBonusCoefficient": 1,
+     "EffectIndex": 0
+    },
+    {
+     "Effect": 30,
+     "EffectBasePointsF": 1,
+     "EffectIndex": 1,
+     "EffectMiscValue_0": 4
+    },
+    {
+     "Effect": 6,
+     "EffectAura": 271,
+     "EffectBasePointsF": 40,
+     "EffectIndex": 2,
+     "EffectSpellClassMask_0": 1048832
+    },
+    {
+     "Effect": 31,
+     "EffectBasePointsF": 145,
+     "EffectBonusCoefficient": 1,
+     "EffectIndex": 3
+    },
+    {
+     "Effect": 3,
+     "EffectBasePointsF": 210,
+     "EffectBonusCoefficient": 1,
+     "EffectIndex": 4
+    }
+   ],
+   "label": "Hemorrhage",
+   "name": "Hemorrhage",
+   "rank": null
+  }
+ }
+}
