@@ -123,20 +123,42 @@ rank's value. Trust the in-game tooltip for the rank held.
 
 ## Measured in game (not in any source)
 
-From the damage meter, evening of 2026-12-21 (a dungeon group, so read with
-care), ticks without a critical hit, Hemorrhage on the target:
+Solo fights of 2026-12-22 (Nightblade 1.4.8 journal, 15 fights, attack power
+714 and crit 18.75 % read after each fight). The damage meter gives a total
+per spell and per fight; a tick's value is the one that makes every total a
+whole number of ticks, a critical tick counting for two.
 
-| | Measured | Tooltip-based | Ratio |
-|---|---|---|---|
-| Garrote tick | 232 (166 before Hemorrhage's 1.4) | 130.8 x 1.4 = 183 | 1.27 |
-| Rupture tick, 5 points | about 144 (103 before Hemorrhage) | 81.2 x 1.4 = 114 | 1.26 |
+| | Meter totals | Tick under Hemorrhage | Tick alone | Tooltip-based tick |
+|---|---|---|---|---|
+| Garrote | 450, 451, 451, 452, 452 (2 ticks), 678 (3), 903 (4), 387 (one with, one without) | 225.75 | 161.25 | 130.8 |
+| Rupture, 5 points | 684, 685, 686 (4 ticks), 856 (5), 1029 three times (6), 1201 (7) | 171.4 | 122.4 | 81.2 |
+| Rupture, 4 points | 760 (5 ticks) | 152 | 108.6 | 75.6 |
 
-Hemorrhage's 1.4 is confirmed (Rupture ticks before and after it differ by
-exactly that). What is left over, about +35 per Garrote tick and +13 per
-Rupture tick above the talents, is the server's attack power part. With the
-attack power the cap formula gives (about 830) that is roughly 0.04 x AP per
-Garrote tick and 0.015 x AP per Rupture tick: **a hypothesis**, to be settled
-with the journal below.
+Read with the client's values, both bleeds take the same attack power part,
+and the talents multiply the whole tick:
+
+```
+Garrote tick           = (109 + 0.0355 * AP) * Opportunity          -- 1.2 at 5/5
+Rupture tick, n points = (41 + 5.58*n + 0.0071 * n * AP) * Serrated Blades   -- 1.3 at 3/3
+```
+
+That is 3.55 % of attack power per tick for Garrote and for a 5-point Rupture.
+Hemorrhage multiplies both by 1.4 (confirmed: 387 = 225.75 + 161.25).
+
+Limits: one attack power value only in solo. Garrote has a second point from
+a dungeon group on 2026-12-21 (tick 232 under Hemorrhage, attack power about
+831 deduced from the cap: coefficient 0.0352). Rupture has none: its
+per-point form rests on one 4-point fight. The Rupture figures of the group
+evening (about 144 per tick) were a rough fit and are withdrawn. Critical
+ticks at twice the damage fit every total.
+
+Death Mark's cap formula gives the five caps read in game exactly, rounded
+down (918 / 1502 / 2087 / 2672 / 3257 with 714 and 18.75 %). One burst on an
+elite hit the cap to the point (3257).
+
+Stored share: bursts with no bleed running return about 0.92 of what the
+model expects with the share at 12 % x points x Coup de Grace (three fights,
+0.81 to 1.10), so Coup de Grace does raise the storage.
 
 How to measure: Nightblade keeps every fight with a Death Mark in
 `NightbladeDB.killModel.dmlog` (saved variables, written at logout or
@@ -156,6 +178,9 @@ that lasts, Garrote and Rupture left to run, gives tick = meter total / ticks.
 | Death Mark share and cap | read from the in-game description (`M.ParseDeathMark`); Coup de Grace by `M.CdGFactor` |
 | Burst against the estimate | learned ratio `M.DMRatio()`, history `killModel.dmlog` |
 
-Known gaps of the model against this sheet: bleed ticks have no critical
-hits and no attack power part; Rupture's tick follows the tooltip (Serrated
-Blades on the base value only); poisons and procs are not stored.
+Known gaps of the model against this sheet (Nightblade 1.4.9): bleed ticks
+have no critical hits and no attack power part, and Rupture's tick follows the
+tooltip (Serrated Blades on the base value only). The one learned ratio
+(about 1.2) makes up for it on average: bursts fed by bleeds come out 8 to
+25 % low, bursts without bleeds 10 to 50 % high (mean error 19 % over the 15
+solo fights; 10 % with the ticks above and no ratio).

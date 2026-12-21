@@ -3442,8 +3442,20 @@ def instinct_runs():
     r.do('Slash("")')
     r.do(f"{E}.sel = 3; {E}.Refresh()")
     r.expect(f"{E}.frame.empty.shown and {E}.frame.empty.text == 'No steps: the priorities below play from the start of the fight.'", "no steps: one explaining line")
-    r.expect(f"{E}.pool.loop[4].shown and {E}.pool.loop[4].name.text == 'Finisher (auto)' and {E}.pool.loop[4].icon.texture == 100000 + 11300"
-             f" and {E}.frame.loopNote.shown", "the finisher line: its name, Eviscerate's icon, a hint")
+    r.expect(f"{E}.pool.loop[4].shown and {E}.pool.loop[4].name.text == 'Finisher (auto)' and {E}.frame.loopNote.shown", "the finisher line: its name, a hint")
+    # 1.4.9: the line shows the spells it chooses between, not Eviscerate alone.
+    r.expect(f"(function() local ic = {E}.pool.loop[4].icons return #ic == 3 and ic[1].texture == RH.SpellTexture(RH.SPELLS.rupture.known)"
+             f" and ic[2].texture == RH.SpellTexture(RH.SPELLS.deathmark.known) and ic[3].texture == 100000 + 11300"
+             f" and ic[1].shown and ic[2].shown and ic[3].shown and ic[1].width == 15 and ic[1].points[1][4] == 50 and ic[2].points[1][4] == 67"
+             f" and ic[3].points[1][4] == 84 end)()", "finisher line: Rupture, Death Mark, Eviscerate side by side, in the order tried")
+    r.expect(f"{E}.pool.loop[4].name.points[1][4] == 105 and {E}.pool.loop[4].name.width == 74 and {E}.pool.loop[3].name.points[1][4] == 76"
+             f" and {E}.pool.loop[3].name.width == 100 and #{E}.pool.loop[3].icons == 1 and {E}.pool.loop[3].icons[1].width == 20"
+             f" and {E}.pool.loop[3].icons[1].points[1][4] == 50", "finisher line: its name after the three icons; the other lines unchanged")
+    r.do(f"RH.modules.Rotation.MoveLoop({E}.sel, 4, 3); {E}.Refresh()")
+    r.expect(f"#{E}.pool.loop[3].icons == 3 and {E}.pool.loop[3].icons[3].shown and {E}.pool.loop[3].name.points[1][4] == 105"
+             f" and {E}.pool.loop[4].icons[1].width == 20 and {E}.pool.loop[4].icons[2].shown == false and {E}.pool.loop[4].icons[3].shown == false"
+             f" and {E}.pool.loop[4].name.points[1][4] == 76 and {E}.pool.loop[4].name.width == 100", "a line moved: the rows take back their own icons")
+    r.do(f"RH.modules.Rotation.MoveLoop({E}.sel, 3, 4); {E}.Refresh()")
     r.do(f"{E}.frame.add.scripts.OnClick()")
     r.expect(f"(function() for _, b in pairs({E}.pool.pick) do if b.shown and b.key == 'finisher' then return false end end return true end)()", "steps: no finisher")
     r.do(f"{E}.frame.loopAdd.scripts.OnClick(); (function() for _, b in pairs({E}.pool.loopPick) do if b.shown and b.key == 'finisher' then b.scripts.OnClick() end end end)()")
@@ -3511,7 +3523,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.4.8" not in read("Nightblade.toc"):
+    if "## Version: 1.4.9" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

@@ -30,7 +30,8 @@ local function sel()
     return E.sel, R.list[E.sel]
 end
 -- The pseudo-spell "finisher" (loop lines only, 1.4.0): its own name, the
--- Eviscerate icon, known when one of the spells it can become is.
+-- icons of the spells it chooses between (1.4.9; Eviscerate's alone read as
+-- "this line casts Eviscerate"), known when one of them is.
 local function spellName(key)
     if key == "finisher" then return L["Finisher (auto)"] end
     local s = ns.SPELLS[key]
@@ -47,6 +48,41 @@ local function known(key)
         return false
     end
     return ns.SPELLS[key] and ns.SPELLS[key].known ~= nil
+end
+
+-- 1.4.9: a line's icon, or for the pseudo-spell "finisher" the spells it
+-- chooses between, in the order it tries them (those the rogue knows).
+-- o: the row or button holding o.icon; x: where the first icon starts;
+-- size: a lone icon's size (three of them are drawn smaller). Returns
+-- where the icons end.
+local FINISHER_ICONS = { "rupture", "deathmark", "evis" }
+local function layIcons(o, key, x, size)
+    local keys = { key }
+    if key == "finisher" then
+        keys = {}
+        for _, k in ipairs(FINISHER_ICONS) do if ns.SPELLS[k] and ns.SPELLS[k].known then keys[#keys + 1] = k end end
+        if #keys == 0 then keys[1] = "evis" end
+    end
+    if #keys > 1 then size = 15 end
+    o.icons = o.icons or { o.icon }
+    for i = 1, math.max(#keys, #o.icons) do
+        local t = o.icons[i]
+        if i <= #keys then
+            if not t then
+                t = o:CreateTexture(nil, "ARTWORK")
+                t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                o.icons[i] = t
+            end
+            t:SetSize(size, size)
+            t:ClearAllPoints()
+            t:SetPoint("LEFT", o, "LEFT", x + (i - 1) * (size + 2), 0)
+            t:SetTexture(spellIcon(keys[i]))
+            t:Show()
+        elseif t then
+            t:Hide()
+        end
+    end
+    return x + #keys * (size + 2) - 2
 end
 
 local function condOptions(list)
@@ -594,7 +630,14 @@ function E.Refresh()
             local row = loopRow(n)
             row.n = n
             row.num:SetText(tostring(n))
-            row.icon:SetTexture(spellIcon(l.s))
+            -- Several icons push the name right; it then has less room
+            -- before the condition menu and may take two lines.
+            local right = layIcons(row, l.s, 50, 20)
+            local several = right > 70
+            row.name:ClearAllPoints()
+            row.name:SetPoint("LEFT", row, "LEFT", right + 6, 0)
+            Call(row.name.SetWidth, row.name, several and 74 or 100)
+            if row.name.SetWordWrap then row.name:SetWordWrap(several) end
             row.name:SetText(spellName(l.s))
             row.cond:Refresh()
             placeArrows(row, n, #lines)
@@ -626,7 +669,9 @@ function E.Refresh()
             b = loopPickButton(k)
             local key = lp[k]
             b.key = key
-            b.icon:SetTexture(spellIcon(key))
+            local right = layIcons(b, key, 4, 18)
+            b.label:ClearAllPoints()
+            b.label:SetPoint("LEFT", right + 4, 0)
             b.label:SetText(spellName(key))
             b:SetScript("OnClick", function() Rot().AddLoop(sel(), key) E.loopPicker = false E.Refresh() end)
             b:ClearAllPoints()

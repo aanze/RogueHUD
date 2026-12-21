@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightblade : la ligne « Finisher (auto) »</title>
+<style>
+  :root {
+    --bg: #0b0d11; --panel: #0f1217; --line: #2a2f38; --gold: #c8a45a; --gold-soft: rgba(200,164,90,.55);
+    --bone: #e9e4d8; --mute: #8b8f98; --field: #12161c;
+    --font: "Barlow Condensed", "Bahnschrift SemiCondensed", "Bahnschrift", "Arial Narrow", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #07080a; color: var(--bone); font-family: var(--font); font-size: 15px; letter-spacing: .02em; }
+  .page { max-width: 980px; margin: 0 auto; padding: 22px 18px 40px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; color: var(--gold); letter-spacing: .06em; text-transform: uppercase; }
+  .lead { color: var(--mute); margin: 0 0 16px; max-width: 760px; line-height: 1.35; font-size: 16px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .tabs button {
+    font: inherit; font-size: 16px; color: var(--bone); background: var(--field); border: 1px solid var(--line);
+    padding: 7px 14px; cursor: pointer; letter-spacing: .04em;
+  }
+  .tabs button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: #161a20; }
+  .tabs button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .why { min-height: 44px; color: var(--bone); margin: 0 0 14px; max-width: 800px; line-height: 1.35; font-size: 16px; }
+  .why b { color: var(--gold); font-weight: 600; }
+
+  /* the settings panel, to the scale of the game window (1 px = 1 px of the screenshot) */
+  .scroll { overflow-x: auto; }
+  .panel { width: 912px; background: var(--panel); border: 1px solid var(--gold-soft); padding: 14px 20px 22px; position: relative; }
+  .check { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .box { width: 17px; height: 17px; border: 1px solid var(--gold); background: var(--gold); }
+  .note { color: var(--mute); font-size: 13px; margin: 0 0 14px 27px; }
+  .rows { margin-top: 18px; }
+  .row { position: relative; height: 36px; }
+  .row > * { position: absolute; top: 50%; transform: translateY(-50%); }
+  .arrows { left: 16px; display: grid; gap: 2px; }
+  .arrows i { display: block; width: 18px; height: 13px; border: 1px solid var(--gold-soft); position: relative; }
+  .arrows i::after { content: ""; position: absolute; left: 5px; top: 4px; border: 4px solid transparent; }
+  .arrows i.up::after { border-bottom-color: var(--gold); top: -1px; }
+  .arrows i.dn::after { border-top-color: var(--gold); }
+  .num { left: 40px; color: var(--mute); }
+  .ic { left: 59px; width: 22px; height: 22px; }
+  .name { left: 91px; white-space: nowrap; }
+  .cond { left: 218px; width: 206px; height: 26px; border: 1px solid var(--gold-soft); background: var(--field); padding: 3px 8px; font-size: 14.5px; }
+  .cond::after { content: ""; position: absolute; right: 8px; top: 10px; border: 4px solid transparent; border-top-color: var(--gold); }
+  .del { left: 585px; width: 24px; height: 24px; border: 1px solid var(--gold-soft); color: var(--bone); text-align: center; line-height: 20px; font-size: 14px; }
+  .foot { color: var(--mute); font-size: 13px; margin: 14px 0 0; }
+  .add { display: inline-block; margin-top: 10px; width: 204px; height: 26px; border: 1px solid var(--gold-soft); text-align: center; line-height: 24px; font-size: 14.5px; }
+
+  /* spell icons: drawn stand-ins, not the game's art */
+  svg.sp { display: block; width: 100%; height: 100%; border: 1px solid #000; outline: 1px solid rgba(255,255,255,.14); outline-offset: -2px; }
+  .trio { left: 59px; display: flex; gap: 2px; }
+  .trio .s { width: 18px; height: 18px; }
+  .chain { left: 438px; display: flex; align-items: center; gap: 5px; color: var(--mute); font-size: 13px; }
+  .chain .s { width: 18px; height: 18px; }
+  .chain .gt { color: var(--gold-soft); font-size: 15px; }
+  .auto { left: 59px; width: 22px; height: 22px; border: 1px solid var(--gold-soft); background: #161a20; }
+  .rule { left: 91px; top: auto; bottom: 1px; transform: none; color: var(--mute); font-size: 12.5px; white-space: nowrap; }
+  .row.tall { height: 50px; }
+  .row.tall > *:not(.rule) { top: 18px; }
+  [hidden] { display: none !important; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 16px; color: var(--mute); font-size: 14px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend .s { width: 18px; height: 18px; display: inline-block; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>La ligne « Finisher (auto) »</h1>
+  <p class="lead">Aujourd'hui cette ligne porte l'icône d'Éviscération alors qu'elle choisit entre trois sorts. Deux façons de le montrer, à l'échelle de la fenêtre de réglages.</p>
+
+  <div class="tabs" role="group" aria-label="Variante">
+    <button type="button" data-v="now" aria-pressed="true">Aujourd'hui</button>
+    <button type="button" data-v="a" aria-pressed="false">A · trois icônes</button>
+    <button type="button" data-v="b" aria-pressed="false">B · icône « auto » + l'ordre à droite</button>
+    <button type="button" data-v="c" aria-pressed="false">C · trois icônes + la règle dessous</button>
+  </div>
+  <p class="why" id="why"></p>
+
+  <div class="scroll">
+  <div class="panel">
+    <div class="check"><span class="box"></span><span>Priority loop</span></div>
+    <p class="note">After the sequence, at every moment: the first line whose condition is true and whose spell is ready.</p>
+    <div class="rows" id="rows"></div>
+    <span class="add">+ Add a line</span>
+    <p class="foot" id="foot"></p>
+  </div>
+  </div>
+
+  <div class="legend" aria-label="Légende des icônes dessinées">
+    <span><span class="s" data-sp="rupture"></span>Rupture</span>
+    <span><span class="s" data-sp="deathmark"></span>Death Mark</span>
+    <span><span class="s" data-sp="evis"></span>Eviscerate</span>
+    <span>Les icônes sont des dessins de remplacement ; en jeu ce sont celles des sorts.</span>
+  </div>
+</div>
+
+<script>
+  // Drawn stand-ins for the game's spell icons.
+  const ART = {
+    cheap:     ['#3d4a5c', '<circle cx="12" cy="12" r="5" fill="#d9dde3"/><circle cx="12" cy="12" r="2" fill="#27303b"/>'],
+    garrote:   ['#5a1d1d', '<path d="M4 19 L20 5" stroke="#e7c9a0" stroke-width="2"/><circle cx="6" cy="17" r="2.2" fill="#c23b3b"/>'],
+    ghostly:   ['#4a3a6b', '<path d="M6 18 L17 5 L19 7 L9 19 Z" fill="#d8ccf2"/>'],
+    rupture:   ['#6e1616', '<path d="M5 6 L19 18" stroke="#ff8a7a" stroke-width="3"/><circle cx="8" cy="17" r="1.8" fill="#ff5a4a"/><circle cx="16" cy="8" r="1.4" fill="#ff5a4a"/>'],
+    deathmark: ['#3b1f52', '<circle cx="12" cy="11" r="5.5" fill="none" stroke="#d6a6ff" stroke-width="2"/><path d="M12 3 V8 M12 14 V20 M4 11 H9 M15 11 H20" stroke="#d6a6ff" stroke-width="1.6"/>'],
+    evis:      ['#6b4a12', '<path d="M5 19 L18 5 M5 5 L18 19" stroke="#ffd27a" stroke-width="2.6"/>'],
+    shank:     ['#42306a', '<path d="M12 4 L15 14 L12 20 L9 14 Z" fill="#cdb8ff"/>'],
+    hemo:      ['#4d0f14', '<path d="M12 4 C16 10 17 13 12 20 C7 13 8 10 12 4 Z" fill="#e0453f"/>'],
+    sinister:  ['#3a2f55', '<path d="M6 19 L16 6 L18 8 L9 20 Z" fill="#b9a7e6"/><path d="M5 12 L9 8" stroke="#e9e4d8" stroke-width="1.5"/>'],
+  };
+  const svg = (k) => `<svg class="sp" viewBox="0 0 24 24" role="img" aria-label="${k}"><rect width="24" height="24" fill="${ART[k][0]}"/>${ART[k][1]}</svg>`;
+  const AUTO = '<svg viewBox="0 0 24 24" width="100%" height="100%" role="img" aria-label="auto"><path d="M5 12 H11 M11 12 L18 6 M11 12 H18 M11 12 L18 18" stroke="#c8a45a" stroke-width="1.8" fill="none"/><circle cx="5" cy="12" r="1.8" fill="#c8a45a"/></svg>';
+
+  const LINES = [
+    ['cheap', 'Cheap Shot', 'in stealth'], ['garrote', 'Garrote', 'Strike window'], ['ghostly', 'Ghostly Strike', 'always'],
+    ['finisher', 'Finisher (auto)', 'at 5 points'], ['shank', 'Shank', '3 points or fewer'], ['hemo', 'Hemorrhage', 'always'],
+    ['sinister', 'Sinister Strike', 'always'],
+  ];
+  const WHY = {
+    now: "<b>Aujourd'hui.</b> Une seule icône, celle d'Éviscération : on croit que la ligne lance Éviscération, et que Rupture manque à la liste.",
+    a: "<b>A.</b> Les trois sorts possibles à la place de l'icône, dans l'ordre où la ligne les essaie. Rien d'autre ne bouge ; les icônes passent de 20 à 18 px pour que le nom tienne.",
+    b: "<b>B.</b> Une icône propre à l'addon (une flèche qui se divise) dit que la ligne choisit ; l'ordre Rupture › Death Mark › Eviscerate se lit à droite du menu, dans la place libre.",
+    c: "<b>C.</b> Comme A, avec la règle écrite sous la ligne. La note du bas de page ne garde que la bascule vers Éviscération. La ligne prend 14 px de plus en hauteur.",
+  };
+  const FOOT = {
+    now: 'Finisher (auto): Rupture if it is missing, Death Mark when a bleed is on, else Eviscerate; Eviscerate over them when the target will not live long enough.',
+    c: 'Eviscerate is shown over Rupture or Death Mark when the target will not live long enough.',
+  };
+  const trio = (cls) => `<span class="${cls}">` + ['rupture', 'deathmark', 'evis'].map((k) => `<span class="s">${svg(k)}</span>`).join(cls === 'chain' ? '<span class="gt">›</span>' : '') + '</span>';
+
+  function draw(v) {
+    const rows = LINES.map(([k, name, cond], i) => {
+      const fin = k === 'finisher';
+      let icon = `<span class="ic">${svg(fin ? 'evis' : k)}</span>`, nameLeft = '', extra = '', tall = '';
+      if (fin && (v === 'a' || v === 'c')) { icon = trio('trio'); nameLeft = ' style="left:123px"'; }
+      if (fin && v === 'b') { icon = `<span class="auto">${AUTO}</span>`; extra = trio('chain'); }
+      if (fin && v === 'c') { tall = ' tall'; extra = '<span class="rule">Rupture if missing · Death Mark when a bleed is on · else Eviscerate</span>'; }
+      const arrows = `<span class="arrows">${i > 0 ? '<i class="up"></i>' : ''}${i < LINES.length - 1 ? '<i class="dn"></i>' : ''}</span>`;
+      return `<div class="row${tall}">${arrows}<span class="num">${i + 1}</span>${icon}<span class="name"${nameLeft}>${name}</span><span class="cond">${cond}</span>${extra}<span class="del">×</span></div>`;
+    }).join('');
+    document.getElementById('rows').innerHTML = rows;
+    document.getElementById('why').innerHTML = WHY[v];
+    document.getElementById('foot').textContent = FOOT[v] || FOOT.now;
+    document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+  }
+  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => draw(b.dataset.v)));
+  document.querySelectorAll('.legend .s').forEach((s) => { s.innerHTML = svg(s.dataset.sp); });
+  draw('now');
+</script>
+</body>
+</html>
