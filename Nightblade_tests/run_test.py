@@ -1440,6 +1440,8 @@ def rotation_runs():
     r.expect(f"{RO}.db.list[1].steps[3].w == 'wait' and {E}.pool.step[3].edit.shown and {E}.pool.step[3].edit.note.text ~= nil",
              "Attendre / Passer; row opened with the conditions and timer note")
     r.do(f"{E}.pool.step[3].edit.radios[6].scripts.OnClick()")
+    r.expect(f"{RO}.CONDS[6] == 'le3' and {RO}.db.list[1].steps[3].c == 'le3'", "1.4.1: « 3 points or fewer » in the radio list")
+    r.do(f"{E}.pool.step[3].edit.radios[7].scripts.OnClick()")
     r.expect(f"{RO}.db.list[1].steps[3].c == 'gswin'", "condition chosen from the radio list")
     r.do(f"{E}.frame.after[2].scripts.OnClick()")
     r.expect(f"{RO}.db.list[1].after.mode == 'free'", "Ensuite: jeu libre")
@@ -3128,7 +3130,7 @@ def instinct_runs():
     r.expect(f"""(function() local want = {{ 'cheap', 'garrote', 'ghostly', 'finisher', 'shank', 'hemo', 'sinister' }}
         local l = {RO}.db.list[3].after.loop
         for i, k in ipairs(want) do if l[i].s ~= k then return false end end
-        return #l == 7 and l[1].c == 'stealth' and l[2].c == 'gswin' and l[4].c == 'cp5' end)()""", "priority list in order")
+        return #l == 7 and l[1].c == 'stealth' and l[2].c == 'gswin' and l[4].c == 'cp5' and l[5].c == 'le3' end)()""", "priority list in order")
     r.expect(f"{RO}.TEMPLATE_NAMES.smart == 'Instinct' and {RO}.TEMPLATE_HINTS.smart == 'no script: the best strike at every moment'", "template name and hint")
     r.do(f"{RO}.Validate()")
     r.expect(f"#{RO}.db.list == 3 and #{RO}.db.list[3].steps == 0 and {RO}.db.list[3].after.loop[4].s == 'finisher'", "validated: zero steps and the finisher line kept")
@@ -3265,6 +3267,28 @@ def instinct_runs():
     cast(r, 11275); cast(r, 11294); cast(r, 11294)
     r.expect(f"{RO}.state.free and not {RO}.state.takeover", "a sequence ended in free play: not concerned")
 
+    # 1.4.1: Shank at 3 points or fewer (it gives two in Subtlety: at 4, one would be lost).
+    r = instinct("instinct: shank cap")
+    r.do(FIGHT + "STATE.cooldowns[14278] = true; STATE.targetCP = 3; Advance(0.3)")  # Ghostly Strike cooling: Shank is next
+    r.expect(f"{cur()} == 'shank' and {U}.cur.step.c == 'le3'", "3 points, Shank ready: Shank")
+    r.do("STATE.targetCP = 4; Advance(0.3)")
+    r.expect(f"{cur()} == 'hemo'", "4 points: Hemorrhage, Shank kept for after the finisher")
+    r.do("STATE.targetCP = 0; Advance(0.3)")
+    r.expect(f"{cur()} == 'shank'", "0 points: Shank")
+    r.expect(f"{RO}.Cond('le3') and {RO}.COND_TEXT.le3 == 'at 3 points or fewer' and {RO}.COND_SHORT.le3 == '3 points or fewer'", "the condition, with its texts")
+    r.do("NightbladeDB.lang = 'fr'")
+    r.expect(f"RH.L[{RO}.COND_TEXT.le3] == 'à 3 points ou moins' and RH.L[{RO}.COND_SHORT.le3] == '3 points ou moins'", "French")
+    # A 1.4.0 list: Instinct's Shank line « always » becomes « 3 or fewer », once.
+    r = Run("instinct: shank cap migration", lang="en")
+    r.do("""NightbladeDB = { rotations = { enabled = true, active = 1, instinctAdded = true, list = {
+        { name = 'Instinct', template = 'smart', steps = {}, after = { mode = 'loop', from = 1, loop = { { s = 'finisher', c = 'cp5' }, { s = 'shank', c = 'always' }, { s = 'hemo', c = 'always' } } } },
+        { name = 'Mine', steps = { { s = 'hemo' } }, after = { mode = 'loop', from = 1, loop = { { s = 'shank', c = 'always' } } } } } } }""" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"{RO}.db.list[1].after.loop[2].c == 'le3' and {RO}.db.shankCap == true", "1.4.0 Instinct: Shank now at 3 points or fewer")
+    r.expect(f"{RO}.db.list[2].after.loop[1].c == 'always'", "another rotation's Shank line: untouched")
+    r.do(f"{RO}.SetLoop(1, 2, 'c', 'always'); {RO}.Validate()")
+    r.expect(f"{RO}.db.list[1].after.loop[2].c == 'always'", "set back to « always » by hand: it stays")
+
     # Migration.
     r = Run("instinct: migration", lang="en")
     r.do("NightbladeDB = { rotations = { enabled = true, active = 1, list = { { name = 'Mine', steps = { { s = 'hemo' } } } } } }" + LOGIN)
@@ -3361,7 +3385,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.4.0" not in read("Nightblade.toc"):
+    if "## Version: 1.4.1" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

@@ -11,7 +11,7 @@
 -- Saved in NightbladeDB.rotations = { enabled, active, list = { { name,
 -- template, steps = { { s, c, w } | { br = true, c, a, b } }, after = {
 -- mode = "repeat" | "free" | "loop", from, loop = { { s, c } } } } },
--- instinctAdded, caution, takeover }. Validated on load.
+-- instinctAdded, shankCap, caution, takeover }. Validated on load.
 --
 -- 1.4.0, « Instinct »: a rotation with no steps whose loop plays from the
 -- start (pure priorities); the pseudo-spell "finisher" in loop lines; and
@@ -52,21 +52,24 @@ Rot.HINT = translated({ cheap = "from stealth", ambush = "from stealth", garrote
              kidney = "finisher, stuns", evis = "finisher", snd = "finisher", gouge = "incapacitates",
              blind = "control", sprint = "cooldown", vanish = "cooldown", evasion = "cooldown" })
 
-Rot.CONDS = { "always", "stealth", "cp5", "lt5", "cp3", "gswin", "stun", "norup" }
+-- le3 (1.4.1): 3 points or fewer, for a strike that gives two points (Shank
+-- in Subtlety): at 4 it would waste one.
+Rot.CONDS = { "always", "stealth", "cp5", "lt5", "cp3", "le3", "gswin", "stun", "norup" }
 Rot.COND_TEXT = translated({
     always = "always",
     stealth = "in stealth",
     cp5 = "at 5 combo points",
     lt5 = "under 5 points",
     cp3 = "at 3 points or more",
+    le3 = "at 3 points or fewer",
     gswin = "during the Ghostly Strike window",
     stun = "before the stun ends",
     norup = "if Rupture is no longer active (timer)",
 })
-Rot.BRANCH_CONDS = { "cp5", "lt5", "cp3", "gswin", "norup", "stun", "stealth" }
+Rot.BRANCH_CONDS = { "cp5", "lt5", "cp3", "le3", "gswin", "norup", "stun", "stealth" }
 -- Short labels for closed menu buttons (the open menu keeps the full sentences).
 Rot.COND_SHORT = translated({ always = "always", stealth = "in stealth", cp5 = "at 5 points", lt5 = "under 5 points",
-                   cp3 = "3 points or more", gswin = "Strike window", stun = "until the stun ends",
+                   cp3 = "3 points or more", le3 = "3 points or fewer", gswin = "Strike window", stun = "until the stun ends",
                    norup = "Rupture over" })
 Rot.TIMER_NOTE = translated({
     gswin = "Timer: window after your last successful Ghostly Strike (setting, 7 s). The game also says whether Garrote is usable.",
@@ -74,6 +77,7 @@ Rot.TIMER_NOTE = translated({
     norup = "Timer: Rupture's duration since your last cast (8 to 16 s depending on the points). Starts over when the target changes.",
     stealth = "Read live: the addon knows whether you are in stealth.",
     cp5 = "Read live: combo points.", lt5 = "Read live: combo points.", cp3 = "Read live: combo points.",
+    le3 = "Read live: combo points.",
     always = "The step shows as soon as the previous one is done.",
 })
 -- 1.4.0: a loop line may name the pseudo-spell "finisher" instead of a real
@@ -205,7 +209,7 @@ function Rot.Validate()
     Rot.dropped = 0
     Rot.migrated = nil
     if type(R) ~= "table" or type(R.list) ~= "table" then
-        R = { enabled = false, active = 1, list = defaults(), instinctAdded = true }
+        R = { enabled = false, active = 1, list = defaults(), instinctAdded = true, shankCap = true }
     else
         local list = {}
         for _, r in ipairs(R.list) do
@@ -220,8 +224,22 @@ function Rot.Validate()
             added = true
             Rot.migrated = "instinct added"
         end
+        -- 1.4.1: Instinct's Shank line, « always » in 1.4.0, waits for 3 points
+        -- or fewer (once: set back to « always » by hand, it stays).
+        if R.shankCap ~= true then
+            for _, r in ipairs(list) do
+                if r.template == "smart" then
+                    for _, l in ipairs(r.after.loop) do
+                        if l.s == "shank" and l.c == "always" then
+                            l.c = "le3"
+                            Rot.migrated = (Rot.migrated and Rot.migrated .. ", " or "") .. "shank at 3 or fewer"
+                        end
+                    end
+                end
+            end
+        end
         R = { enabled = R.enabled == true, autoPick = R.autoPick == true, active = math.floor(tonumber(R.active) or 1), list = list,
-              instinctAdded = added, caution = R.caution, takeover = R.takeover }
+              instinctAdded = added, shankCap = true, caution = R.caution, takeover = R.takeover }
         if R.active < 1 or R.active > #list then R.active = 1 end
     end
     R.caution = caution(R.caution)
@@ -321,11 +339,12 @@ Rot.Usable = usable
 function Rot.Cond(c, now)
     if c == "always" then return true end
     if c == "stealth" then return stealthed() end
-    if c == "cp5" or c == "lt5" or c == "cp3" then
+    if c == "cp5" or c == "lt5" or c == "cp3" or c == "le3" then
         local cp = Rot.CP()
-        if cp == nil then return c == "lt5" end
+        if cp == nil then return c == "lt5" or c == "le3" end
         if c == "cp5" then return cp >= 5 end
         if c == "cp3" then return cp >= 3 end
+        if c == "le3" then return cp <= 3 end
         return cp < 5
     end
     if c == "gswin" then
@@ -392,7 +411,7 @@ end
 -- a rogue without Hemorrhage falls through to Sinister Strike.
 Rot.INSTINCT = {
     { s = "cheap", c = "stealth" }, { s = "garrote", c = "gswin" }, { s = "ghostly", c = "always" },
-    { s = "finisher", c = "cp5" }, { s = "shank", c = "always" }, { s = "hemo", c = "always" }, { s = "sinister", c = "always" },
+    { s = "finisher", c = "cp5" }, { s = "shank", c = "le3" }, { s = "hemo", c = "always" }, { s = "sinister", c = "always" },
 }
 function Rot.InstinctLoop()
     local out = {}
@@ -504,7 +523,7 @@ function Rot.Evaluate(now)
             elseif not st.br and not Rot.Cond(st.c, now) then
                 -- Combo points may arrive just after the cast event: a points
                 -- condition is not judged false in the first moment after a cast.
-                if (st.c == "cp5" or st.c == "lt5" or st.c == "cp3") and S.lastCast and now - S.lastCast < Rot.SETTLE then
+                if (st.c == "cp5" or st.c == "lt5" or st.c == "cp3" or st.c == "le3") and S.lastCast and now - S.lastCast < Rot.SETTLE then
                     return { key = key, state = "energy", step = st, idx = S.idx, settling = true }
                 end
                 skip(st, "condition")
