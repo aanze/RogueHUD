@@ -893,6 +893,45 @@ P1 = RH.modules.Reminders.bubble.phase; Advance(0.12); P2 = RH.modules.Reminders
     r.expect("_G['BINDING_NAME_CLICK NightbladePoisonNext:LeftButton'] == 'Appliquer le poison manquant' and BINDING_HEADER_NIGHTBLADE == 'Nightblade'",
              "key binding names")
 
+    # 1.4.4, from a real journal: Deadly Poison IV on the weapon (enchant 627), linked to Wound Poison IV by a wrong pairing.
+    r = Run("poison lu sur l'arme", lang="en")
+    r.do("STATE.items = { [8985] = 5, [10922] = 3, [8928] = 2 }; STATE.enchant.mh = { left = 661352, id = 627 }; "
+         "STATE.weaponTip = { [16] = 'Deadly Poison IV (12 min) (163 charges)' }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do('NightbladeDB.poisons.mh = 10922; NightbladeDB.poisons.known[627] = 10922; NightbladeDB.poisons.known[706] = 10922; Fire("UNIT_INVENTORY_CHANGED", "player")')
+    r.expect(f"{PZ}.OnWeapon(16) == 8985 and {PZ}.slots.mh.state == 'on' and {PZ}.slots.mh.icon.texture == 200000 + 8985",
+             "the slot shows the poison read on the weapon, not the one linked by mistake")
+    r.expect("NightbladeDB.poisons.known[627] == 8985 and NightbladeDB.poisons.known[706] == 10922", "the wrong link is set right; the others are kept")
+    r.expect("NightbladeDB.poisons.mh == 10922", "the poison remembered for a click is the player's: not changed without an application")
+    r.do("STATE.weaponTip = { [16] = 'Instant Poison VI (29 min) (98 charges)' }")
+    r.expect(f"{PZ}.OnWeapon(16) == 8928", "a rank is not taken for a lower one whose name it holds")
+    r.do("STATE.weaponTip = { [16] = 'Instant Poison (29 min)' }")
+    r.expect(f"{PZ}.OnWeapon(16) == 6947", "rank I: the bare name")
+    r.do("STATE.weaponTip = { [16] = 'Objet10922 (29 min)' }")
+    r.expect(f"{PZ}.OnWeapon(16) == 10922", "the game's own item name")
+    r.do("STATE.weaponTip = { [16] = 'Sharpened (29 min)' }")
+    r.expect(f"{PZ}.OnWeapon(16) == nil", "another enchant: no poison")
+    # Tooltip hidden (combat): the link kept is used.
+    r.do('STATE.weaponTip = nil; Fire("UNIT_INVENTORY_CHANGED", "player")')
+    r.expect(f"{PZ}.slots.mh.icon.texture == 200000 + 8985", "tooltip unreadable: the link enchant -> item, now right")
+    # A poison chosen in the picker but not applied, then the enchant id hidden for a moment: nothing learned.
+    r.do("NightbladePoisonMH.scripts.PreClick(NightbladePoisonMH, 'RightButton')")
+    r.do("for i = 1, 3 do local b = _G['NightbladePoisonPick' .. i] if b and b.item == 10922 then b.scripts.PostClick(b) end end")
+    r.expect("NightbladeDB.poisons.mh == 10922", "picker: Wound Poison chosen for the main hand")
+    r.do('STATE.enchant.mh.id = nil; Fire("UNIT_INVENTORY_CHANGED", "player"); Advance(0.2); STATE.enchant.mh.id = 627; Fire("UNIT_INVENTORY_CHANGED", "player")')
+    r.expect("NightbladeDB.poisons.known[627] == 8985", "an id hidden then back is not an application: the link is not rewritten (it was, until 1.4.3)")
+    # A real application of another poison, read on the weapon: the hand follows.
+    r.do("STATE.items[8928] = 1; STATE.enchant.mh = { left = 1800000, id = 625 }; STATE.weaponTip = { [16] = 'Instant Poison VI (30 min)' }; "
+         'Fire("UNIT_INVENTORY_CHANGED", "player"); Fire("BAG_UPDATE_DELAYED")')
+    r.expect(f"NightbladeDB.poisons.mh == 8928 and NightbladeDB.poisons.known[625] == 8928 and {PZ}.slots.mh.icon.texture == 200000 + 8928",
+             "applied by hand: read on the weapon, the hand's poison follows")
+    # French client names.
+    r = Run("poison lu sur l'arme (français)")
+    r.do("STATE.items = { [8985] = 5 }; STATE.enchant.mh = { left = 661352, id = 627 }; STATE.weaponTip = { [16] = 'Poison mortel IV (12 min)' }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"{PZ}.OnWeapon(16) == 8985 and {PZ}.slots.mh.icon.texture == 200000 + 8985 and NightbladeDB.poisons.known[627] == 8985",
+             "French name on the tooltip: read too")
+
     # Lockpick.
     LK = "RH.modules.Lockpick"
     r = Run("crochetage")
@@ -3437,7 +3476,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.4.3" not in read("Nightblade.toc"):
+    if "## Version: 1.4.4" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

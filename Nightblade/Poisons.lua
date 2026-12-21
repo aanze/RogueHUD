@@ -14,9 +14,14 @@
 -- the enchantment?" question otherwise); Shift-click forces it.
 --
 -- Which poison is on which hand: GetWeaponEnchantInfo gives, per hand, has /
--- time left (ms) / charges / enchant id but not the item. The link is learned
--- (NightbladeDB.poisons): our own clicks, and a poison count dropping in the
--- bags while a hand's enchant appears or is refreshed.
+-- time left (ms) / charges / enchant id but not the item. 1.4.4: the poison
+-- is read on the weapon's own tooltip (its enchant line carries the poison's
+-- name) and the link enchant id -> item is kept from that. Where the tooltip
+-- cannot be read, the link learned before is used (NightbladeDB.poisons):
+-- our own clicks, and a poison count dropping in the bags while a hand's
+-- enchant is applied. Until 1.4.3 only that pairing existed, by time alone:
+-- a real journal shows enchant 627 (Deadly Poison IV, on the weapon for
+-- 19 minutes) linked to Wound Poison IV, whose icon the slot then showed.
 local ADDON, ns = ...
 local P = {}
 ns.modules.Poisons = P
@@ -166,26 +171,71 @@ end
 P.MAX_LEFT = 7200                       -- no weapon poison lasts longer than this (s)
 local pendingUse, pendingHand          -- { id, at } / { hand, id, at }
 
--- Is the enchant on this hand a poison? Known enchant id (learned), a poison
--- we applied a moment ago, or a poison's name on the weapon's tooltip.
-function P.IsPoison(h, e)
-    local p = store()
-    if e.id and p.known[e.id] then return true end
-    if pendingUse and GetTime() - pendingUse.at <= P.LEARN_WINDOW then return true end
-    if C_TooltipInfo and C_TooltipInfo.GetInventoryItem then
-        local data = Call(C_TooltipInfo.GetInventoryItem, "player", h.slot)
-        if not IsSecret(data) and type(data) == "table" and type(data.lines) == "table" then
-            for _, l in ipairs(data.lines) do
-                local t = ns.Str(l.leftText)
-                if t then
-                    for _, id in ipairs(P.ALL) do
-                        local name = ns.Str(Call(C_Item and C_Item.GetItemNameByID, id))
-                        if name and t:find(name, 1, true) then return true end
-                    end
+-- The names a poison item may bear on a weapon's tooltip: the game's own
+-- item name, and family + rank in English and in the addon's language.
+local asked, namesOf = {}, {}
+function P.NamesOf(id)
+    if namesOf[id] then return namesOf[id] end
+    local out = {}
+    local name = ns.Str(Call(C_Item and C_Item.GetItemNameByID, id))
+    if name and name ~= "" then
+        out[#out + 1] = name
+        namesOf[id] = out                -- complete: kept (the language cannot change without a reload)
+    elseif not asked[id] then
+        asked[id] = true                 -- not in the client's cache yet: ask for it, once
+        Call(C_Item and C_Item.RequestLoadItemDataByID, id)
+    end
+    local f = P.FAMILY_OF[id]
+    local base = f and P.FAMILY_NAMES[f.key]
+    if base then
+        for rank, x in ipairs(f) do
+            if x == id then
+                out[#out + 1] = base .. (ROMAN[rank] or "")
+                local loc = ns.L[base]
+                if type(loc) == "string" and loc ~= base then out[#out + 1] = loc .. (ROMAN[rank] or "") end
+            end
+        end
+    end
+    return out
+end
+
+-- The poison on a weapon, read on its tooltip ("Deadly Poison IV (12 min)
+-- (163 charges)"): the item id, or nil (no poison there, or the tooltip is
+-- hidden). The longest name wins and a name followed by a rank numeral is
+-- not taken ("Deadly Poison" is inside "Deadly Poison IV").
+function P.OnWeapon(slot)
+    if not (C_TooltipInfo and C_TooltipInfo.GetInventoryItem) then return nil end
+    local data = Call(C_TooltipInfo.GetInventoryItem, "player", slot)
+    if IsSecret(data) or type(data) ~= "table" or type(data.lines) ~= "table" then return nil end
+    local best, bestLen = nil, 0
+    for _, l in ipairs(data.lines) do
+        local t = ns.Str(l.leftText)
+        if t then
+            for _, id in ipairs(P.ALL) do
+                for _, name in ipairs(P.NamesOf(id)) do
+                    local _, stop = t:find(name, 1, true)
+                    if stop and #name > bestLen and not t:sub(stop + 1):match("^%s*[IVX]") then best, bestLen = id, #name end
                 end
             end
         end
     end
+    return best
+end
+
+-- The item for the enchant on a hand: read on the weapon (and the link
+-- enchant id -> item is set right from it), else the link kept.
+function P.ItemOn(h, e)
+    local p = store()
+    local on = P.OnWeapon(h.slot)
+    if on and e.id then p.known[e.id] = on end
+    return on or (e.id and p.known[e.id]) or nil
+end
+
+-- Is the enchant on this hand a poison? A poison's name on the weapon's
+-- tooltip, a known enchant id, or a poison we applied a moment ago.
+function P.IsPoison(h, e)
+    if P.ItemOn(h, e) then return true end
+    if pendingUse and GetTime() - pendingUse.at <= P.LEARN_WINDOW then return true end
     return false
 end
 
@@ -194,6 +244,7 @@ end
 ---------------------------------------------------------------------------
 local lastRead, lastCounts = nil, {}
 P.LEARN_WINDOW = 5
+P.appliedAt = {}                        -- hand -> when an application was seen on it
 
 local function snapshotCounts()
     local t = {}
@@ -230,7 +281,24 @@ function P.Observe()
                 local fresh = not (a and a.has)
                     or (a.left and b.left and b.left > a.left + 60)
                     or (a.id ~= b.id)
-                if fresh then pendingHand = { hand = h.key, id = b.id, at = now } end
+                -- An application seen on this hand: it was read before, and it
+                -- was bare, or its time jumped up, or its enchant changed (both
+                -- ids read: an id hidden for a moment is not a change, and the
+                -- first read after a login is not an application; 1.4.4).
+                local seen = a and (not a.has or (a.left and b.left and b.left > a.left + 60)
+                    or (a.id and b.id and a.id ~= b.id)) or false
+                local on = P.OnWeapon(h.slot)
+                if on and b.id then store().known[b.id] = on end
+                if seen then P.appliedAt[h.key] = now end
+                if on and P.appliedAt[h.key] and now - P.appliedAt[h.key] <= P.LEARN_WINDOW then
+                    -- Read on the weapon: that is the poison of this hand now.
+                    learn(h.key, on, b.id)
+                    P.appliedAt[h.key] = nil
+                    if pendingHand and pendingHand.hand == h.key then pendingHand = nil end
+                    if pendingUse and pendingUse.id == on then pendingUse = nil end
+                elseif seen then
+                    pendingHand = { hand = h.key, id = b.id, at = now }
+                end
                 -- Full length: the largest time left seen right after an application.
                 local p = store()
                 -- Full length: only from an application we just saw (our own
@@ -434,7 +502,8 @@ function P.Update()
                 local item = P.ItemFor(h.key) or (not store()[h.key] and #P.Carried() > 0 and "pick")
                 state = item and "empty" or "nobag"
             end
-            local shown = e.has and (store()[h.key] or (e.id and store().known[e.id])) or nil
+            -- What is on the weapon; the hand's remembered poison only when that is not known.
+            local shown = e.has and (P.ItemOn(h, e) or store()[h.key]) or nil
             setLook(b, state, shown, e.left)
         end
     end
