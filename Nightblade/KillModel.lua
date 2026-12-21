@@ -61,7 +61,7 @@ M.LEARN = { min = 0.5, max = 3, cap = 10, retry = 0.5, tries = 20, critMult = 2 
 M.dots = {}      -- guid -> key -> dot
 M.amps = {}      -- guid -> slot -> amp
 M.marks = {}     -- guid -> Death Mark
-local lastOutcome, lastCast, lastAmp, comboCheck
+local lastOutcome, lastCast, lastAmp, comboCheck, markCheck
 
 -- The target's GUID, or a stand-in when the client hides it (K.TargetId).
 local function targetGuid() return K.TargetId() end
@@ -173,9 +173,31 @@ local function resolveComboCheck(now)
     diag("combo check", { spell = cast.key, result = "landed, restored", points = points })
 end
 
+-- 1.3.0: a Death Mark cast right after an avoided hit. Until 1.2.0 the mark
+-- was dropped there, silently: a white swing that missed just before the
+-- cast was enough (seen in a journal: a mark with no estimate at all, its
+-- burst on the meter). The avoid may be the swing or the mark itself, so the
+-- combo points decide, as for the bleeds: a finisher that misses keeps them.
+local function resolveMarkCheck(now)
+    local c = markCheck
+    if not c or now < c.at then return end
+    markCheck = nil
+    local mark = M.marks[c.guid]
+    if mark ~= c.mark then return end
+    local points = targetGuid() == c.guid and CP() or nil
+    if points and points >= c.cp then
+        M.marks[c.guid] = nil
+        diag("death mark", { note = "missed: points kept", action = c.action, points = points })
+        return
+    end
+    mark.unsure = nil
+    diag("death mark", { note = "landed: the avoid was another hit", action = c.action, points = points or "unread" })
+end
+
 function M.Housekeep(now)
     now = now or GetTime()
     resolveComboCheck(now)
+    resolveMarkCheck(now)
     local tg = targetGuid()
     for guid, dots in pairs(M.dots) do
         for key, dot in pairs(dots) do
@@ -423,12 +445,21 @@ function M.OnCast(key, spellID, cp)
     if key == "deathmark" then
         local caps, pcts = M.ParseDeathMark(description(spellID))
         if not caps then diag("death mark", { note = "description not read" }) return end
-        if avoidJustBefore(guid) then return end
+        local avoided = avoidJustBefore(guid)
         local n = math.max(1, math.min((cp and cp > 0) and cp or 1, #caps))
         local cdg, why = M.CdGFactor(pcts[n], n, spellID)
         local pct = pcts[n] * cdg
-        M.marks[guid] = { castAt = now, expiresAt = now + M.DM.duration, points = n, pct = pct, cap = caps[n], past = {} }
-        diag("death mark", { cp = n, pct = pct, read = pcts[n], cdg = cdg, cdgWhy = why, cap = caps[n] })
+        local mark = { castAt = now, expiresAt = now + M.DM.duration, points = n, pct = pct, cap = caps[n], past = {} }
+        M.marks[guid] = mark
+        markCheck = nil
+        -- An avoid just before: kept, unsure until the points tell (the gauge
+        -- waits); with the points spent unread, kept as it is.
+        if avoided and cp and cp > 0 then
+            mark.unsure = true
+            markCheck = { guid = guid, mark = mark, cp = cp, action = avoided, at = now + M.COMBO_CHECK }
+        end
+        diag("death mark", { cp = n, pct = pct, read = pcts[n], cdg = cdg, cdgWhy = why, cap = caps[n],
+            avoided = avoided or nil, check = mark.unsure and "points" or nil })
         return
     end
     if key ~= "rupture" and key ~= "garrote" then return end
@@ -546,6 +577,40 @@ function M.DeathMark(guid, now)
     if now <= mark.expiresAt then mark.est = burst end
     if burst < 1 then return nil end
     return burst
+end
+
+-- 1.3.0, for the Death Mark gauge (MarkGauge.lua): where a live mark stands,
+-- read-only. nil without a mark on that id. Otherwise a table:
+--   banked    what the mark already holds, as burst damage: the bleed ticks
+--             already dealt in the window, the direct hits and the white
+--             swings so far, x the stored share x the learned ratio, capped;
+--   projected the whole estimate (what M.DeathMark works out: the ticks and
+--             swings still to come added), never below banked;
+--   cap, points, left (seconds to the end, 0 at least), duration, landed.
+-- M.DeathMark is called first so the ticks seen and the swings are counted
+-- up to now; it returns nothing once the burst landed, then the last
+-- figures are kept.
+function M.MarkCharge(guid, now)
+    now = now or GetTime()
+    resolveMarkCheck(now)
+    local mark = guid and M.marks[guid]
+    if not mark then return nil end
+    M.DeathMark(guid, now)
+    if M.marks[guid] ~= mark then return nil end      -- run out past its grace: finished
+    if mark.unsure then return nil end                -- cast after an avoid: not known to be on yet
+    local stored = (mark.direct or 0) + (mark.white or 0)
+    for _, p in pairs(mark.past) do stored = stored + p end
+    local banked = math.min(mark.cap, stored * mark.pct / 100 * M.DMRatio())
+    return {
+        banked = banked,
+        projected = math.max(banked, mark.est or 0),
+        cap = mark.cap,
+        points = mark.points,
+        left = math.max(0, mark.expiresAt - now),
+        duration = M.DM.duration,
+        landed = mark.landed and true or false,
+        castAt = mark.castAt,
+    }
 end
 
 ---------------------------------------------------------------------------

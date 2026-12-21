@@ -18,11 +18,11 @@ E.NAMES = {
     block = "Whole block", player = "Player column", target = "Target column", centre = "Centre (slot, points)",
     pops = "\"READY\" reminders", intr = "Interrupt", poisons = "Poisons", lockpick = "Lockpicking", rotlab = "Rotation name", meIcons = "Player cooldowns", foeIcons = "Debuffs on the target",
     foeCast = "Target cast", meCast = "Player cast", killSlot = "Execute marks",
-    gpbar = "Trigger bar",
+    gpbar = "Trigger bar", markGauge = "Death Mark gauge",
 }
 -- Drawing order: bigger first, so the small handles sit on top.
 E.ORDER = { "block", "player", "target", "centre", "pops", "intr", "meIcons", "foeIcons", "foeCast", "meCast", "killSlot",
-            "poisons", "lockpick", "rotlab", "gpbar" }
+            "poisons", "lockpick", "rotlab", "gpbar", "markGauge" }
 
 E.active = false
 local handles = {}
@@ -225,6 +225,7 @@ local function samples(on)
     if ns.modules.Shields then ns.modules.Shields.SetTest(on) end
     if ns.modules.Lockpick then ns.modules.Lockpick.SetTest(on) end
     if R then R.SetBubbleTest(on) end
+    if ns.modules.MarkGauge then ns.modules.MarkGauge.SetSample(on) end
     if ns.modules.RotationUI then
         ns.modules.RotationUI.SetTest(on)
         if on and C.rotLabel then C.rotLabel:Show() elseif ns.modules.RotationUI.Label then ns.modules.RotationUI.Label() end

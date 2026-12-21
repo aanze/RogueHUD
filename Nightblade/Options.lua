@@ -432,10 +432,11 @@ local function buildKill()
         { "killSkull", "Skull when the bleeds will kill" },
         { "killExec", "Eviscerate marker on the bar (a line, and its name when it kills)" },
         { "killSuggest", "Suggest Eviscerate when it kills" },
+        { "markGauge", "Death Mark gauge", ns.Apply.markGauge },
     }
     for _, k in ipairs(kills) do
         local c = W.Check(pg.child, L[k[2]], function() return ns.db[k[1]] ~= false end,
-            function(v) ns.db[k[1]] = v and true or false applied(ns.Apply.kill) end)
+            function(v) ns.db[k[1]] = v and true or false applied(k[3] or ns.Apply.kill) end)
         c:SetWidth(WIDTH - PAD * 2)
         place(c, 24) controls[#controls + 1] = c
         O.ctl[k[1]] = c

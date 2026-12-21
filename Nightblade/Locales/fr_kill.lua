@@ -11,6 +11,12 @@ ns.AddLocale("fr", {
     ["Gap with DoesItDie: no sample yet."] = "Écart avec DoesItDie : pas encore de relevé.",
     ["Gap with DoesItDie: average %.1f %%, max %.1f %% over %d samples"] = "Écart avec DoesItDie : moyenne %.1f %%, max %.1f %% sur %d relevés",
 
+    -- Death Mark gauge (MarkGauge.lua, 1.3.0)
+    ["DEATH MARK"] = "MARQUE DE MORT",
+    ["cap %d at %d points"] = "plafond %d à %d points",
+    ["cap %d at 1 point"] = "plafond %d à 1 point",
+    ["%s s"] = "%s s",
+
     -- Rotation: step hints (Rotation.HINT)
     ["from stealth"] = "depuis le camouflage",
     ["bleed"] = "saignement",

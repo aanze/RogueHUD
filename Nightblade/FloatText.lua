@@ -24,7 +24,12 @@ local L = ns.L
 F.MAX = 18
 F.AFTER, F.BEFORE = 0.4, 0.25          -- strike window around our cast event
 F.TICK_WINDOW = 0.45                    -- bleed tick schedule match
-F.DM_WINDOW = 0.6                       -- Death Mark burst around its end
+-- Death Mark burst around the mark's end (seconds before, after). 1.3.0:
+-- one burst per mark, the hit closest to the end (until 1.2.0 every plain
+-- hit within 0.6 s of the end took the mark's icon: a white swing of 43
+-- read as a second burst).
+F.DM_WINDOW = { before = 0.3, after = 0.6 }
+F.DM_NOTES = 6                          -- journal lines per mark
 -- Strikes that hit at once (bleeds start later, controls deal nothing).
 F.STRIKES = { sinister = true, hemo = true, backstab = true, ambush = true, ghostly = true, shank = true,
               gouge = true, evis = true, kick = true, riposte = true }
@@ -40,7 +45,13 @@ F.STYLE = {
     white  = { 17, { 0.73, 0.74, 0.77 }, 1,   1.3 },
     avoid  = { 20, { 0.61, 0.75, 0.92 }, 1,   1.4 },
     other  = { 15, { 0.55, 0.57, 0.61 }, 0.6, 1.2 },
+    -- 1.3.0: the Death Mark burst, the end of the gauge (MarkGauge.lua):
+    -- the biggest number of all, gold, and it stays a little longer.
+    burst  = { 54, { 0.96, 0.80, 0.40 }, 1,   2.6 },
 }
+-- Kinds that pop in: scale at birth, seconds to settle, seconds held
+-- before rising (crits as before; the burst since 1.3.0).
+F.POP = { crit = { 1.7, 0.1, 0.5 }, burst = { 2.2, 0.16, 0.9 } }
 F.FADE = 0.4
 
 local pool, live = {}, {}
@@ -159,6 +170,7 @@ function F.Spawn(kind, amount, text, spellID, tex)
     if not driver then return nil end
     local e = take()
     if not e then return nil end
+    e.claim = nil
     e.kind = kind
     e.tex = tex or (spellID and ns.SpellTexture(spellID)) or nil
     e.name = spellID and ns.SpellName(spellID) or nil
@@ -184,7 +196,7 @@ function F.Spawn(kind, amount, text, spellID, tex)
         end
         e.x, e.y = 60, 10
         e.vx, e.vy = 0, F.COL_DRIFT
-        if kind == "crit" then e.x = e.x + 14 end
+        if kind == "crit" then e.x = e.x + 14 elseif kind == "burst" then e.x = e.x + 24 end
     else
         -- Alternate sides; on each side, three lanes further and further out.
         fanSide = -fanSide
@@ -192,12 +204,13 @@ function F.Spawn(kind, amount, text, spellID, tex)
         fanLane[fanSide] = (lane + 1) % F.LANES
         e.x, e.y = fanSide * (14 + lane * 34 + math.random() * 8), 6 + lane * 12
         e.vx, e.vy = fanSide * (10 + lane * 8 + math.random() * 6), 60 + math.random() * 10
-        if kind == "crit" then e.x, e.y, e.vx, e.vy = 0, 20, 0, 40 end
+        if kind == "crit" then e.x, e.y, e.vx, e.vy = 0, 20, 0, 40
+        elseif kind == "burst" then e.x, e.y, e.vx, e.vy = 0, 34, 0, 26 end
     end
     e.x, e.y, e.vx, e.vy = e.x * k, e.y * k, e.vx * k, e.vy * k
     e.ty = column and e.y or nil
     e.age, e.life = 0, F.STYLE[kind][4]
-    e:SetScale(kind == "crit" and 1.7 or 1)
+    e:SetScale(F.POP[kind] and F.POP[kind][1] or 1)
     e:SetAlpha(F.STYLE[kind][3])
     e:ClearAllPoints()
     if not (anchor and pcall(e.SetPoint, e, "BOTTOM", anchor, "TOP", e.x, e.y)) then
@@ -221,11 +234,13 @@ function F.Step(dt)
             table.remove(live, i)
             pool[#pool + 1] = e
         else
-            -- Crits pop (1.7 -> 1 in 0.1 s) and hang a little before rising.
+            -- Crits pop (1.7 -> 1 in 0.1 s) and hang a little before rising;
+            -- the Death Mark burst likewise, bigger and longer (1.3.0).
             local slow = 1
-            if e.kind == "crit" then
-                e:SetScale(e.age < 0.1 and 1.7 - 7 * e.age or 1)
-                if e.age < 0.5 then slow = 0.15 end
+            local pop = F.POP[e.kind]
+            if pop then
+                e:SetScale(e.age < pop[2] and pop[1] - (pop[1] - 1) * e.age / pop[2] or 1)
+                if e.age < pop[3] then slow = 0.15 end
             end
             if e.col and e.ty then
                 -- Drift up slowly; glide to the stacked place.
@@ -276,18 +291,65 @@ function F.BleedTick(now)
             if d <= F.TICK_WINDOW and (not bestD or d < bestD) then best, bestD = dot, d end
         end
     end
-    return best and best.spellID or nil
+    return best and best.spellID or nil, bestD
 end
 
--- The Death Mark burst landing now on this target: its spell id.
+-- A Death Mark of ours ending now on this target: its spell id, the mark,
+-- the seconds from its end (negative before).
 function F.MarkBurst(now)
     local K = ns.modules.Kill
     local M = K and K.Model
     local id = K and K.TargetId and K.TargetId()
     local mark = M and id and M.marks and M.marks[id]
-    if mark and mark.expiresAt and math.abs(now - mark.expiresAt) <= F.DM_WINDOW then
-        return ns.SPELLS.deathmark and ns.SPELLS.deathmark.known or 1325758
+    if not (mark and mark.expiresAt) or mark.unsure then return nil end
+    local off = now - mark.expiresAt
+    if off >= -F.DM_WINDOW.before and off <= F.DM_WINDOW.after then
+        return ns.SPELLS.deathmark and ns.SPELLS.deathmark.known or 1325758, mark, off
     end
+end
+
+-- A plain Physical hit while a mark of ours ends. The amount is hidden, so
+-- the time decides: a bleed tick closer to its own schedule than to the
+-- mark's end stays a tick; else the hit closest to the end is the burst,
+-- once per mark. A closer hit takes the burst from an earlier one, which
+-- goes back to what it would have been. Each hit goes to the journal
+-- ("dm float": off in ms, as), to check the rule against real fights.
+function F.TakeBurst(now, amount, crit)
+    local id, mark, off = F.MarkBurst(now)
+    if not id then return nil end
+    local d = math.abs(off)
+    local tick, dTick = F.BleedTick(now)
+    local had = mark.float
+    local as
+    if tick and dTick < d then as = "tick"
+    elseif had and had.d <= d then as = "plain"
+    else as = "burst" end
+    mark.floatNotes = (mark.floatNotes or 0) + 1
+    if mark.floatNotes <= F.DM_NOTES then
+        local K = ns.modules.Kill
+        if K and K.Diag then
+            K.Diag("dm float", { off = math.floor(off * 1000 + 0.5), as = as, crit = crit or nil,
+                tick = dTick and math.floor(dTick * 1000 + 0.5) or nil, took = (as == "burst" and had) and "from an earlier hit" or nil })
+        end
+    end
+    if as ~= "burst" then return nil end
+    if had and had.e and had.e.claim == had and had.e:IsShown() then
+        local e = had.e
+        e.claim = nil
+        e.kind = had.kind
+        e.tex = had.id and ns.SpellTexture(had.id) or nil
+        e.name = had.id and ns.SpellName(had.id) or nil
+        e.life = math.max(e.age + 0.2, F.STYLE[e.kind][4])
+        e:SetScale(1)
+        dress(e)
+    end
+    local e = F.Spawn("burst", amount, nil, id)
+    -- What this hit is, should a closer one take the burst from it.
+    local kind = tick and (crit and "crit" or "tick") or (grouped() and "other" or (crit and "crit" or "white"))
+    local claim = { e = e, d = d, kind = kind, id = tick }
+    mark.float = claim
+    if e then e.claim = claim end
+    return e or true
 end
 
 -- A fresh strike of ours, used once.
@@ -314,8 +376,9 @@ function F.OnCombat(action, flag, amount, school)
     local id = strike(now)
     if id then return F.Spawn(crit and "crit" or "hit", amount, nil, id) end
     if school == 1 then
-        local burst = F.MarkBurst(now)
-        if burst then return F.Spawn(crit and "crit" or "hit", amount, nil, burst) end
+        -- 1.3.0: the burst has its own style, crit or not, so that it reads
+        -- as one event with the end of the gauge.
+        if F.TakeBurst(now, amount, crit) then return end
         local tick = F.BleedTick(now)
         if tick then return F.Spawn(crit and "crit" or "tick", amount, nil, tick) end
     end

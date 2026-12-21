@@ -412,7 +412,7 @@ end
 -- a child's own offset is added on top. Out of combat only (the icon rows
 -- hold the native aura containers): called by Layout and by the edit mode.
 C.COMPONENTS = { "block", "player", "target", "centre", "pops", "intr", "meIcons", "foeIcons", "foeCast", "meCast", "killSlot",
-                  "poisons", "lockpick", "rotlab", "gpbar" }
+                  "poisons", "lockpick", "rotlab", "gpbar", "markGauge" }
 -- Components placed by other modules (Pad.lua): fn(frames) positions its
 -- frame and adds it to the table when shown. C.UNSCALED: not under the
 -- block's scale (edit-mode drags are not divided by it).

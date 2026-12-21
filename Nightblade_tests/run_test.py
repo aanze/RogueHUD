@@ -2868,6 +2868,225 @@ def float_runs():
     r.expect(f"#{FT}.live == 0", "preview over")
 
 
+def mark_gauge_runs():
+    """1.3.0: the Death Mark gauge under the target's debuffs (MarkGauge.lua)."""
+    MG, M, K, FT = "RH.modules.MarkGauge", "RH.modules.Kill.Model", "RH.modules.Kill", "RH.modules.FloatText"
+    ST, FR = "RH.modules.MarkGauge.state", "RH.modules.MarkGauge.frame"
+
+    def run(name):
+        r = Run(name, lang="en")
+        r.do(DESCS + LOGIN)
+        r.lua.globals().RH = r.ns
+        r.do(FIGHT)
+        return r
+
+    def cast(r, sid, cp=None):
+        if cp is not None:
+            r.do(f"STATE.targetCP = {cp}; Advance(0.1)")
+        r.do(f'Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", {sid})')
+
+    r = run("death mark gauge")
+    r.expect(f"{FR} ~= nil and not {FR}.shown and {ST}.phase == nil", "built, hidden without a mark")
+    r.expect(f"{M}.MarkCharge(UnitGUID('target')) == nil and {M}.MarkCharge(nil) == nil", "accessor: nil without a mark")
+    r.expect(f"{FR}.label.noFont == nil and {FR}.tier.text.noFont == nil and {FR}.num.noFont == nil and {FR}.approx.noFont == nil"
+             f" and {FR}.left.noFont == nil and {FR}.cap.noFont == nil", "every text has its font before any text")
+    r.expect(f"{FR}.parent == RH.modules.Console.foe and {FR}.points[1][2] == RH.modules.Console.foe.icons"
+             f" and {FR}.points[1][3] == 'BOTTOMLEFT' and {FR}.points[1][5] < -20 and {FR}.width == RH.db.width",
+             "placed under the target's debuff rows, as wide as the target bar, inside the block (its scale)")
+    r.do(f"{M}.Store().hitAvg = {{ [11294] = {{ avg = 215, weight = 10 }} }}")
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.expect(f"{FR}.shown and {ST}.phase == 'live' and {ST}.cap == 1500 and {ST}.points == 5", "shown on our Death Mark: cap and points from the description")
+    r.expect(f"{FR}.cap.text == 'cap 1500 at 5 points' and {FR}.label.text == 'DEATH MARK' and {FR}.tier.text.text == 'I' and {FR}.num.text == '0'",
+             "captions, tier I, nothing stored yet")
+    r.expect(f"(function() local c = {M}.MarkCharge(UnitGUID('target')) return c.banked == 0 and math.abs(c.projected - 337.5) < 0.01"
+             f" and c.cap == 1500 and c.points == 5 and c.duration == 6 and c.left > 5.5 and c.landed == false end)()",
+             "accessor: nothing banked, 3 ticks x 112.5 x 2 x 50 % projected")
+    r.do("Advance(0.3)")
+    r.expect(f"{FR}.alpha == 1 and {FR}.clock.shown and {FR}.clock.width > 0.9 * RH.db.width * 5 / 6 and {FR}.left.text:find(' s$') ~= nil",
+             "faded in; the clock drains over the 6 s")
+    # The Rupture tick at 2 s, seen on the target: stored.
+    r.do(f"Advance(1.3); {ST}.popAge = nil; {ST}.flashAge = nil; Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(0.3)")
+    r.expect(f"math.abs({ST}.banked - 112.5) < 0.01 and {FR}.num.text == {MG}.Format({ST}.banked)", "a bleed tick in the window: banked")
+    r.expect(f"{ST}.popAge ~= nil and {ST}.flashAge ~= nil and {ST}.scale > 1 and {FR}.edge.shown and {FR}.glow.shown",
+             "a gain: the number pops, the edge flashes")
+    r.do("Advance(0.4)")
+    r.expect(f"{ST}.popAge == nil and {ST}.scale == 1 and {ST}.flashAge == nil and not {FR}.edge.shown", "pop and flash settle")
+    # A Sinister Strike: its learned average x 50 % stored.
+    r.do(f"{ST}.popAge = nil")
+    cast(r, 11294)
+    r.expect(f"math.abs({ST}.banked - (112.5 + 107.5)) < 0.01 and {ST}.popAge == 0 and {FR}.num.text == '220'", "a direct hit in the window: banked, pops at once")
+    r.do(f"GHOST_OK = true; for i = 1, 30 do Advance(0.05); if {ST}.shownGhost < {ST}.shownFill - 1e-9 or {ST}.projected < {ST}.banked then GHOST_OK = false end end")
+    r.expect(f"GHOST_OK and {ST}.shownFill > 0 and {FR}.fill.shown and {FR}.ghost.shown and {FR}.ghost.width >= {FR}.fill.width",
+             "the hatched ghost never falls below the fill")
+    # Target change: hidden at once; back on the marked mob: shown again, no pop.
+    r.do("STATE.targetGuid = 2; Fire('PLAYER_TARGET_CHANGED')")
+    r.expect(f"not {FR}.shown and {ST}.phase == nil", "another target without a mark: hidden at once")
+    r.do("Advance(0.3); STATE.targetGuid = nil; Fire('PLAYER_TARGET_CHANGED')")
+    r.expect(f"{FR}.shown and {ST}.phase == 'live' and {ST}.banked >= 220 and {ST}.popAge == nil and {ST}.shownFill > 0", "back on the marked mob: its mark again, as it stands (no pop)")
+    # Setting off / on, live.
+    r.do("RH.db.markGauge = false; RH.Apply.markGauge(); Advance(0.3)")
+    r.expect(f"not {FR}.shown and {ST}.phase == nil", "setting off: hidden, and stays so")
+    r.do("RH.db.markGauge = true; RH.Apply.markGauge()")
+    r.expect(f"{FR}.shown and {ST}.phase == 'live'", "setting on: back")
+    # Tiers: a huge hit fills to the cap.
+    r.do(f"{M}.Store().hitAvg[11294].avg = 4000")
+    cast(r, 11294)
+    r.expect(f"{ST}.banked == 1500 and {FR}.tier.text.text == 'MAX' and {FR}.num.text == '1,500'", "capped: MAX, thousands separated")
+    r.expect(f"{MG}.TierOf(49.9, 100) == 'I' and {MG}.TierOf(50, 100) == 'II' and {MG}.TierOf(74.9, 100) == 'II'"
+             f" and {MG}.TierOf(75, 100) == 'III' and {MG}.TierOf(99.9, 100) == 'III' and {MG}.TierOf(100, 100) == 'MAX'",
+             "tiers at 50, 75 and 100 % of the cap")
+    r.do("NightbladeDB.lang = 'fr'")
+    r.expect(f"{MG}.Format(2400) == '2 400' and {MG}.Format(1234567) == '1 234 567' and {MG}.Format(999) == '999'", "French: thousands with a space")
+    r.do("NightbladeDB.lang = 'en'")
+    # The burst at the mark's end: the real number in its own style, the gauge flashes and fades.
+    r.do(f"Advance(({M}.marks[UnitGUID('target')].expiresAt - GetTime()) + 0.02)")
+    r.do("Fire('UNIT_COMBAT', 'target', 'WOUND', 'CRITICAL', MakeSecret(1480), 1); Fire('UNIT_HEALTH', 'target')")
+    r.expect(f"{ST}.phase == 'end' and {ST}.why == 'landed'", "burst seen: the end animation starts")
+    r.expect(f"{FT}.live[#{FT}.live].kind == 'burst' and {FT}.live[#{FT}.live].life == {FT}.STYLE.burst[4]"
+             f" and {FT}.STYLE.burst[1] > {FT}.STYLE.crit[1] + 10 and {FT}.STYLE.burst[4] > {FT}.STYLE.crit[4]",
+             "FloatText: the burst in its own bigger, longer style (crit or not)")
+    r.do("Advance(0.1)")
+    r.expect(f"{FR}.shown and {FR}.burst.alpha > 0 and {FR}.alpha == 1", "end: flash")
+    r.do("Advance(0.3)")
+    r.expect(f"{FR}.shown and {FR}.alpha < 1 and {FR}.alpha > 0", "end: fading")
+    r.do("Advance(0.3)")
+    r.expect(f"not {FR}.shown and {ST}.phase == nil", "end: hidden")
+    r.expect("""(function() for _, e in ipairs(NightbladeDB.diag.kill) do if e.ev == 'dm gauge' and e.why == 'landed' and e.cap == 1500 and e.banked == 1500 then return true end end end)()""",
+             "journal: one line per mark")
+    r.do("Advance(1)")
+    r.expect(f"not {FR}.shown", "the landed mark is not shown again")
+    # A mark that runs out with no burst seen: ends too.
+    cast(r, 1325758, cp=5)
+    r.expect(f"{FR}.shown and {ST}.phase == 'live' and {ST}.banked == 0", "a fresh mark: from zero")
+    r.do("Advance(6.45)")
+    r.expect(f"{ST}.phase == 'end' and {ST}.why == 'expired'", "run out past its grace: the end animation")
+    r.do("Advance(0.7)")
+    r.expect(f"not {FR}.shown", "then hidden")
+
+    # /nb test: a scripted mark through the tiers, then the burst; combat cancels it.
+    r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.5); STATE.target = false; Fire('PLAYER_TARGET_CHANGED'); Slash('test')")
+    r.expect(f"{FR}.shown and {ST}.test.kind == 'demo' and {ST}.phase == 'live' and {FR}.tier.text.text == 'I'", "/nb test: the demo gauge")
+    r.do("Advance(4.2)")
+    r.expect(f"{FR}.tier.text.text == 'II'", "demo: tier II")
+    r.do("Advance(1.75)")
+    r.expect(f"{FR}.tier.text.text == 'III' and {ST}.phase == 'live'", "demo: tier III")
+    r.do("Advance(0.15)")
+    r.expect(f"{ST}.phase == 'end' and {FT}.live[#{FT}.live].kind == 'burst'", "demo: the burst")
+    r.do("Advance(0.7)")
+    r.expect(f"not {FR}.shown and {ST}.test == nil", "demo over")
+    r.do("Advance(5); Slash('test'); Advance(1)")
+    r.expect(f"{FR}.shown and {ST}.test ~= nil", "demo again")
+    r.do("inCombat = true; Fire('PLAYER_REGEN_DISABLED')")
+    r.expect(f"not {FR}.shown and {ST}.test == nil and {ST}.phase == nil", "combat starts: the demo is cancelled")
+    r.do("RH.db.markGauge = false; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(11); Slash('test'); Advance(0.2)")
+    r.expect(f"not {FR}.shown", "setting off: no demo")
+    r.do("RH.db.markGauge = true; Advance(11)")
+
+    # Edit mode: its own movable component, with a sample shown.
+    E = "RH.modules.Edit"
+    r.do("Slash('edit')")
+    r.expect(f"{E}.active and {E}.handles.markGauge ~= nil and {E}.handles.markGauge.shown and {E}.handles.markGauge.label.text == 'Death Mark gauge'"
+             f" and RH.modules.Console.componentFrames.markGauge == {FR} and {E}.handles.markGauge.allPoints == {FR}",
+             "edit mode: a handle over the gauge")
+    r.expect(f"{FR}.shown and {ST}.test.kind == 'sample' and {FR}.tier.text.text == 'II'", "edit mode: a sample gauge to place")
+    r.do(f"Y0 = {FR}.points[1][5]; {E}.SetOffset('markGauge', 12, -30)")
+    r.expect(f"RH.db.offsets.markGauge[1] == 12 and RH.db.offsets.markGauge[2] == -30 and {FR}.points[1][4] == 12 and {FR}.points[1][5] == Y0 - 30",
+             "moved")
+    r.do(f"{E}.Reset('markGauge')")
+    r.expect(f"RH.db.offsets.markGauge == nil and {FR}.points[1][4] == 0 and {FR}.points[1][5] == Y0", "reset")
+    r.do(f"{E}.SetOffset('markGauge', 5, 5); {E}.ResetAll()")
+    r.expect(f"RH.db.offsets.markGauge == nil and {FR}.points[1][4] == 0", "reset all")
+    r.do(f"{E}.Toggle(false)")
+    r.expect(f"not {FR}.shown and {ST}.test == nil", "edit mode closed: the sample goes")
+    r.do("NightbladeDB.lang = 'fr'")
+    r.expect("RH.L['Death Mark gauge'] == 'Jauge de Marque de mort' and RH.L['DEATH MARK'] == 'MARQUE DE MORT'"
+             " and RH.L('cap %d at %d points', 2400, 5) == 'plafond 2400 à 5 points'", "French texts")
+
+    # Settings: the check box on the « Kill marks » page.
+    r = Run("death mark gauge setting", lang="en")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect("RH.DEFAULTS.markGauge == true and RH.db.markGauge == true", "on by default")
+    r.do("RH.modules.Options.Open(); RH.modules.Options.SelectTab('kill')")
+    r.expect("RH.modules.Options.ctl.markGauge ~= nil", "check box on the Kill marks page")
+
+
+def mark_fixes_runs():
+    """1.3.0, from a real journal: a mark cast right after a missed swing was dropped; plain hits near the mark's end all read as bursts."""
+    MG, M, FT = "RH.modules.MarkGauge", "RH.modules.Kill.Model", "RH.modules.FloatText"
+    ST, FR = "RH.modules.MarkGauge.state", "RH.modules.MarkGauge.frame"
+    MARK = f"{M}.marks[UnitGUID('target')]"
+
+    def run(name):
+        r = Run(name, lang="en")
+        r.do(DESCS + LOGIN)
+        r.lua.globals().RH = r.ns
+        r.do(FIGHT)
+        r.do("""
+function Note(ev, field, value) for _, e in ipairs(NightbladeDB.diag.kill) do if e.ev == ev and e[field] == value then return e end end end
+function Kinds(kind) local n = 0 for _, e in ipairs(RH.modules.FloatText.live) do if e.kind == kind then n = n + 1 end end return n end
+function MarkEnd(off) Advance(RH.modules.Kill.Model.marks[UnitGUID('target')].expiresAt + off - GetTime()) end
+function Hit(flag) Fire("UNIT_COMBAT", "target", "WOUND", flag or "", MakeSecret(43), 1) end
+""")
+        return r
+
+    AFTER_MISS = ('STATE.targetCP = 5; Advance(0.1); Fire("UNIT_COMBAT", "target", "MISS", "", nil, 1); Advance(0.05); '
+                  'Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
+    # A white swing misses, then the mark lands: the points were spent.
+    r = run("mark after a missed swing")
+    r.do(AFTER_MISS)
+    r.expect(f"{MARK} ~= nil and {MARK}.unsure == true and {MARK}.cap == 1500", "cast right after a miss: the mark is kept, unsure")
+    r.expect(f"{M}.MarkCharge(UnitGUID('target')) == nil and not {FR}.shown", "unsure: the gauge waits")
+    r.expect("Note('death mark', 'check', 'points') ~= nil and Note('death mark', 'avoided', 'MISS') ~= nil", "journal: the avoid and the check are written")
+    r.do("STATE.targetCP = 0; Advance(0.7)")
+    r.expect(f"{MARK} ~= nil and {MARK}.unsure == nil", "points spent: the mark landed, the miss was the swing")
+    r.expect(f"{M}.MarkCharge(UnitGUID('target')) ~= nil and {FR}.shown and {ST}.phase == 'live'", "then the gauge shows")
+    r.expect("Note('death mark', 'note', 'landed: the avoid was another hit') ~= nil", "journal: landed")
+    # The mark itself misses: the points are still there.
+    r = run("mark missed")
+    r.do(AFTER_MISS)
+    r.do("Advance(0.7)")
+    r.expect(f"{MARK} == nil and not {FR}.shown", "points kept: the mark missed, dropped")
+    r.expect("Note('death mark', 'note', 'missed: points kept') ~= nil", "journal: missed")
+    # No avoid: nothing to check.
+    r = run("mark plain")
+    r.do('STATE.targetCP = 5; Advance(0.1); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
+    r.expect(f"{MARK} ~= nil and {MARK}.unsure == nil and {FR}.shown", "no avoid before: on at once")
+
+    # One burst per mark: the hit closest to the mark's end.
+    r = run("one burst per mark")
+    r.do('STATE.targetCP = 5; Advance(0.1); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
+    r.do("MarkEnd(-0.5); Hit()")
+    r.expect("Kinds('burst') == 0 and Kinds('white') == 1", "a swing 0.5 s before the end: white")
+    r.do("MarkEnd(-0.2); Hit()")
+    r.expect("Kinds('burst') == 1 and Kinds('white') == 1", "a swing 0.2 s before the end: taken for the burst, nothing closer yet")
+    r.do("MarkEnd(0); Hit('CRITICAL')")  # the bench steps by 0.05 s
+    r.expect("Kinds('burst') == 1 and Kinds('white') == 2", "the real burst, closer to the end: it takes the style, the swing goes back to white")
+    r.expect(f"{FT}.live[#{FT}.live].kind == 'burst' and {FT}.live[#{FT}.live].tex == RH.SpellTexture(1325758)", "the burst is the last hit, with the mark's icon")
+    r.expect(f"{FT}.live[#{FT}.live - 1].kind == 'white' and {FT}.live[#{FT}.live - 1].tex == nil and {FT}.live[#{FT}.live - 1].claim == nil",
+             "the earlier swing: white, no icon")
+    r.do("MarkEnd(0.1); Hit()")
+    r.expect("Kinds('burst') == 1 and Kinds('white') == 3", "a swing right after: white, one burst per mark")
+    r.expect("""(function() local n, burst, plain = 0, 0, 0
+        for _, e in ipairs(NightbladeDB.diag.kill) do if e.ev == 'dm float' then n = n + 1
+            if e.as == 'burst' then burst = burst + 1 elseif e.as == 'plain' then plain = plain + 1 end end end
+        return n == 3 and burst == 2 and plain == 1 end)()""", "journal: each hit around the end, with its offset")
+    r.expect("Note('dm float', 'off', -200) ~= nil and Note('dm float', 'off', 0) ~= nil and Note('dm float', 'took', 'from an earlier hit') ~= nil",
+             "journal: offsets in ms, the take-over said")
+    # A bleed tick due at the same time stays a tick.
+    r = run("tick beside the burst")
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11275); T0 = GetTime(); Advance(0.15)')
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
+    r.do("Advance(T0 + 6 - GetTime()); Hit()")
+    r.expect(f"Kinds('burst') == 0 and {FT}.live[#{FT}.live].kind == 'tick' and {FT}.live[#{FT}.live].tex == RH.SpellTexture(11275)",
+             "Rupture's 6 s tick, 0.15 s before the mark's end: a tick")
+    r.do("MarkEnd(0); Hit()")
+    r.expect(f"Kinds('burst') == 1 and {FT}.live[#{FT}.live].kind == 'burst'", "then the burst")
+    r.expect("Note('dm float', 'as', 'tick') ~= nil", "journal: the tick is written too")
+
+
 def game_numbers_login_runs():
     """1.1.4: at login, with our numbers on, the game's numbers are turned off (out of combat)."""
     r = Run("game numbers at login", lang="en")
@@ -2901,7 +3120,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.2.0" not in read("Nightblade.toc"):
+    if "## Version: 1.3.0" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -3203,7 +3422,8 @@ def hud_language_runs():
             fr_keys.add(m.group(1))
     same = {"PAGE", "position"}         # the same word in both languages
     missing = []
-    for f in ["Pad", "Slash", "Console", "Edit", "Minimap", "Skin", "Bars", "CastBar", "PlayerCast", "UnitClick", "Cooldowns", "Shields"]:
+    for f in ["Pad", "Slash", "Console", "Edit", "Minimap", "Skin", "Bars", "CastBar", "PlayerCast", "UnitClick", "Cooldowns", "Shields",
+              "MarkGauge"]:
         src = open(os.path.join(ADDON, f + ".lua"), encoding="utf-8").read()
         for m in re.finditer(r'\bL[\[(]"((?:[^"\\]|\\.)*)"', src):
             if m.group(1) not in fr_keys and m.group(1) not in same:
@@ -3283,6 +3503,8 @@ if __name__ == "__main__":
     hud_language_runs()
     options_tabs_runs()
     float_runs()
+    mark_gauge_runs()
+    mark_fixes_runs()
     game_numbers_login_runs()
     licence_runs()
     s = static_review()

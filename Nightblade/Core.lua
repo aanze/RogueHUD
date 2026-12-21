@@ -1,6 +1,6 @@
 -- Nightblade core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "1.2.0"
+ns.VERSION = "1.3.0"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 -- Written once the saved language is known (ADDON_LOADED, see below): the
@@ -159,6 +159,7 @@ ns.DEFAULTS = {
     killMargin = 10,         --   safety margin, % taken off description-only estimates
     killMarginMeasured = 5,  --   safety margin for DoesItDie-level numbers (its API, or ours with its method)
     killOwnNumbers = false,  --   use our own numbers even when DoesItDiePlus is loaded
+    markGauge = true,        --   Death Mark gauge under the target's debuffs (MarkGauge.lua, 1.3.0)
     shields = true,          -- absorb shields: thin line on the player / target bars
     shieldsNumber = true,    --   and the amount in the middle of the bar
     foeOthers = true,        -- second row under the target: debuffs from others

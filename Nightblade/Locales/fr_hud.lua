@@ -16,6 +16,7 @@ ns.AddLocale("fr", {
     ["Player cast"] = "Incantation du joueur",
     ["Execute marks"] = "Marques de mise à mort",
     ["Trigger bar"] = "Barre des gâchettes",
+    ["Death Mark gauge"] = "Jauge de Marque de mort",
     ["Nightblade - edit mode"] = "Nightblade - mode édition",
     ["Shift: 10 px · right click on a frame: reset it"] = "Maj : 10 px · clic droit sur un cadre : le réinitialiser",
     ["Reset all"] = "Tout réinitialiser",

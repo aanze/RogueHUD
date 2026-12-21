@@ -244,6 +244,8 @@ function commands.test(arg)
     ns.modules.RotationUI.SetTest(true)
     ns.modules.Kill.SetTest(true, 1)
     if ns.modules.FloatText then ns.modules.FloatText.Demo() end
+    -- 1.3.0: a made-up Death Mark fills the gauge, then bursts.
+    if ns.modules.MarkGauge then ns.modules.MarkGauge.SetTest(true) end
     if C_Timer and C_Timer.After then
         C_Timer.After(10, function()
             if ns.modules.Edit.active then return end
@@ -340,6 +342,7 @@ ns.slashCommands = commands      -- the tests check the English names and their 
 -- Test display ends early if combat starts.
 ns.On("PLAYER_REGEN_DISABLED", function()
     if not ns.built then return end
+    if ns.modules.MarkGauge then ns.modules.MarkGauge.SetTest(false) end
     if ns.modules.Console.testUntil then
         ns.modules.Console.SetTest(false)
         ns.modules.Reminders.SetTest(false)

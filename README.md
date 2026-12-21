@@ -12,6 +12,7 @@ A single player / target block for the **rogue** on **WoW Forever** (interface 1
 - **Suggestions**: interrupt (Kick, Gouge, Kidney Shot), Slice and Dice, Garrote after Ghostly Strike.
 - **Rotation mode**: editable sequences (built from templates), automatic choice by target, quick switching.
 - **Kill estimate**: the share of health the bleeds will still take (hatched area), a "will die from the bleeds" mark, an execute marker based on combo points and Eviscerate damage.
+- **Death Mark gauge**: while your mark is on the target, a gauge fills with what it has stored so far (an estimate), with the part still to come hatched, up to the burst.
 - **Incoming heals and shields** on the bars, bandages and food included.
 - **Utilities**: weapon poisons in one click, quick lockpicking of boxes (unlock, open and loot in one click).
 - **Gamepad**: the game's gamepad bars drawn in the same style, and an embedded copy of Backhand for the paddle slots when the standalone addon is not enabled.
