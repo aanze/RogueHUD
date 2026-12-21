@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Récap de nuit : publication et améliorations</title>
+<meta name="claude:search" content="Compte rendu d'une nuit de travail sur un addon de voleur pour WoW Forever : comment le publier sur CurseForge, ce qui bloque encore (nom déjà pris, réglages pensés pour une seule spécialisation et pour la manette), la liste priorisée des corrections, et quatre propositions d'améliorations avec leurs maquettes. Page sombre, titres condensés, accents or.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #0d0f13; --panel: #14171d; --bone: #ebe6dc; --mute: #9a9ea8; --gold: #e3bd5b; --blood: #e06a5f;
+  --venom: #8fd07c; --line: rgba(235, 230, 220, .16);
+  --hud: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ink); color: var(--bone); font: 17px/1.6 var(--body); overflow-x: clip; }
+main { max-width: 980px; margin: 0 auto; padding: 32px 18px 72px; }
+h1 { font: 600 46px/1.05 var(--hud); margin: 0 0 10px; }
+h2 { font: 600 30px/1.1 var(--hud); margin: 48px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+h3 { font: 600 20px/1.2 var(--hud); margin: 18px 0 4px; color: var(--gold); }
+p, li { max-width: 72ch; }
+a { color: var(--gold); }
+.lead { font-size: 19px; }
+.nav { display: flex; gap: 6px 18px; flex-wrap: wrap; overflow-x: auto; font-size: 15px; margin: 18px 0 0; }
+.nav a { flex: none; color: var(--mute); text-decoration: none; border-bottom: 1px solid var(--line); }
+.verdict { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; margin: 22px 0 0; }
+.verdict div { background: var(--panel); border: 1px solid var(--line); padding: 12px 14px; }
+.verdict b { display: block; font: 600 30px/1.1 var(--hud); }
+.verdict span { color: var(--mute); font-size: 15px; }
+.verdict .r b { color: var(--blood); } .verdict .g b { color: var(--gold); } .verdict .v b { color: var(--venom); }
+ol.steps { padding-left: 1.2em; }
+ol.steps li { margin: 6px 0; }
+.items { display: grid; gap: 10px; margin-top: 10px; }
+.item { background: var(--panel); border-left: 3px solid var(--line); padding: 10px 14px; }
+.item.block { border-left-color: var(--blood); }
+.item.fix { border-left-color: var(--gold); }
+.item.nice { border-left-color: var(--venom); }
+.item b { font: 600 18px/1.2 var(--hud); }
+.item p { margin: 4px 0 0; font-size: 16px; }
+.item .done { color: var(--venom); font-size: 14px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; margin-top: 8px; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--mute); font-weight: 500; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; margin-top: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.card h3 { margin: 0; }
+.card p { margin: 0; font-size: 16px; }
+.card a.open { margin-top: auto; align-self: flex-start; font-weight: 600; text-decoration: none; border: 1px solid rgba(227, 189, 91, .55); padding: 8px 12px; }
+.names { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.names span { border: 1px solid var(--line); padding: 4px 10px; font-family: var(--hud); font-size: 18px; }
+.names .ok { border-color: rgba(143, 208, 124, .6); color: var(--venom); }
+.names .ko { color: var(--mute); text-decoration: line-through; }
+.q { background: var(--panel); border: 1px solid rgba(227, 189, 91, .45); padding: 12px 16px; }
+.q li { margin: 6px 0; }
+pre { background: #0a0c10; border: 1px solid var(--line); padding: 10px 12px; font-size: 13px; overflow-x: auto; }
+@media (max-width: 600px) { table { font-size: 13px; } h1 { font-size: 36px; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Récap de nuit : publier RogueHUD, et la suite</h1>
+<p class="lead">En une phrase : l'addon fonctionne bien pour toi, mais il n'est pas prêt à être publié tel quel. Le nom est déjà pris sur CurseForge, et plusieurs réglages supposent une Finesse jouée à la manette. Il faut environ deux étapes de travail avant une première version publique. Rien n'a été envoyé sur CurseForge.</p>
+<div class="verdict">
+  <div class="r"><b>4</b><span>points bloquants avant publication</span></div>
+  <div class="g"><b>6</b><span>corrections pour les autres spécialisations</span></div>
+  <div class="v"><b>1.1.7</b><span>correctif fait cette nuit (chiffres de dégâts du jeu)</span></div>
+  <div><b>4</b><span>propositions avec maquette</span></div>
+</div>
+<nav class="nav">
+  <a href="#curseforge">CurseForge</a><a href="#pret">L'addon est-il prêt ?</a><a href="#propositions">Propositions</a><a href="#plan">Plan proposé</a><a href="#decisions">Tes décisions</a>
+</nav>
+
+<h2 id="curseforge">1. Publier sur CurseForge</h2>
+<p>CurseForge a bien une catégorie « Forever », avec une seule version de jeu, 1.60.1. Notre fichier <code>.toc</code> avec <code>## Interface: 16001</code> suffit : l'outil d'empaquetage reconnaît cette version tout seul. Les joueurs installent ces addons depuis l'appli CurseForge en choisissant la version « Forever ». Wago Addons et WoWInterface la proposent aussi.</p>
+<h3>Les étapes</h3>
+<ol class="steps">
+  <li>Créer le projet sur <a href="https://authors.curseforge.com/#/projects/create/choose-game">authors.curseforge.com</a>. Il demande : un nom unique, un résumé, une description détaillée en anglais, la licence (GPL-3.0), les catégories (Classe › Voleur, Cadres d'unité › HUD) et un logo carré de 400 × 400 px original (pas une icône du jeu, pas une couleur unie).</li>
+  <li>Envoyer un fichier <code>.zip</code> qui contient le dossier de l'addon avec son <code>.toc</code> du même nom, et rien à la racine. Chaque fichier envoyé doit avoir un journal des modifications.</li>
+  <li>Attendre la relecture : le fichier reste « Under Review », sans délai annoncé. Le projet n'apparaît dans l'appli qu'après un premier fichier de type « Release ».</li>
+  <li>Ensuite, automatiser : un fichier <code>.pkgmeta</code> plus une action GitHub (l'empaqueteur BigWigs). Chaque étiquette de version poussée sur GitHub fabrique le zip et l'envoie sur CurseForge, Wago et GitHub. Il faudra une clé d'API CurseForge, que toi seul peux créer et placer dans les secrets du dépôt.</li>
+</ol>
+<pre># .pkgmeta (à la racine du dépôt) — à valider par une construction à blanc
+package-as: RogueHUD
+move-folders:
+  RogueHUD/RogueHUD: RogueHUD
+ignore: [RogueHUD_tests, RogueProbe, mockups, tools, README.md]
+manual-changelog:
+  filename: RogueHUD/CHANGELOG.md
+  markup-type: markdown</pre>
+<h3>Le nom est pris</h3>
+<p>Un addon « Rogue HUD » existe déjà pour Forever (2 300 téléchargements, mis à jour le 9 décembre). Il utilise aussi <code>/rhud</code>, et son dossier s'appelle sans doute <code>RogueHUD</code>. Les deux addons s'écraseraient dans le dossier AddOns. Il faut donc renommer le dossier, le titre, les données sauvegardées (avec migration de tes réglages) et la commande. J'ai vérifié sur CurseForge :</p>
+<div class="names"><span class="ok">Nightblade</span><span class="ok">Duskblade</span><span class="ok">Shroud</span><span class="ko">Rogue HUD</span><span class="ko">Cutthroat</span><span class="ko">Shiv</span></div>
+<h3>La concurrence sur Forever</h3>
+<table>
+  <tr><th>Addon</th><th>Ce qu'il fait</th><th>Ce qu'on fait de plus</th></tr>
+  <tr><td>Rogue HUD</td><td>Suit la spécialisation lue dans les talents, ses finisseurs, recharges et poisons ; 5 langues ; dispositions partageables par code.</td><td>Marques de mise à mort, conseils et rotation, dégâts flottants, filigrane de soins, manette.</td></tr>
+  <tr><td>Cutthroat</td><td>Points de combo et Débiter.</td><td>Tout le reste.</td></tr>
+  <tr><td>Cutthroat – Custom Damage Numbers</td><td>Remplace les chiffres du jeu et annonce « seulement tes coups ».</td><td>Icône du sort. <em>Piste :</em> voir comment il isole tes coups, ce qui réglerait notre limite en groupe.</td></tr>
+  <tr><td>HIVE Combat, Lightbringer</td><td>HUD tout-en-un pour toutes les classes ou pour le paladin (7 600 téléchargements).</td><td>Repère : un HUD de classe complet trouve son public sur Forever.</td></tr>
+</table>
+
+<h2 id="pret">2. L'addon est-il prêt ?</h2>
+<p>Tu avais raison : il est taillé pour toi. Un voleur Combat au clavier verrait une case centrale presque vide, une rotation réduite à deux sorts et Backhand chargé pour rien. Il y a aussi un vrai défaut, que j'ai corrigé cette nuit.</p>
+<div class="items">
+  <div class="item block"><b>Chiffres de dégâts du jeu coupés pour tout le compte</b><p>Ce réglage du jeu est commun à tous les personnages. Coupé par notre addon, il restait coupé sur tes autres classes et après une désinstallation. Si tu avais toi-même coupé les chiffres, décocher notre option les rallumait.</p><p class="done">Corrigé dans la 1.1.7, installée et poussée. Ils sont rendus à la déconnexion et au chargement d'une autre classe, puis recoupés à la connexion du voleur. Tests hors ligne passés, pas encore vu en jeu.</p></div>
+  <div class="item block"><b>Nom et commande <code>/rhud</code> déjà pris</b><p>Voir plus haut : il faut renommer avant le premier envoi.</p></div>
+  <div class="item block"><b>Backhand démarre pour tout le monde</b><p>La copie intégrée de Backhand se lance pour toutes les classes et au clavier : rafraîchissement 28 fois par seconde, raccourcis remplacés, commandes et page de réglages en plus. Elle ne devrait démarrer que pour un voleur en mode manette.</p></div>
+  <div class="item block"><b>Empaquetage absent</b><p>Il manque le <code>.pkgmeta</code>, le journal des modifications, le logo, les lignes <code>## Author</code> et <code>## IconTexture</code> du <code>.toc</code> (sans icône, la liste des addons affiche un point d'interrogation), et un README réécrit en vitrine. Le README actuel dit « projet personnel, nom provisoire ».</p></div>
+  <div class="item fix"><b>Sorts inconnus de l'addon</b><p>Il ne connaît pas Mutilation, Poussée d'adrénaline, Déluge de lames, Riposte, Sang froid, Préparation, Préméditation, Exposer l'armure, Feinte, Assommer ni Diversion. Ils manquent dans les recharges, les rappels, la rotation et les dégâts flottants (une Riposte s'y affiche comme un coup blanc).</p></div>
+  <div class="item fix"><b>Rotations et boucle par défaut : Finesse seulement</b><p>Hémorragie, Frappe fantomatique, Marque de la mort. Il faut un modèle Combat (Attaque pernicieuse, Débiter, Éviscération), un modèle Assassinat (Mutilation, Rupture) et un modèle dague (Attaque sournoise).</p></div>
+  <div class="item fix"><b>Bas niveau</b><p>Case centrale toujours vide, emplacement de Débiter dessiné avant de l'avoir appris, cases de poison avant le niveau 20, réglage « fenêtre après Frappe fantomatique » montré à tous.</p></div>
+  <div class="item fix"><b>Aperçu <code>/rhud test</code></b><p>Il utilise des sorts de Finesse même s'ils ne sont pas appris, et écrit dans la discussion une ligne d'état de développeur.</p></div>
+  <div class="item fix"><b>Premier lancement</b><p>Aucun mot d'accueil. Langue anglaise même sur un jeu en français : il faudrait suivre la langue du jeu. Cadres Blizzard masqués d'office, ce qui gêne les autres addons de cadres.</p></div>
+  <div class="item fix"><b>Autres langues du jeu</b><p>La lecture des chiffres dans les descriptions de sorts suppose l'ordre « points, minimum, maximum », comme en anglais et en français. Le chinois et le coréen pourraient les lire de travers. L'interface n'existe qu'en anglais et en français.</p></div>
+  <div class="item nice"><b>Petits plus</b><p>Rafraîchir 3 fois par seconde au lieu de 10 hors combat et sans cible, limiter la taille de la mémoire des vies maximales, et mieux attribuer les coups en raid.</p></div>
+</div>
+
+<h2 id="propositions">3. Propositions, avec maquettes</h2>
+<p>Toutes partent de données que le jeu laisse lire. Ce qui reste à mesurer en jeu est indiqué dans chaque maquette.</p>
+<div class="cards">
+  <div class="card"><h3>Premier lancement</h3><p>Trois questions : manette ou clavier, spécialisation détectée d'après les talents avec sa rotation de départ, puis les modules à afficher. Répond à la plupart des points de l'audit.</p><a class="open" href="https://claude.ai/artifact/G5CNNCekgxcMJHmB3m8xhj">Ouvrir la maquette</a></div>
+  <div class="card"><h3>Le bloc de combat, quatre ajouts</h3><p>Repère du prochain gain d'énergie, alerte « la cible te frappe » qui propose Feinte, charges et durée des poisons, case grisée « trop loin » quand la cible est hors de portée.</p><a class="open" href="https://claude.ai/artifact/5yXppM3zFPM1zjMVfkmaby">Ouvrir la maquette</a></div>
+  <div class="card"><h3>Après le combat</h3><p>Récap des dégâts par sort (le compteur du jeu est lisible après le combat), part des saignements, explosion de la Marque face au plafond. Plus un carnet du voleur : butin du Vol à la tire, coffres crochetés, poisons utilisés et en stock.</p><a class="open" href="https://claude.ai/artifact/Vrg4AJNYUpsz4BMgA4iXzk">Ouvrir la maquette</a></div>
+  <div class="card"><h3>Déjà en place cette nuit</h3><p>La deuxième rangée des effets du groupe, et les dégâts flottants (taille réglable, colonne empilée, chiffres du jeu rendus hors de l'addon).</p><a class="open" href="https://claude.ai/artifact/2SuT1drdSpMnv9r8ezFLr5">Revoir la maquette</a></div>
+</div>
+<h3>Idées sans maquette pour l'instant</h3>
+<ul>
+  <li><b>Marques de mise à mort sur les plaques</b> de tous les monstres qui saignent, pas seulement la cible, pour jouer sur plusieurs cibles.</li>
+  <li><b>Durée d'Assommer</b> sur la plaque du monstre assommé, utile en donjon.</li>
+  <li><b>Partager une rotation par un code</b> à copier-coller (le concurrent le fait pour les dispositions).</li>
+  <li><b>Plus de langues</b> : allemand, espagnol, russe, comme le concurrent.</li>
+</ul>
+
+<h2 id="plan">4. Plan proposé</h2>
+<ol class="steps">
+  <li><b>Étape 1, prêt à publier.</b> Nouveau nom avec migration de tes réglages ; Backhand seulement en mode manette ; sorts manquants et une rotation de départ par spécialisation ; fenêtre de premier lancement ; langue du jeu par défaut ; empaquetage, logo, README et journal des modifications. Publication en bêta sur CurseForge et Wago.</li>
+  <li><b>Étape 2, les ajouts.</b> Le bloc de combat (portée et alerte d'abord, réalisables tout de suite ; tic d'énergie et charges des poisons après une mesure en jeu), puis le récap d'après combat et le carnet du voleur.</li>
+</ol>
+
+<h2 id="decisions">5. Ce que j'attends de toi</h2>
+<div class="q"><ol>
+  <li><b>Le nom :</b> Nightblade, Duskblade, Shroud, ou une autre idée ? Il me faut aussi la commande (par exemple <code>/nb</code>).</li>
+  <li><b>Les maquettes :</b> lesquelles garder, et dans quel ordre.</li>
+  <li><b>La publication :</b> CurseForge seulement, ou aussi Wago ? C'est toi qui crées les comptes, le projet et la clé d'API. Je prépare tout le reste.</li>
+</ol></div>
+</main>
+</body>
+</html>

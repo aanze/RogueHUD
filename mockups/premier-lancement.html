@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette premier lancement et spécialisations</title>
+<meta name="claude:search" content="Maquette d'une fenêtre de bienvenue en trois étapes pour un addon de voleur sur WoW Forever, pensée pour une publication publique : choix manette ou clavier, spécialisation détectée d'après les talents (Assassinat, Combat, Finesse) avec la rotation de départ adaptée, puis les modules à afficher. Un aperçu à droite change selon les choix. Fond sombre, accents or, cases à cocher et boutons.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #0d0f13; --bone: #ebe6dc; --mute: #8d919b; --gold: #e3bd5b; --blood: #c9473d;
+  --venom: #7cc26a; --steel: #7ea6d6; --line: rgba(235, 230, 220, .18);
+  --hud: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ink); color: var(--bone); font: 16px/1.55 var(--body); overflow-x: clip; }
+main { max-width: 1240px; margin: 0 auto; padding: 28px 18px 64px; }
+h1 { font: 600 40px/1.05 var(--hud); margin: 0 0 8px; }
+h3 { font: 600 19px/1.2 var(--hud); margin: 18px 0 4px; color: var(--gold); }
+p { max-width: 72ch; margin: 6px 0; }
+.lead { color: var(--mute); }
+.stage { margin-top: 20px; background:
+  radial-gradient(60% 50% at 40% 20%, rgba(214, 150, 96, .14), transparent 70%),
+  linear-gradient(#131924, #222734 45%, #16181d 46%, #0a0b0e); border: 1px solid var(--line); padding: 26px 16px; display: grid; place-items: center; }
+.win { width: 100%; max-width: 820px; background: rgba(12, 14, 19, .95); border: 1px solid rgba(227, 189, 91, .45); font-family: var(--hud); }
+.title { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.title b { font-size: 22px; font-weight: 600; }
+.title span { color: var(--mute); font-size: 15px; margin-left: auto; }
+.steps { display: flex; gap: 0; border-bottom: 1px solid var(--line); }
+.steps button { flex: 1; font: 600 16px/1 var(--hud); color: var(--mute); background: transparent; border: 0; min-height: 44px; cursor: pointer; border-bottom: 2px solid transparent; }
+.steps button[aria-selected="true"] { color: var(--bone); border-bottom-color: var(--gold); }
+.steps button:focus-visible, .opt:focus-visible, .nav button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; padding: 16px; }
+@media (max-width: 720px) { .body { grid-template-columns: minmax(0, 1fr); } }
+.pane[hidden] { display: none; }
+.q { font-size: 18px; margin: 0 0 10px; }
+.opts { display: grid; gap: 8px; }
+.opt { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; text-align: left; font: 500 16px/1.3 var(--hud); color: var(--bone); background: rgba(235, 230, 220, .03); border: 1px solid var(--line); padding: 10px 12px; cursor: pointer; min-height: 44px; }
+.opt small { display: block; color: var(--mute); font: 400 14px/1.35 var(--body); margin-top: 2px; }
+.opt .box { width: 16px; height: 16px; border: 1px solid rgba(227, 189, 91, .7); margin-top: 2px; }
+.opt[aria-checked="true"] { border-color: rgba(227, 189, 91, .7); background: rgba(227, 189, 91, .08); }
+.opt[aria-checked="true"] .box { background: var(--gold); }
+.opt.radio .box { border-radius: 50%; }
+.found { font-size: 15px; color: var(--venom); margin: -4px 0 10px; }
+.preview { border: 1px solid var(--line); background: rgba(9, 11, 15, .6); padding: 12px; font-size: 15px; }
+.preview h4 { font: 600 15px/1.2 var(--hud); color: var(--mute); margin: 0 0 8px; letter-spacing: .02em; }
+.seq { display: flex; flex-wrap: wrap; gap: 6px; }
+.seq span { border: 1px solid; padding: 3px 8px; font-size: 14px; }
+.seq .b { border-color: rgba(201, 71, 61, .7); color: #f08277; }
+.seq .s { border-color: rgba(227, 189, 91, .6); color: var(--gold); }
+.seq .f { border-color: rgba(126, 166, 214, .6); color: #9cc0ea; }
+.seq .x { border-color: rgba(124, 194, 106, .6); color: #a6dc95; }
+.cds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.cds span { font-size: 13px; color: var(--mute); border: 1px dashed var(--line); padding: 2px 6px; }
+.mods { display: grid; gap: 4px; }
+.mods div { display: flex; justify-content: space-between; border-bottom: 1px solid rgba(235, 230, 220, .06); padding: 3px 0; }
+.mods em { font-style: normal; color: var(--mute); }
+.mods em.on { color: var(--venom); }
+.nav { display: flex; justify-content: space-between; padding: 0 16px 16px; }
+.nav button { font: 600 16px/1 var(--hud); color: var(--bone); background: transparent; border: 1px solid var(--line); min-height: 44px; padding: 0 18px; cursor: pointer; }
+.nav .go { background: var(--gold); color: #17130a; border-color: var(--gold); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 6px 28px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Premier lancement : trois questions, puis le HUD</h1>
+<p class="lead">Pour une publication, l'addon doit convenir à tous les voleurs : manette ou clavier, Assassinat, Combat ou Finesse, niveau 10 ou 60. Cette fenêtre s'ouvre une seule fois (et reste dans les réglages). Exemple pour un personnage de niveau 60.</p>
+<div class="stage">
+  <div class="win">
+    <div class="title"><b>Bienvenue dans Nightblade</b><span>nom provisoire · 1 minute</span></div>
+    <div class="steps" role="tablist" id="steps">
+      <button role="tab" aria-selected="true" data-p="0">1. Comment tu joues</button>
+      <button role="tab" aria-selected="false" data-p="1">2. Ta spécialisation</button>
+      <button role="tab" aria-selected="false" data-p="2">3. Ce qui s'affiche</button>
+    </div>
+    <div class="body">
+      <div>
+        <div class="pane" data-p="0">
+          <p class="q">Avec quoi joues-tu ?</p>
+          <div class="opts" data-group="input">
+            <button class="opt radio" role="radio" aria-checked="false" data-v="pad"><span class="box"></span><span>Manette<small>Barres de manette à notre style, palettes de Backhand intégrées, sacs qui ne s'ouvrent plus tout seuls.</small></span></button>
+            <button class="opt radio" role="radio" aria-checked="true" data-v="kb"><span class="box"></span><span>Clavier et souris<small>Rien de la manette n'est chargé.</small></span></button>
+          </div>
+          <p class="q" style="margin-top:14px">Langue</p>
+          <div class="opts" data-group="lang">
+            <button class="opt radio" role="radio" aria-checked="true" data-v="auto"><span class="box"></span><span>Celle du jeu (français)</span></button>
+            <button class="opt radio" role="radio" aria-checked="false" data-v="en"><span class="box"></span><span>English</span></button>
+          </div>
+        </div>
+        <div class="pane" data-p="1" hidden>
+          <p class="q">Ta spécialisation</p>
+          <p class="found">Détectée d'après tes talents : Finesse (31 points)</p>
+          <div class="opts" data-group="spec">
+            <button class="opt radio" role="radio" aria-checked="false" data-v="ass"><span class="box"></span><span>Assassinat<small>Mutilation, Rupture, Garrot, poisons.</small></span></button>
+            <button class="opt radio" role="radio" aria-checked="false" data-v="com"><span class="box"></span><span>Combat<small>Attaque pernicieuse, Débiter, Riposte, Déluge de lames, Poussée d'adrénaline.</small></span></button>
+            <button class="opt radio" role="radio" aria-checked="true" data-v="sub"><span class="box"></span><span>Finesse<small>Hémorragie, Frappe fantomatique, Marque de la mort, Préméditation.</small></span></button>
+          </div>
+          <p class="q" style="margin-top:14px">Conseils au centre</p>
+          <div class="opts" data-group="advice">
+            <button class="opt radio" role="radio" aria-checked="true" data-v="rot"><span class="box"></span><span>Rotation de départ de ma spécialisation<small>Modifiable ensuite dans l'onglet Rotation.</small></span></button>
+            <button class="opt radio" role="radio" aria-checked="false" data-v="rem"><span class="box"></span><span>Seulement les rappels « prêt »</span></button>
+            <button class="opt radio" role="radio" aria-checked="false" data-v="none"><span class="box"></span><span>Rien au centre</span></button>
+          </div>
+        </div>
+        <div class="pane" data-p="2" hidden>
+          <p class="q">Ce que tu veux voir</p>
+          <div class="opts" data-group="mods" data-multi="1">
+            <button class="opt" role="checkbox" aria-checked="true" data-v="kill"><span class="box"></span><span>Marques de mise à mort<small>Hachures « mourra des saignements », repère d'Éviscération.</small></span></button>
+            <button class="opt" role="checkbox" aria-checked="true" data-v="float"><span class="box"></span><span>Dégâts flottants avec l'icône du sort<small>Remplace les chiffres du jeu tant qu'ils sont actifs ; rendus à la déconnexion.</small></span></button>
+            <button class="opt" role="checkbox" aria-checked="true" data-v="poison"><span class="box"></span><span>Poisons d'armes et crochetage rapide</span></button>
+            <button class="opt" role="checkbox" aria-checked="false" data-v="blizz"><span class="box"></span><span>Masquer les cadres joueur et cible de Blizzard<small>Laisse décoché si tu utilises un autre addon de cadres.</small></span></button>
+          </div>
+        </div>
+      </div>
+      <div class="preview" id="preview"></div>
+    </div>
+    <div class="nav"><button id="back">Retour</button><button class="go" id="next">Suivant</button></div>
+  </div>
+</div>
+<div class="cols">
+  <div>
+    <h3>Pourquoi</h3>
+    <p>Aujourd'hui l'addon suppose une Finesse à la manette : rotations, rappels et aperçu tournent autour d'Hémorragie, de la Frappe fantomatique et de la Marque de la mort, et Backhand démarre pour tout le monde, y compris au clavier. Un voleur Combat au clavier verrait un centre presque vide et une rotation réduite à deux sorts.</p>
+  </div>
+  <div>
+    <h3>Ce que ça demande dans l'addon</h3>
+    <p>Lire la spécialisation dans les points de talents ; ajouter les sorts qui manquent (Mutilation, Riposte, Déluge de lames, Poussée d'adrénaline, Sang froid, Préparation, Préméditation, Exposer l'armure, Feinte, Assommer, Diversion) ; une rotation de départ par spécialisation ; ne rien montrer d'un sort non appris ; Backhand chargé seulement en mode manette.</p>
+  </div>
+</div>
+</main>
+<script>
+{
+const state = { input: 'kb', lang: 'auto', spec: 'sub', advice: 'rot', mods: new Set(['kill', 'float', 'poison']) };
+const ROT = {
+  sub: [['Coup bas', 'f'], ['Hémorragie', 's'], ['Frappe fantomatique', 's'], ['Rupture', 'b'], ['Surin', 's'], ['Garrot', 'b'], ['Marque de la mort', 'b']],
+  com: [['Attaque pernicieuse', 's'], ['Débiter', 'x'], ['Attaque pernicieuse', 's'], ['Éviscération', 'b'], ['Riposte', 's']],
+  ass: [['Garrot', 'b'], ['Mutilation', 's'], ['Débiter', 'x'], ['Mutilation', 's'], ['Rupture', 'b'], ['Éviscération', 'b']],
+};
+const CDS = {
+  sub: ['Préparation', 'Préméditation', 'Disparition', 'Évasion'],
+  com: ['Poussée d\'adrénaline', 'Déluge de lames', 'Évasion', 'Disparition'],
+  ass: ['Sang froid', 'Évasion', 'Disparition', 'Sprint'],
+};
+const SPEC = { sub: 'Finesse', com: 'Combat', ass: 'Assassinat' };
+const MODS = { kill: 'Marques de mise à mort', float: 'Dégâts flottants', poison: 'Poisons et crochetage', blizz: 'Cadres Blizzard masqués' };
+function draw() {
+  const p = document.getElementById('preview');
+  const seq = state.advice === 'rot' ? ROT[state.spec].map(([n, k]) => `<span class="${k}">${n}</span>`).join('') : `<span class="s">${state.advice === 'rem' ? 'Rappels « prêt » seulement' : 'Case centrale vide'}</span>`;
+  p.innerHTML = `<h4>APERÇU</h4>`
+    + `<div class="mods"><div><span>Entrée</span><em class="on">${state.input === 'pad' ? 'Manette (Backhand chargé)' : 'Clavier (Backhand non chargé)'}</em></div>`
+    + `<div><span>Langue</span><em class="on">${state.lang === 'auto' ? 'Français (celle du jeu)' : 'English'}</em></div>`
+    + `<div><span>Spécialisation</span><em class="on">${SPEC[state.spec]}</em></div></div>`
+    + `<h4 style="margin-top:12px">ROTATION DE DÉPART</h4><div class="seq">${seq}</div>`
+    + `<h4 style="margin-top:12px">RECHARGES SUIVIES</h4><div class="cds">${CDS[state.spec].map(c => `<span>${c}</span>`).join('')}</div>`
+    + `<h4 style="margin-top:12px">MODULES</h4><div class="mods">${Object.keys(MODS).map(k => `<div><span>${MODS[k]}</span><em class="${state.mods.has(k) ? 'on' : ''}">${state.mods.has(k) ? 'oui' : 'non'}</em></div>`).join('')}</div>`;
+}
+document.querySelectorAll('.opts').forEach(g => g.addEventListener('click', e => {
+  const b = e.target.closest('.opt'); if (!b) return;
+  const key = g.dataset.group;
+  if (g.dataset.multi) {
+    const on = b.getAttribute('aria-checked') !== 'true';
+    b.setAttribute('aria-checked', on);
+    on ? state.mods.add(b.dataset.v) : state.mods.delete(b.dataset.v);
+  } else {
+    g.querySelectorAll('.opt').forEach(x => x.setAttribute('aria-checked', x === b));
+    state[key] = b.dataset.v;
+  }
+  draw();
+}));
+let page = 0;
+const tabs = [...document.querySelectorAll('#steps button')], panes = [...document.querySelectorAll('.pane')];
+function show(i) {
+  page = Math.max(0, Math.min(2, i));
+  tabs.forEach((t, k) => t.setAttribute('aria-selected', k === page));
+  panes.forEach((p, k) => p.hidden = k !== page);
+  document.getElementById('next').textContent = page === 2 ? 'Terminer' : 'Suivant';
+}
+tabs.forEach((t, k) => t.addEventListener('click', () => show(k)));
+document.getElementById('next').addEventListener('click', () => show(page + 1));
+document.getElementById('back').addEventListener('click', () => show(page - 1));
+draw();
+}
+</script>
+</body>
+</html>

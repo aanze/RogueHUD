@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette améliorations du HUD en combat</title>
+<meta name="claude:search" content="Maquette interactive de quatre améliorations pour le bloc de combat d'un addon de voleur sur WoW Forever : un repère de tic d'énergie sur la barre, une alerte quand la cible frappe le joueur avec une suggestion de Feinte, les charges et la durée des poisons d'armes, et un signal hors de portée sur le sort conseillé. Un combat simulé tourne en boucle ; des boutons activent chaque amélioration. Fond sombre de jeu, accents or et rouge.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #0d0f13; --bone: #ebe6dc; --mute: #8d919b; --gold: #e3bd5b; --blood: #c9473d;
+  --steel: #7ea6d6; --venom: #7cc26a; --line: rgba(235, 230, 220, .18);
+  --hud: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ink); color: var(--bone); font: 16px/1.55 var(--body); overflow-x: clip; }
+main { max-width: 1240px; margin: 0 auto; padding: 28px 18px 64px; }
+h1 { font: 600 40px/1.05 var(--hud); margin: 0 0 8px; }
+h2 { font: 600 28px/1.1 var(--hud); margin: 40px 0 6px; }
+h3 { font: 600 19px/1.2 var(--hud); margin: 0 0 4px; color: var(--gold); }
+p { max-width: 72ch; margin: 6px 0; }
+.lead { color: var(--mute); }
+.note { font-size: 14px; color: var(--mute); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 12px; }
+button { font: 500 15px/1 var(--body); color: var(--bone); background: transparent; border: 1px solid var(--line); padding: 0 14px; min-height: 44px; cursor: pointer; }
+button:hover { background: rgba(235, 230, 220, .07); }
+button[aria-pressed="true"] { background: var(--bone); color: var(--ink); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.stage { position: relative; width: 100%; aspect-ratio: 860 / 300; border: 1px solid var(--line); overflow: hidden; background: #000; }
+.scene { position: absolute; left: 0; top: 0; width: 860px; height: 300px; transform-origin: 0 0; overflow: hidden; font-family: var(--hud); font-variant-numeric: tabular-nums; }
+.sky { position: absolute; inset: 0; background:
+  radial-gradient(60% 40% at 55% 30%, rgba(214, 150, 96, .2), transparent 70%),
+  linear-gradient(#131924 0%, #222734 34%, #3b3238 42%, #16181d 42.3%, #0a0b0e 100%); }
+.block { position: absolute; left: 50%; bottom: 46px; transform: translateX(calc(-50% + 40px)); display: grid; grid-template-columns: 300px 96px 300px; gap: 14px; align-items: start; }
+.col .head { display: flex; gap: 6px; align-items: baseline; height: 18px; font-size: 14px; }
+.col .head b { font-weight: 600; } .col .head i { margin-left: auto; font-style: normal; color: var(--mute); font-size: 12px; }
+.bar { position: relative; height: 28px; background: rgba(9, 11, 15, .88); border: 1px solid rgba(235, 230, 220, .25); margin-top: 3px; }
+.bar > b { position: absolute; inset: 0 auto 0 0; transition: width .4s ease-out; }
+.bar > span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; font-weight: 600; text-shadow: 0 1px 2px #000, 0 0 2px #000; }
+.me .bar > b { background: linear-gradient(#5fb05a, #3f8a3c); width: 82%; }
+.foe .bar > b { background: linear-gradient(#d64d42, #a6352d); width: 64%; }
+.en { position: relative; height: 16px; background: rgba(9, 11, 15, .88); border: 1px solid rgba(235, 230, 220, .2); margin-top: 3px; overflow: hidden; }
+.en > b { position: absolute; inset: 0 auto 0 0; background: linear-gradient(#e6c867, #b4902f); transition: width .25s ease-out; }
+.en > .next { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(227, 189, 91, .45) 0 3px, transparent 3px 6px); transition: left .25s ease-out; }
+.en > .tick { position: absolute; top: -1px; bottom: -1px; width: 2px; background: #fff3c4; box-shadow: 0 0 6px #ffe7a0; }
+.en > span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 600; text-shadow: 0 0 2px #000; }
+.pips { display: flex; gap: 4px; margin-top: 4px; }
+.pips i { flex: 1; height: 7px; background: rgba(235, 230, 220, .12); }
+.pips i.on { background: var(--gold); }
+.icons { display: flex; gap: 5px; margin-top: 6px; }
+.ico { position: relative; width: 40px; height: 40px; border: 1px solid; flex: none; overflow: hidden; background: #15171c; }
+.ico svg { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); }
+.ico .sw { position: absolute; inset: 1px; }
+.ico .t { position: absolute; right: 2px; bottom: 0; font-size: 14px; font-weight: 600; text-shadow: 0 0 2px #000; }
+.ico .c { position: absolute; left: 2px; top: 0; font-size: 12px; font-weight: 700; text-shadow: 0 0 2px #000; }
+.bleed { border-color: rgba(201, 71, 61, .8); background: #3c0e0c; color: #f08277; }
+.slot { position: relative; width: 96px; height: 96px; margin-top: 21px; border: 1px solid rgba(227, 189, 91, .55); background: rgba(9, 11, 15, .85); display: grid; place-items: center; }
+.slot svg { width: 70px; height: 70px; }
+.slot .nm { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 4px; font-size: 14px; white-space: nowrap; }
+.slot.far svg { filter: grayscale(1) brightness(.6); }
+.slot .farTag { position: absolute; inset: auto 0 0 0; background: rgba(150, 30, 24, .85); text-align: center; font-size: 13px; font-weight: 700; letter-spacing: .02em; display: none; }
+.slot.far .farTag { display: block; }
+.slot.far { border-color: rgba(201, 71, 61, .7); }
+/* aggro */
+.me { position: relative; }
+.me .aggro { position: absolute; inset: -8px; border: 2px solid rgba(220, 60, 50, .0); pointer-events: none; transition: border-color .2s; }
+.me.hit .aggro { border-color: rgba(220, 60, 50, .85); animation: throb .8s ease-in-out infinite; }
+.me .aggroTag { position: absolute; left: 0; top: -30px; font-size: 14px; font-weight: 700; color: #ff8a7e; opacity: 0; transition: opacity .2s; }
+.me.hit .aggroTag { opacity: 1; }
+@keyframes throb { 50% { box-shadow: 0 0 18px rgba(220, 60, 50, .6); } }
+/* poisons */
+.poisons { position: absolute; right: calc(100% + 14px); top: 40px; display: flex; gap: 6px; }
+.poi { position: relative; width: 44px; height: 44px; border: 1px solid rgba(124, 194, 106, .7); background: #102012; color: #a6dc95; }
+.poi svg { position: absolute; inset: 4px; width: 34px; height: 34px; }
+.poi .ring { position: absolute; inset: -4px; border-radius: 50%; }
+.poi .c { position: absolute; right: 2px; bottom: 0; font-size: 14px; font-weight: 700; text-shadow: 0 0 2px #000; color: var(--bone); }
+.poi .m { position: absolute; left: 0; right: 0; top: -18px; text-align: center; font-size: 12px; color: var(--mute); }
+.poi.low { border-color: var(--gold); animation: low 1s ease-in-out infinite; }
+.poi.low .c { color: var(--gold); }
+@keyframes low { 50% { box-shadow: 0 0 10px rgba(227, 189, 91, .7); } }
+.off { display: none !important; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 16px 24px; margin-top: 20px; }
+.cards > div { border-top: 1px solid var(--line); padding-top: 12px; }
+.tag { display: inline-block; font-size: 13px; padding: 1px 8px; border: 1px solid var(--line); color: var(--mute); margin-top: 6px; }
+.tag.ok { color: #a6dc95; border-color: rgba(124, 194, 106, .5); }
+.tag.chk { color: var(--gold); border-color: rgba(227, 189, 91, .5); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Le bloc de combat, quatre ajouts</h1>
+<p class="lead">Un combat simulé tourne en boucle. Chaque bouton allume un ajout ; tout part des données que le jeu laisse lire en combat. Chiffres et durées inventés.</p>
+<div class="controls" id="ctl">
+  <button data-k="tick" aria-pressed="true">Tic d'énergie</button>
+  <button data-k="aggro" aria-pressed="true">Alerte « elle te frappe »</button>
+  <button data-k="poison" aria-pressed="true">Charges des poisons</button>
+  <button data-k="range" aria-pressed="true">Hors de portée</button>
+</div>
+<div class="stage"><div class="scene" id="sc"><div class="sky"></div>
+  <div class="block">
+    <div class="col me" id="me">
+      <div class="aggro"></div><div class="aggroTag">LA CIBLE TE FRAPPE</div>
+      <div class="poisons" id="poisons">
+    <div class="poi" id="mh"><span class="m">MD</span><div class="ring"></div><svg viewBox="0 0 24 24"><path d="M12 3 Q18 10 18 14 a6 6 0 0 1 -12 0 Q6 10 12 3Z" fill="currentColor"/></svg><span class="c">37</span></div>
+    <div class="poi" id="oh"><span class="m">MG</span><div class="ring"></div><svg viewBox="0 0 24 24"><path d="M6 18 L18 6 M10 18 H18 V10" stroke="currentColor" stroke-width="2.6" fill="none"/></svg><span class="c">12</span></div>
+  </div>
+
+      <div class="head"><b>Voleuse</b><span>58</span></div>
+      <div class="bar"><b></b><span>3 412</span></div>
+      <div class="en" id="en"><b></b><div class="next"></div><div class="tick"></div><span></span></div>
+      <div class="pips" id="pips"><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="slot" id="slot"><svg viewBox="0 0 24 24" id="slotIcon"></svg><span class="farTag">TROP LOIN</span><span class="nm" id="slotName"></span></div>
+    <div class="col foe">
+      <div class="head"><b>Garde écarlate</b><span>57</span><i>élite</i></div>
+      <div class="bar"><b></b><span>64 %</span></div>
+      <div class="icons">
+        <div class="ico bleed"><svg viewBox="0 0 24 24"><path d="M5 19 L19 5 M8 5 L19 16 M5 10 L14 19" stroke="currentColor" stroke-width="2.4" fill="none"/></svg><span class="t">11</span></div>
+        <div class="ico bleed"><svg viewBox="0 0 24 24"><path d="M4 12 Q12 4 20 12 Q12 20 4 12Z" stroke="currentColor" stroke-width="2.2" fill="none"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/></svg><span class="t">6</span></div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<div class="cards">
+  <div>
+    <h3>Tic d'énergie</h3>
+    <p>Un trait clair court sur la barre d'énergie jusqu'au prochain gain ; la part hachurée montre ce que ce tic ajoutera. On sait s'il vaut mieux attendre le tic pour placer le prochain coup ou l'ouverture, sans regarder le chiffre.</p>
+    <span class="tag chk">À mesurer en jeu : l'énergie monte-t-elle par paliers de 2 s ?</span>
+  </div>
+  <div>
+    <h3>« Elle te frappe »</h3>
+    <p>En groupe, quand ta cible se tourne vers toi, un halo rouge entoure ta colonne et la case propose Feinte, puis Évasion ou Disparition si elles sont prêtes. Seul, rien ne change.</p>
+    <span class="tag ok">Lisible en combat (menace mesurée par la sonde)</span>
+  </div>
+  <div>
+    <h3>Charges des poisons</h3>
+    <p>Chaque case de poison montre ses charges restantes et un anneau pour la durée. Sous 20 charges ou 5 minutes, la case pulse en or : un clic hors combat réapplique.</p>
+    <span class="tag chk">À vérifier : charges lues par GetWeaponEnchantInfo</span>
+  </div>
+  <div>
+    <h3>Hors de portée</h3>
+    <p>Quand le sort conseillé ne peut pas toucher la cible, la case se grise et affiche « Trop loin ». Fini d'appuyer dans le vide en courant après un fuyard.</p>
+    <span class="tag ok">Lisible (portée mesurée par la sonde)</span>
+  </div>
+</div>
+<p class="note">Ces ajouts gardent le principe d'un seul endroit à regarder : tout reste dans le bloc existant.</p>
+</main>
+<script>
+{
+const ICON = {
+  ss: '<path d="M5 19 L16 8 L19 5 L16 5 L5 16Z" fill="#e3bd5b"/>',
+  evis: '<path d="M4 20 L20 4 M4 4 L20 20" stroke="#e3bd5b" stroke-width="2.8"/>',
+  feint: '<path d="M4 16 Q12 2 20 16" stroke="#9cc0ea" stroke-width="2.4" fill="none"/><path d="M8 20 H16" stroke="#9cc0ea" stroke-width="2.4"/>',
+};
+const NAME = { ss: 'Attaque pernicieuse', evis: 'Éviscération', feint: 'Feinte' };
+const on = { tick: true, aggro: true, poison: true, range: true };
+document.getElementById('ctl').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const k = b.dataset.k; on[k] = !on[k]; b.setAttribute('aria-pressed', on[k]);
+});
+const stage = document.querySelector('.stage'), sc = document.getElementById('sc');
+const ro = new ResizeObserver(() => { sc.style.transform = `scale(${stage.clientWidth / 860})`; });
+ro.observe(stage);
+const $ = id => document.getElementById(id);
+const en = $('en'), fill = en.querySelector('b'), next = en.querySelector('.next'), tick = en.querySelector('.tick'), enTxt = en.querySelector('span');
+const pips = [...$('pips').children];
+let energy = 40, cp = 0, lastTick = 0, t0 = performance.now(), lastAct = 0;
+const LOOP = 16;
+function setSlot(k) { $('slotIcon').innerHTML = ICON[k]; $('slotName').textContent = NAME[k]; }
+function frame(now) {
+  const t = (now - t0) / 1000;
+  const lt = t % LOOP;
+  // energy ticks every 2 s (+20), strikes cost 40 at 1.5 s after a tick
+  const tickN = Math.floor(t / 2);
+  if (tickN !== lastTick) { lastTick = tickN; energy = Math.min(100, energy + 20); }
+  if (t - lastAct > 2.5 && energy >= 40) { lastAct = t; energy -= 40; cp = cp >= 5 ? 0 : cp + 1; }
+  fill.style.width = energy + '%';
+  enTxt.textContent = energy;
+  next.style.left = energy + '%'; next.style.width = Math.min(20, 100 - energy) + '%';
+  tick.style.left = ((t % 2) / 2 * 100) + '%';
+  next.classList.toggle('off', !on.tick); tick.classList.toggle('off', !on.tick);
+  pips.forEach((p, i) => p.classList.toggle('on', i < cp));
+  // aggro from 5 to 9 s of the loop
+  const hit = on.aggro && lt > 5 && lt < 9;
+  $('me').classList.toggle('hit', hit);
+  // out of range from 11 to 13.5 s
+  const far = on.range && lt > 11 && lt < 13.5;
+  $('slot').classList.toggle('far', far);
+  setSlot(hit ? 'feint' : cp >= 5 ? 'evis' : 'ss');
+  // poisons
+  $('poisons').classList.toggle('off', false);
+  [['mh', 37, 0.62], ['oh', 12, 0.18]].forEach(([id, c, f]) => {
+    const el = $(id);
+    el.querySelector('.c').textContent = on.poison ? c : '';
+    el.querySelector('.ring').style.background = on.poison ? `conic-gradient(rgba(124,194,106,.65) ${f * 360}deg, rgba(235,230,220,.08) 0)` : 'none';
+    el.querySelector('.ring').style.webkitMask = el.querySelector('.ring').style.mask = 'radial-gradient(circle, transparent 60%, #000 61%, #000 70%, transparent 71%)';
+    el.classList.toggle('low', on.poison && c < 20);
+  });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

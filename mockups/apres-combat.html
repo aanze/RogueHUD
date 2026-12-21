@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette récap de combat et carnet du voleur</title>
+<meta name="claude:search" content="Maquette d'un addon de voleur sur WoW Forever : une carte de récapitulatif qui s'ouvre à la fin d'un combat avec les dégâts par sort en barres et icônes, la part des saignements et de la Marque de la mort, comparée au combat précédent ; et un carnet du voleur qui compte l'argent et les objets volés à la tire, les coffres crochetés et les poisons utilisés pendant la session. Fond sombre, accents or et rouge, onglets.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #0d0f13; --bone: #ebe6dc; --mute: #8d919b; --gold: #e3bd5b; --blood: #c9473d;
+  --venom: #7cc26a; --steel: #7ea6d6; --line: rgba(235, 230, 220, .18);
+  --hud: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ink); color: var(--bone); font: 16px/1.55 var(--body); overflow-x: clip; }
+main { max-width: 1240px; margin: 0 auto; padding: 28px 18px 64px; }
+h1 { font: 600 40px/1.05 var(--hud); margin: 0 0 8px; }
+h3 { font: 600 19px/1.2 var(--hud); margin: 0 0 4px; color: var(--gold); }
+p { max-width: 72ch; margin: 6px 0; }
+.lead { color: var(--mute); }
+.note { font-size: 14px; color: var(--mute); }
+.wrap { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; margin-top: 22px; align-items: start; }
+@media (max-width: 860px) { .wrap { grid-template-columns: minmax(0, 1fr); } }
+.stage { background:
+  radial-gradient(60% 50% at 60% 20%, rgba(214, 150, 96, .16), transparent 70%),
+  linear-gradient(#131924, #222734 40%, #16181d 41%, #0a0b0e); border: 1px solid var(--line); padding: 28px 18px; display: grid; place-items: center; }
+.win { width: 100%; max-width: 470px; background: rgba(12, 14, 19, .94); border: 1px solid rgba(227, 189, 91, .45); font-family: var(--hud); font-variant-numeric: tabular-nums; }
+.tabs { display: flex; border-bottom: 1px solid var(--line); }
+.tabs button { flex: 1; font: 600 16px/1 var(--hud); color: var(--mute); background: transparent; border: 0; min-height: 44px; cursor: pointer; border-bottom: 2px solid transparent; }
+.tabs button[aria-selected="true"] { color: var(--bone); border-bottom-color: var(--gold); }
+.tabs button:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.pane { padding: 14px 16px 16px; }
+.pane[hidden] { display: none; }
+.top { display: flex; align-items: baseline; gap: 10px; }
+.top b { font-size: 20px; font-weight: 600; }
+.top span { color: var(--mute); font-size: 15px; margin-left: auto; }
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 14px; }
+.kpis div { border: 1px solid var(--line); padding: 6px 8px; }
+.kpis small { display: block; color: var(--mute); font-size: 13px; }
+.kpis strong { font-size: 24px; font-weight: 600; }
+.kpis em { font-style: normal; font-size: 13px; color: var(--venom); margin-left: 4px; }
+.kpis em.down { color: #f08277; }
+.rows { display: grid; gap: 5px; }
+.row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 56px 40px; gap: 8px; align-items: center; font-size: 15px; }
+.row .i { width: 26px; height: 26px; border: 1px solid; background: #15171c; position: relative; }
+.row .i svg { position: absolute; inset: 2px; width: 20px; height: 20px; }
+.row .track { position: relative; height: 22px; background: rgba(235, 230, 220, .06); }
+.row .track b { position: absolute; inset: 0 auto 0 0; }
+.row .track span { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); white-space: nowrap; text-shadow: 0 0 3px #000; }
+.row .v { text-align: right; }
+.row .p { text-align: right; color: var(--mute); }
+.split { display: flex; height: 8px; margin: 14px 0 4px; }
+.split i { display: block; height: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--mute); }
+.legend b { display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; }
+.foot { margin-top: 12px; font-size: 14px; color: var(--mute); display: flex; justify-content: space-between; }
+.book h4 { font: 600 15px/1.2 var(--hud); color: var(--mute); margin: 12px 0 6px; letter-spacing: .02em; }
+.money { font-size: 30px; font-weight: 600; }
+.money i { font-style: normal; font-size: 18px; margin: 0 6px 0 2px; }
+.g { color: var(--gold); } .s { color: #c9d3e0; } .c { color: #c98b5a; }
+.list { display: grid; gap: 4px; font-size: 15px; }
+.list div { display: flex; justify-content: space-between; border-bottom: 1px solid rgba(235, 230, 220, .06); padding: 2px 0; }
+.list span:last-child { color: var(--mute); }
+.skill { position: relative; height: 18px; background: rgba(235, 230, 220, .06); margin-top: 4px; }
+.skill b { position: absolute; inset: 0 auto 0 0; background: linear-gradient(#7ea6d6, #4f78a8); }
+.skill span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; }
+.text h3 { margin-top: 18px; }
+.tag { display: inline-block; font-size: 13px; padding: 1px 8px; border: 1px solid; margin-top: 6px; }
+.tag.ok { color: #a6dc95; border-color: rgba(124, 194, 106, .5); }
+.tag.chk { color: var(--gold); border-color: rgba(227, 189, 91, .5); }
+</style>
+</head>
+<body>
+<main>
+<h1>Après le combat : récap et carnet du voleur</h1>
+<p class="lead">Une petite fenêtre qui s'ouvre quelques secondes à la fin d'un combat (ou sur un clic sur le bouton de la mini-carte). Deux onglets. Chiffres d'exemple.</p>
+<div class="wrap">
+  <div class="stage">
+    <div class="win">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="t1" aria-selected="true" aria-controls="p1">Dernier combat</button>
+        <button role="tab" id="t2" aria-selected="false" aria-controls="p2">Carnet du voleur</button>
+      </div>
+      <div class="pane" id="p1" role="tabpanel">
+        <div class="top"><b>Garde écarlate</b><span>0:42 · élite</span></div>
+        <div class="kpis">
+          <div><small>Dégâts</small><strong>6 214</strong></div>
+          <div><small>Par seconde</small><strong>148</strong><em>+12 %</em></div>
+          <div><small>Saignements</small><strong>41 %</strong><em class="down">−3 pts</em></div>
+        </div>
+        <div class="rows" id="rows"></div>
+        <div class="split" id="split"></div>
+        <div class="legend" id="legend"></div>
+        <div class="foot"><span>Comparé au combat précédent</span><span>Marque : 2 444 / plafond 3 258</span></div>
+      </div>
+      <div class="pane book" id="p2" role="tabpanel" hidden>
+        <h4>Vol à la tire — cette session</h4>
+        <div class="money"><span class="g">3</span><i class="g">po</i> <span class="s">42</span><i class="s">pa</i> <span class="c">18</span><i class="c">pc</i></div>
+        <div class="list">
+          <div><span>Poches visitées</span><span>27 (4 vides)</span></div>
+          <div><span>Coffre-fort de fer verrouillé</span><span>×3</span></div>
+          <div><span>Gemme de jade</span><span>×1</span></div>
+          <div><span>Meilleur coup</span><span>Prétorien écarlate, 34 pa</span></div>
+        </div>
+        <h4>Crochetage</h4>
+        <div class="list">
+          <div><span>Coffres ouverts</span><span>6</span></div>
+        </div>
+        <div class="skill"><b style="width: 82.6%"></b><span>Crochetage 248 / 300</span></div>
+        <h4>Poisons</h4>
+        <div class="list">
+          <div><span>Poison mortel V</span><span>4 utilisés · 11 en sac</span></div>
+          <div><span>Poison instantané VI</span><span>3 utilisés · 2 en sac</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="text">
+    <h3>Dernier combat</h3>
+    <p>Les dégâts par sort, en barres avec leur icône, la durée, les dégâts par seconde et la part des saignements, comparés au combat précédent. La Marque de la mort affiche son explosion réelle face au plafond. Remplace Details pour qui joue seul.</p>
+    <span class="tag ok">Lisible : compteur de dégâts du jeu, une fois le combat fini</span>
+    <h3>Carnet du voleur</h3>
+    <p>Ce que rapporte le Vol à la tire pendant la session (argent, objets, meilleure poche), les coffres crochetés et la progression du crochetage, les poisons utilisés et ce qu'il en reste dans les sacs pour savoir quand en refaire.</p>
+    <span class="tag ok">Lisible : butin et sacs hors combat</span>
+    <h3>Réglages prévus</h3>
+    <p>S'ouvrir seul après un combat ou seulement sur clic, durée d'affichage, ne pas s'ouvrir en groupe, remise à zéro du carnet par session ou par jour.</p>
+  </div>
+</div>
+</main>
+<script>
+{
+const ROWS = [
+  ['Marque de la mort', 2444, '#c9473d', '<path d="M7 20 V10 a5 5 0 0 1 10 0 V20 Z" fill="#f08277"/>'],
+  ['Rupture', 1312, '#c9473d', '<path d="M5 19 L19 5 M8 5 L19 16 M5 10 L14 19" stroke="#f08277" stroke-width="2.4" fill="none"/>'],
+  ['Hémorragie', 806, '#e3bd5b', '<path d="M12 3 C8 9 6 12 6 15 a6 6 0 0 0 12 0 C18 12 16 9 12 3Z" fill="#e3bd5b"/>'],
+  ['Attaques blanches', 702, '#8d919b', '<path d="M6 18 L18 6" stroke="#c4c7ce" stroke-width="2.6"/>'],
+  ['Garrot', 552, '#c9473d', '<path d="M4 12 Q12 4 20 12 Q12 20 4 12Z" stroke="#f08277" stroke-width="2.2" fill="none"/>'],
+  ['Poison mortel', 398, '#7cc26a', '<path d="M12 3 Q18 10 18 14 a6 6 0 0 1 -12 0 Q6 10 12 3Z" fill="#a6dc95"/>'],
+];
+const total = ROWS.reduce((a, r) => a + r[1], 0), max = ROWS[0][1];
+const fmt = n => n.toLocaleString('fr-FR');
+document.getElementById('rows').innerHTML = ROWS.map(([n, v, c, svg]) =>
+  `<div class="row"><span class="i" style="border-color:${c}"><svg viewBox="0 0 24 24">${svg}</svg></span>`
+  + `<span class="track"><b style="width:${v / max * 100}%;background:${c};opacity:.55"></b><span>${n}</span></span>`
+  + `<span class="v">${fmt(v)}</span><span class="p">${Math.round(v / total * 100)} %</span></div>`).join('');
+const KINDS = [['Saignements', 41, '#c9473d'], ['Marque', 39, '#8a2f28'], ['Coups', 13, '#e3bd5b'], ['Poisons', 7, '#7cc26a']];
+document.getElementById('split').innerHTML = KINDS.map(([, p, c]) => `<i style="width:${p}%;background:${c}"></i>`).join('');
+document.getElementById('legend').innerHTML = KINDS.map(([n, p, c]) => `<span><b style="background:${c}"></b>${n} ${p} %</span>`).join('');
+const tabs = [...document.querySelectorAll('[role=tab]')];
+tabs.forEach(t => t.addEventListener('click', () => {
+  tabs.forEach(x => { const on = x === t; x.setAttribute('aria-selected', on); document.getElementById(x.getAttribute('aria-controls')).hidden = !on; });
+}));
+}
+</script>
+</body>
+</html>
