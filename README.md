@@ -6,7 +6,7 @@ A single player / target block for the **rogue** on **WoW Forever** (interface 1
 
 ## What the addon does
 
-- **Health and energy bars** for the player and the target, animated, with the hit points inside the bar and several bar dressings to choose from.
+- **Health and energy bars** for the player and the target, animated, with the hit points inside the bar and several bar dressings to choose from. The target's own resource (mana, rage, energy, focus) sits under its health.
 - **Combo points**, styled, colour-coded at 4 and 5 points.
 - **Bleeds and effects** applied to the target, as icons with a clockwise sweep.
 - **Suggestions**: interrupt (Kick, Gouge, Kidney Shot), Slice and Dice, Garrote after Ghostly Strike.

@@ -44,19 +44,28 @@ local ENERGY = (Enum and Enum.PowerType and type(Enum.PowerType.Energy) == "numb
 local COMBO = (Enum and Enum.PowerType and type(Enum.PowerType.ComboPoints) == "number") and Enum.PowerType.ComboPoints or 4
 
 -- Geometry of a side column: head 16, health db.barHeight (20-40, default 28),
--- energy / target cast 16, player cast 12 (when shown), icons 44, small gaps.
+-- resource 16 (energy / the target's own, 1.11.0), cast 12, icons 44, small
+-- gaps. Both columns read alike: health, resource, cast, icons. The low row
+-- exists while either side uses it (db.playerCast, db.targetPower); with the
+-- target's resource turned off its cast bar goes back to the resource row,
+-- 16 high, as before 1.11.0.
 C.SUB_H, C.PCAST_H, C.ICONS_H = 16, 12, 44
 function C.Rows()
     local h = ns.db and tonumber(ns.db.barHeight) or 28
     if h < 20 then h = 20 elseif h > 40 then h = 40 end
     local r = { head = 0, hp = -22, hpH = h }
     r.sub = r.hp - h - 6
-    if ns.db and ns.db.playerCast ~= false then
-        r.pcast = r.sub - C.SUB_H - 4
-        r.icons = r.pcast - C.PCAST_H - 6
+    local own = ns.db and ns.db.playerCast ~= false
+    local power = ns.db and ns.db.targetPower ~= false
+    if own or power then
+        local low = r.sub - C.SUB_H - 4
+        if own then r.pcast = low end
+        if power then r.fcast, r.fcastH = low, C.PCAST_H end
+        r.icons = low - C.PCAST_H - 6
     else
         r.icons = r.sub - C.SUB_H - 6
     end
+    if not r.fcast then r.fcast, r.fcastH = r.sub, C.SUB_H end
     r.height = -r.icons + C.ICONS_H
     return r
 end
@@ -273,6 +282,12 @@ local function buildTarget()
     foe.killSlot = CreateFrame("Frame", nil, foe)
     foe.killSlot:EnableMouse(false)
     foe.killSlot:SetSize(24, 24)
+    -- The target's resource (mana, rage, energy, focus), level with our energy.
+    foe.power = B.Make(foe, "mana", false)
+    foe.power.animated = true
+    foe.power.val = C.Font(foe.power.text, 12, { 1, 0.957, 0.839 }, "LEFT", "OUTLINE")
+    foe.power.val:SetPoint("LEFT", foe.power, "LEFT", 8, 0)
+    B.SetShown(foe.power, false)
     -- The cast bar row; CastBar.lua fills it.
     foe.castRow = CreateFrame("Frame", nil, foe)
     C.foe = foe
@@ -373,6 +388,7 @@ function C.Layout()
     ns.modules.Bars.SetHeight(me.hp, R.hpH)
     ns.modules.Bars.SetHeight(foe.hp, R.hpH)
     placeRow(me.energy, me, R.sub, C.SUB_H)
+    placeRow(foe.power, foe, R.sub, C.SUB_H)
     if R.pcast then me.castRow:Show() else me.castRow:Hide() end
     C.Place()
     C.PlaceOrnament()
@@ -404,6 +420,7 @@ function C.Layout()
     core.ding.glow:SetAlpha(0.25)
     ns.modules.Bars.ApplyAll()
     if ns.modules.Skin then ns.modules.Skin.ApplyAll() end
+    C.UpdateTargetPower(true)
     ns.Send("LAYOUT")
 end
 
@@ -438,7 +455,7 @@ function C.Place()
     x, y = C.Offset("intr")
     core.intr:ClearAllPoints()
     core.intr:SetPoint("BOTTOM", core, "TOP", x, 6 + y)
-    placeRow(foe.castRow, foe, R.sub, C.SUB_H, "foeCast")
+    placeRow(foe.castRow, foe, R.fcast, R.fcastH, "foeCast")
     if R.pcast then placeRow(me.castRow, me, R.pcast, C.PCAST_H, "meCast") end
     placeRow(me.icons, me, R.icons, C.ICONS_H, "meIcons")
     placeRow(foe.icons, foe, R.icons, C.ICONS_H, "foeIcons")
@@ -752,6 +769,91 @@ function C.UpdateTargetHealth(snap)
     updateHealth(foe.hp, "target", snap)
 end
 
+---------------------------------------------------------------------------
+-- The target's resource (1.11.0). The game's target frame showed it and we
+-- hide that frame. The kind is readable in combat (measured for creatures,
+-- RotationAuto.lua); the amount and its maximum are handed to the bar as
+-- they come, hidden or not. A readable maximum of 0 (a target with no
+-- resource) hides the bar; a hidden maximum cannot say so and the bar then
+-- stays, empty. Mana reads as a percent (the game computes it), the others
+-- as points. What was read is kept in the journal (diag.targetPower), once
+-- per distinct answer.
+---------------------------------------------------------------------------
+C.POWER_KIND = { [0] = "mana", [1] = "rage", [2] = "focus", [3] = "energy" }
+local function typed(v)
+    if IsSecret(v) then return "secret" end
+    if v == nil then return "nil" end
+    return type(v) .. "=" .. tostring(v)
+end
+local powerSeen = {}
+local function journalPower(ptype, v, max, pct, shown)
+    local db = NightbladeDB and NightbladeDB.diag
+    if not db then return end
+    local combat = ns.InCombat() and "combat" or "rest"
+    local key = typed(ptype) .. "|" .. (IsSecret(v) and "secret" or type(v)) .. "|" .. typed(max) .. "|"
+        .. (IsSecret(pct) and "secret" or type(pct)) .. "|" .. combat .. "|" .. tostring(shown)
+    if powerSeen[key] then return end
+    powerSeen[key] = true
+    db.targetPower = db.targetPower or {}
+    if #db.targetPower < 40 then
+        db.targetPower[#db.targetPower + 1] = { type = typed(ptype), value = typed(v), max = typed(max), percent = typed(pct),
+            state = combat, shown = shown and true or false }
+    end
+end
+-- Events seen for the target's resource, by name (journal: do they come at all).
+function C.CountPower(event)
+    local db = NightbladeDB and NightbladeDB.diag
+    if not db then return end
+    db.targetPowerEvents = db.targetPowerEvents or {}
+    db.targetPowerEvents[event] = (db.targetPowerEvents[event] or 0) + 1
+end
+
+-- snap: no glide (new target, another kind, new maximum). quiet: the 10 Hz
+-- refresh, nothing written to the journal.
+function C.UpdateTargetPower(snap, quiet)
+    if not (foe and foe.power) or C.testUntil then return end
+    local B = ns.modules.Bars
+    local bar = foe.power
+    local on = ns.db.targetPower ~= false and ns.HasTarget()
+    local ptype, v, max, pct
+    if on then
+        ptype = Num((Call(UnitPowerType, "target")))
+        if ptype then
+            v, max = Call(UnitPower, "target", ptype), Call(UnitPowerMax, "target", ptype)
+        else
+            -- Kind not readable: the game answers for the unit's own resource.
+            v, max = Call(UnitPower, "target"), Call(UnitPowerMax, "target")
+        end
+        local plainMax = Num(max)
+        if not (Present(v) and Present(max)) or (plainMax and plainMax <= 0) then on = false end
+        if on and ptype == 0 then
+            local curve = PercentCurve()
+            if UnitPowerPercent and curve then pct = Call(UnitPowerPercent, "target", ptype, false, curve) end
+        end
+        if not quiet then journalPower(ptype, v, max, pct, on) end
+    end
+    if bar.on ~= on then
+        bar.on = on
+        B.SetShown(bar, on)
+        snap = true
+    end
+    if not on then bar.val:SetText("") return end
+    local kind = C.POWER_KIND[ptype] or "power"
+    if bar.kind ~= kind then
+        bar.kind = kind
+        B.ApplySkin(bar)
+        snap = true
+    end
+    B.SetValue(bar, v, max, snap)
+    local fs = bar.val
+    if ptype == 0 then
+        if Present(pct) and pcall(fs.SetFormattedText, fs, "%.0f%%", pct) then return end
+        local cur, top = Num(v), Num(max)
+        if cur and top and top > 0 then fs:SetFormattedText("%d%%", math.floor(cur / top * 100 + 0.5)) return end
+    end
+    if not pcall(fs.SetFormattedText, fs, "%.0f", v) then fs:SetText("") end
+end
+
 function C.UpdateTarget()
     if not foe then return end
     if C.testUntil then return end
@@ -761,6 +863,7 @@ function C.UpdateTarget()
         foe.hp.pct:SetText("") foe.hp.pts:SetText("")
         ns.modules.Bars.ClearLow(foe.hp)
         applyRank(nil)
+        C.UpdateTargetPower(true)
         return
     end
     foe:SetAlpha(1)
@@ -776,6 +879,7 @@ function C.UpdateTarget()
     end
     C.UpdateClassification()
     C.UpdateTargetHealth(true)        -- a new target: no glide from the previous one
+    C.UpdateTargetPower(true)
 end
 
 function C.RefreshAll()
@@ -829,6 +933,15 @@ function C.SetTest(on, rank, duration)
         ns.modules.Bars.SetValue(foe.hp, 62, 100, true)
         foe.hp.pct:SetText("62%")
         foe.hp.pts:SetText("12400")
+        local B, bar = ns.modules.Bars, foe.power
+        local shown = ns.db.targetPower ~= false
+        bar.on = shown
+        B.SetShown(bar, shown)
+        if shown then
+            if bar.kind ~= "mana" then bar.kind = "mana" B.ApplySkin(bar) end
+            B.SetValue(bar, 48, 100, true)
+            bar.val:SetText("48%")
+        end
         for i = 1, 5 do core.pips[i]:SetValue(3) end
         C.ComboColors(3)
         C.UpdatePipAlpha(3)
@@ -907,6 +1020,17 @@ ns.On("UNIT_MAXHEALTH", whenBuilt(function() foe.hp.maxDirty = true C.UpdateTarg
 ns.On("UNIT_POWER_FREQUENT", whenBuilt(function() C.UpdateEnergy() C.UpdateCombo() end), "player")
 ns.On("UNIT_POWER_UPDATE", whenBuilt(function() C.UpdateEnergy() C.UpdateCombo() end), "player")
 ns.On("UNIT_MAXPOWER", whenBuilt(function() C.UpdateEnergy() end), "player")
+local function onPower(snap)
+    return whenBuilt(function(event)
+        C.CountPower(event)
+        if snap then foe.power.maxDirty = true end
+        C.UpdateTargetPower(snap)
+    end)
+end
+ns.On("UNIT_POWER_UPDATE", onPower(false), "target")
+ns.On("UNIT_POWER_FREQUENT", onPower(false), "target")
+ns.On("UNIT_MAXPOWER", onPower(true), "target")
+ns.On("UNIT_DISPLAYPOWER", onPower(true), "target")
 ns.On("UNIT_NAME_UPDATE", whenBuilt(function() C.UpdateTarget() end), "target")
 ns.On("UNIT_LEVEL", whenBuilt(function() C.UpdateTarget() end), "target")
 ns.On("UNIT_CLASSIFICATION_CHANGED", whenBuilt(function() C.UpdateClassification() end), "target")
@@ -931,5 +1055,8 @@ ns.OnTick(function()
         if GetTime() > C.testUntil then C.SetTest(false) end
     else
         C.UpdateCombo()       -- no dependable combo point event on every client
+        -- Whether the game sends the target's resource events is not measured
+        -- yet (diag.targetPowerEvents): the bar is refreshed here as well.
+        if foe and foe.power.on then C.UpdateTargetPower(false, true) end
     end
 end)

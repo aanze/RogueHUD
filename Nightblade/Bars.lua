@@ -34,6 +34,12 @@ local PALETTE = {
     meHp   = { c = hex("6fb089"), hi = hex("9fd2b0"), lo = hex("44795b"), ghost = { 0.886, 0.941, 0.894, 0.62 }, glow = { 0.78, 1, 0.86 } },
     foeHp  = { c = hex("d0473d"), hi = hex("ee7a6a"), lo = hex("8e2d27"), ghost = { 0.961, 0.839, 0.8, 0.62 }, glow = { 1, 0.82, 0.745 } },
     energy = { c = hex("d7b252"), hi = hex("f3dc8e"), lo = hex("a7832f"), glow = { 1, 0.94, 0.745 } },
+    -- The target's resource (1.11.0). Rage is a carmine, bluer than the
+    -- target's health red it sits under. "power": a kind we do not know.
+    mana   = { c = hex("4f86d9"), hi = hex("93b9f0"), lo = hex("2f5aa3"), glow = { 0.78, 0.88, 1 } },
+    rage   = { c = hex("b3263a"), hi = hex("e0607a"), lo = hex("741323"), glow = { 1, 0.75, 0.8 } },
+    focus  = { c = hex("d98a45"), hi = hex("f0b27c"), lo = hex("96541f"), glow = { 1, 0.86, 0.7 } },
+    power  = { c = hex("8d919b"), hi = hex("c9cdd6"), lo = hex("5a5e68"), glow = { 0.9, 0.92, 1 } },
 }
 local BRAISE = {
     meHp   = { c = hex("67a878"), hi = hex("b7d9a0"), lo = hex("2f5e44"), ghost = { 0.94, 0.886, 0.769, 0.6 }, glow = { 1, 0.886, 0.627 } },
@@ -239,7 +245,7 @@ end
 function B.ApplySkin(bar)
     local skin = B.Skin()
     local L = LOOK[skin]
-    local P = (skin == "braise" and BRAISE or PALETTE)[bar.kind] or PALETTE.energy
+    local P = (skin == "braise" and BRAISE[bar.kind]) or PALETTE[bar.kind] or PALETTE.energy
     local fill, ghost = bar.fill, bar.ghost
     bar.skin = skin
 
@@ -352,6 +358,13 @@ function B.ApplyAll()
         local ok, err = pcall(B.ApplySkin, bar)
         if not ok then ns.ReportError(err) end
     end
+end
+
+-- Shows or hides a bar with its track (the lower bar, a sibling frame).
+function B.SetShown(bar, on)
+    on = on and true or false
+    bar:SetShown(on)
+    bar.ghost:SetShown(on)
 end
 
 -- Bar height, for the parts that depend on it (lame shade).

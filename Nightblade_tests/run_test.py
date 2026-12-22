@@ -509,6 +509,74 @@ STATE.casting = false; Fire("UNIT_SPELLCAST_STOP", "target")
     r.expect(f"not {CB}.bar.shown and {CB}.interrupted == false", "preview ends clean")
 
 
+def target_power_runs():
+    """1.11.0: the target's resource under its health bar."""
+    C = "RH.modules.Console"
+    P = f"{C}.foe.power"
+    r = Run("ressource de la cible")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"RH.db.targetPower == true and {P}.shown == false and {P}.ghost.shown == false", "on by default; nothing without a target")
+    r.expect("RH.LOCALES.fr[\"Target's mana, rage or energy under its health\"] == 'Mana, rage ou énergie de la cible sous sa vie' "
+             "and RH.modules.Options ~= nil", "the option's French text")
+    # A caster: mana, amount and maximum hidden. The bar gets both as they come.
+    r.do("STATE.tPower = 0; STATE.tPowerValue = 40; STATE.target = true; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"{P}.shown and {P}.ghost.shown and {P}.kind == 'mana' and PlainOf({P}.value) == 40 and PlainOf({P}.max) == 100",
+             "mana target: bar shown in the mana colours, raw amount and maximum handed to the bar")
+    r.expect(f"issecretvalue({P}.value) and {P}.val.text == '<secret>'", "mana reads as the game's percent (hidden value to the text)")
+    r.expect("NightbladeDB.diag.targetPower[1].type == 'number=0' and NightbladeDB.diag.targetPower[1].value == 'secret' "
+             "and NightbladeDB.diag.targetPower[1].max == 'secret' and NightbladeDB.diag.targetPower[1].percent == 'secret' "
+             "and NightbladeDB.diag.targetPower[1].state == 'rest' and NightbladeDB.diag.targetPower[1].shown == true",
+             "journal: what the game answered for the target's resource")
+    # In combat: the event moves the bar; so does the 10 Hz refresh when no event comes.
+    r.do("inCombat = true; Fire('PLAYER_REGEN_DISABLED'); STATE.tPowerValue = 30; Fire('UNIT_POWER_UPDATE', 'target'); N1 = #NightbladeDB.diag.targetPower")
+    r.expect(f"PlainOf({P}.value) == 30 and NightbladeDB.diag.targetPowerEvents.UNIT_POWER_UPDATE == 1 and N1 == 2",
+             "in combat: the event moves the bar; counted; one more journal line (combat)")
+    r.do("STATE.tPowerValue = 20; Advance(0.3)")
+    r.expect(f"PlainOf({P}.value) == 20 and #NightbladeDB.diag.targetPower == 2", "no event: the periodic refresh moves the bar, nothing more in the journal")
+    r.do("MM = RH.modules.Console.foe.power.mmCount; STATE.tPowerValue = 10; Fire('UNIT_POWER_UPDATE', 'target')")
+    r.expect(f"{P}.mmCount == MM", "same target, hidden maximum: the range is not laid again on every event (smooth movement)")
+    r.do("STATE.tPowerMax = 200; Fire('UNIT_MAXPOWER', 'target')")
+    r.expect(f"PlainOf({P}.max) == 200", "a new maximum is taken")
+    # A druid shifting: rage, points instead of a percent.
+    r.do("STATE.tPower = 1; STATE.tPowerValue = 35; Fire('UNIT_DISPLAYPOWER', 'target')")
+    r.expect(f"{P}.kind == 'rage' and PlainOf({P}.value) == 35 and {P}.val.text == '<secret>'", "another kind: rage colours, points")
+    r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED')")
+    # A target with no resource, where the game shows the maximum: no bar.
+    r.do("STATE.plainTargetPowerMax = true; STATE.tPowerMax = 0; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"{P}.shown == false and {P}.ghost.shown == false and {P}.val.text == ''", "readable maximum of 0: the bar goes")
+    # Readable amount and maximum, no percent function: computed here.
+    r.do("STATE.tPower = 0; STATE.tPowerMax = 80; STATE.tPowerValue = 20; STATE.plainTargetPower = true; UnitPowerPercent = nil; "
+         "Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"{P}.shown and {P}.kind == 'mana' and {P}.val.text == '25%'", "readable values without the percent function: computed")
+    # A kind we do not know: a neutral bar with points.
+    r.do("STATE.tPower = 6; STATE.tPowerValue = 12; Fire('UNIT_DISPLAYPOWER', 'target')")
+    r.expect(f"{P}.kind == 'power' and {P}.val.text == '12'", "unknown kind: neutral colours, points")
+    # Kind not readable at all: still a bar.
+    r.do("STATE.tPower = 'secret'; STATE.plainTargetPower = false; STATE.plainTargetPowerMax = false; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"{P}.shown and {P}.kind == 'power' and issecretvalue({P}.value)", "hidden kind: neutral bar filled all the same")
+    # No target.
+    r.do("STATE.target = false; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"{P}.shown == false and {P}.ghost.shown == false", "no target: no bar")
+    # Preview.
+    r.do('Slash("test")')
+    r.expect(f"{P}.shown and {P}.kind == 'mana' and {P}.val.text == '48%' and {P}.value == 48", "preview: a sample mana bar")
+    r.do("Advance(11)")
+    r.expect(f"{P}.shown == false", "preview over: back to the real state")
+    # Turned off in the options.
+    r.do("STATE.tPower = 0; STATE.target = true; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"{P}.shown", "a target again")
+    r.do("RH.db.targetPower = false; RH.Apply.layout(); Advance(0.3)")
+    r.expect(f"{P}.shown == false and {P}.ghost.shown == false", "option off: no bar, and the refresh does not bring it back")
+
+    # Ember skin: the resource keeps its own colours (no fall back to the energy gold).
+    r = Run("ressource de la cible, braise")
+    r.do("NightbladeDB = { skin = 'braise' }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do("STATE.tPower = 0; STATE.target = true; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+    r.expect(f"{P}.shown and math.abs({P}.color[3] - 0xd9 / 255) < 0.001", "ember skin: mana stays blue")
+
+
 def batch2_runs():
     """0.2: bar heights and rows, texts inside bars, dressings, trailing slice,
     heal flash, player cast bar, interrupt choice, no opener suggestion."""
@@ -524,12 +592,20 @@ def batch2_runs():
         r.expect(f"{C}.me.hp.height == {h} and {C}.foe.hp.height == {h}", f"health bars {h} px")
         r.expect(f"PointY({C}.me.hp) == -22 and PointY({C}.me.energy) == {sub} and {C}.me.energy.height == 16",
                  f"energy row under a {h} px bar")
-        r.expect(f"PointY({C}.foe.castRow) == {sub}", "target cast row level with energy")
+        r.expect(f"PointY({C}.foe.power) == {sub} and {C}.foe.power.height == 16", "1.11.0 target resource row level with energy")
+        r.expect(f"PointY({C}.foe.castRow) == {pc} and {C}.foe.castRow.height == 12 and RH.modules.CastBar.fontSize == 11",
+                 "1.11.0 target cast row one row down, level with the player's, 12 high, smaller text")
         r.expect(f"PointY({C}.me.castRow) == {pc} and {C}.me.castRow.height == 12", "player cast row under energy")
         r.expect(f"PointY({C}.me.icons) == {icons} and PointY({C}.foe.icons) == {icons}", "icon rows moved down")
         r.expect(f"{C}.root.height == {-icons + 44}", "block height follows the rows")
         r.do('Slash("incantation")')
-        r.expect(f"PointY({C}.me.icons) == {sub - 16 - 6} and {C}.me.castRow.shown == false", "no cast row when turned off")
+        r.expect(f"PointY({C}.me.icons) == {icons} and PointY({C}.foe.castRow) == {pc} and {C}.me.castRow.shown == false",
+                 "1.11.0 player cast bar off: the low row stays for the target's cast bar")
+        r.do('RH.db.targetPower = false; RH.Apply.layout()')
+        r.expect(f"PointY({C}.me.icons) == {sub - 16 - 6} and PointY({C}.foe.icons) == {sub - 16 - 6}", "no low row when both are turned off")
+        r.expect(f"PointY({C}.foe.castRow) == {sub} and {C}.foe.castRow.height == 16 and RH.modules.CastBar.fontSize == 12 "
+                 f"and {C}.foe.power.shown == false and {C}.foe.power.ghost.shown == false",
+                 "target resource off: its cast bar back under the health bar, 16 high, no resource bar")
         r.expect("PlayerCastingBarFrame.showCastbar == true and RH.modules.PlayerCast.blizzard == 'untouched'",
                  "Blizzard player cast bar given back")
     r.expect(f"{C}.root.width == 300 * 2 + 84", "tight centre column: slot 68 + margins")
@@ -2159,7 +2235,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.10.0'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.11.0'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -4340,7 +4416,7 @@ function At(t) Advance(t - GetTime()) end
     # 1.9.4, from a real fight: a critical swing 15 ms before the end, over half the estimate, was a second Death Mark on screen.
     r.do(f"local s = {M}.Store(); s.hitAvg = s.hitAvg or {{}}; s.hitAvg[16511] = {{ unit = 272, uw = 10, avg = 333, weight = 10 }}")
     r.expect(f"{FT}.BurstGate({MARK}, GetTime()) == 340", "threshold: at least 1.25 x a plain hit of our biggest strike learned (272 x 1.25)")
-    r.do(f"GoTo({MARK}.expiresAt - 0.015); Hit('CRITICAL', 600)")
+    r.do(f"MK = {MARK}; GoTo({MARK}.expiresAt - 0.015); Hit('CRITICAL', 600)")
     r.expect("Kinds('burst') == 0 and Seen('crit') == 1 and Note('dm float', 'off', -15) ~= nil and Note('dm float', 'set', 'critical: not the burst') ~= nil",
              "1.10.0 a critical swing of 600, 15 ms before the end, over the threshold: a critical hit is never the burst, it is drawn once, as itself")
     r.do(f"GoTo({MARK}.expiresAt); Hit(nil, 43)")
@@ -4354,10 +4430,12 @@ function At(t) Advance(t - GetTime()) end
              "with the mark's icon")
     r.expect("Note('dm float', 'off', 0) ~= nil and Note('dm float', 'off', 100) ~= nil and Note('dm float', 'gate', 340) ~= nil and Note('dm float', 'set', 'yes') ~= nil"
              " and Note('dm float', 'off', -500) == nil", "journal: the hits in the window, their offset and the threshold")
+    r.expect("MK.floats == '-15:crit 0:burst 100:burst'", "1.11.0 journal: the same in short, kept on the mark")
     r.do("MarkEnd(0.3); Hit(nil, 2000)")
     r.expect("Kinds('burst') == 2 and Note('dm float', 'off', 300) == nil", "1.9.3 a big hit 0.3 s after the end: too late to be the burst")
     r.do("Advance(4)")
     r.expect(f"#{FT}.gpool == {FT}.GATED and #{FT}.live == 0", "the gated entries go back to their own pool")
+    r.expect("MK.rec ~= nil and MK.rec.float == '-15:crit 0:burst 100:burst'", "1.11.0 journal: and on the fight's own record of the burst")
     # 1.10.0, from a real fight: a one-point mark's burst (under a critical strike of ours) in the frame of a critical Hemorrhage,
     # and bursts that came 62 to 91 ms before the computed end.
     r = run("small burst beside a critical strike, early burst")
@@ -4707,7 +4785,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.10.0" not in read("Nightblade.toc"):
+    if "## Version: 1.11.0" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -5083,6 +5161,7 @@ if __name__ == "__main__":
     cooldown_and_aura_runs()
     cast_runs()
     batch2_runs()
+    target_power_runs()
     combo_runs()
     batch3_runs()
     batch4_runs()

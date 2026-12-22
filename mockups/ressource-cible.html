@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette : la ressource de la cible</title>
+<meta name="claude:search" content="Maquette à l'échelle pour un addon de voleur sur WoW Forever. Elle montre le bloc de combat (joueur, centre, cible) et permet de comparer trois façons d'afficher la barre de mana, de rage ou d'énergie de la cible sous sa barre de vie : une ligne fine, une barre en miroir de l'énergie du joueur, ou une barre partagée avec la barre de sort. Fond sombre, accents or et rouge.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #0d0f13; --bone: #ebe6dc; --mute: #8d919b; --gold: #e3bd5b; --blood: #c9473d;
+  --steel: #7ea6d6; --line: rgba(235, 230, 220, .18);
+  --hud: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ink); color: var(--bone); font: 16px/1.55 var(--body); overflow-x: clip; }
+main { max-width: 1280px; margin: 0 auto; padding: 28px 18px 64px; }
+h1 { font: 600 38px/1.05 var(--hud); margin: 0 0 8px; }
+p { max-width: 78ch; margin: 6px 0; }
+.lead { color: var(--mute); }
+.grp { margin-top: 16px; }
+.grp > span { display: block; font: 500 13px/1 var(--hud); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); margin-bottom: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+button { font: 600 16px/1.1 var(--hud); color: var(--bone); background: transparent; border: 1px solid var(--line); min-height: 44px; padding: 6px 16px; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: rgba(227, 189, 91, .08); }
+button.bad[aria-pressed="true"] { border-color: var(--blood); color: #f08277; background: rgba(201, 71, 61, .1); }
+.verdict { margin-top: 16px; border-left: 3px solid var(--gold); padding: 4px 0 4px 14px; min-height: 7.5em; }
+.verdict.bad { border-color: var(--blood); }
+.verdict b { font: 600 20px/1.2 var(--hud); color: var(--gold); }
+.verdict.bad b { color: #f08277; }
+.verdict ul { margin: 4px 0 0; padding-left: 18px; max-width: 78ch; }
+
+.stage { margin-top: 16px; border: 1px solid var(--line); overflow: hidden;
+  background: radial-gradient(50% 80% at 50% 0%, rgba(214, 150, 96, .12), transparent 70%), linear-gradient(#141a25, #1b1f29 60%, #0f1115); }
+.fit { position: relative; margin: 0 auto; }
+.hud { position: absolute; left: 0; top: 0; width: 724px; height: 190px; transform-origin: 0 0; font-family: var(--hud); }
+.hud > div { position: absolute; }
+.nm { font: 600 15px/16px var(--hud); white-space: nowrap; }
+.nm span { color: var(--mute); font-weight: 500; margin-left: 6px; }
+.bar { background: linear-gradient(#07080b, #13161d); border: 1px solid rgba(235, 230, 220, .26); overflow: hidden; }
+.bar i { position: absolute; top: 0; bottom: 0; }
+.bar b, .bar em { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; font-style: normal; text-shadow: 0 0 2px #000, 0 1px 0 #000; }
+.bar b { font: 600 17px/1 var(--hud); } .bar em { font: 500 12px/1 var(--hud); opacity: .86; }
+.me i { right: 0; background: linear-gradient(#9fd2b0, #6fb089 40%, #44795b); }
+.foe i { left: 0; background: linear-gradient(#ee7a6a, #d0473d 40%, #8e2d27); }
+.en i { right: 0; background: linear-gradient(#f3dc8e, #d7b252 40%, #a7832f); }
+.small b { font: 600 12px/1 var(--hud); color: #fff4d6; }
+.cast { background: #10131a; border: 1px solid rgba(235, 230, 220, .26); overflow: hidden; }
+.cast i { position: absolute; left: 0; top: 0; bottom: 0; width: 58%; background: rgba(126, 166, 214, .42); }
+.cast span { position: absolute; left: 10px; top: 0; bottom: 0; display: grid; place-items: center; font: 500 12px/1 var(--hud); white-space: nowrap; }
+.cast u { position: absolute; right: 0; top: 0; bottom: 0; width: 90px; background: var(--gold); color: #17130a; display: grid; place-items: center; font: 700 12px/1 var(--hud); text-decoration: none; letter-spacing: .06em; }
+.cast.thin span { font-size: 11px; } .cast.thin u { font-size: 11px; }
+.ico { border: 1px solid rgba(235, 230, 220, .4); background: #2a2019; }
+.ico.bleed { background: #5a1f1b; border-color: rgba(201, 71, 61, .8); }
+.slot { border: 2px solid var(--bone); background: #1a1d24; display: grid; place-items: center; font: 700 15px/1 var(--hud); }
+.pip { background: #2a2e37; } .pip.on { background: var(--gold); }
+.tagline { font: 500 11px/1 var(--hud); color: var(--mute); letter-spacing: .08em; white-space: nowrap; }
+.pw { transition: top .25s, height .25s; }
+.pw i { left: 0; transition: width .4s; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .pw, .pw i { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+<h1>La ressource de la cible</h1>
+<p class="lead">Le bloc de combat, à l'échelle. Aujourd'hui la colonne de la cible n'a que sa vie, sa barre de sort et ses icônes : le mana, la rage ou l'énergie de l'ennemi n'apparaît nulle part. Choisis une variante, puis change la ressource et fais incanter la cible pour voir ce qui bouge.</p>
+
+<div class="grp"><span>Variante</span>
+  <div class="row" id="variants">
+    <button class="bad" data-k="now" aria-pressed="false">Aujourd'hui</button>
+    <button data-k="fine" aria-pressed="false">A · Ligne fine</button>
+    <button data-k="mirror" aria-pressed="true">B · Miroir de ton énergie</button>
+    <button data-k="shared" aria-pressed="false">C · Rangée partagée</button>
+  </div>
+</div>
+<div class="grp"><span>La cible</span>
+  <div class="row" id="kinds">
+    <button data-k="mana" aria-pressed="true">Mana</button>
+    <button data-k="rage" aria-pressed="false">Rage</button>
+    <button data-k="energy" aria-pressed="false">Énergie</button>
+    <button data-k="focus" aria-pressed="false">Focalisation</button>
+    <button data-k="none" aria-pressed="false">Sans ressource</button>
+    <button id="cast" aria-pressed="false">Elle incante</button>
+  </div>
+</div>
+
+<div class="stage"><div class="fit" id="fit"><div class="hud" id="hud"></div></div></div>
+
+<div class="verdict" id="verdict"></div>
+<p class="lead">Dans les trois variantes la barre suit la couleur de la ressource et ce qu'il en reste touche le centre, comme la vie de la cible. Le mana s'affiche en pourcentage, la rage, l'énergie et la focalisation en points.</p>
+</main>
+
+<script>
+// Game units, as in Console.lua: column 300, centre 84; rows head 0 (16), health 22 (28),
+// sub 56 (16), player cast 76 (12), icons 94 (44).
+const W = 300, CW = 84, X0 = 20, Y0 = 26;
+const meX = X0, coreX = X0 + W, foeX = X0 + W + CW;
+const hud = document.getElementById('hud');
+function box(cls, x, y, w, h, html) {
+  const d = document.createElement('div');
+  d.className = cls; d.style.cssText = `left:${x}px;top:${Y0 + y}px;width:${w}px;height:${h}px`;
+  if (html) d.innerHTML = html;
+  hud.appendChild(d); return d;
+}
+// player
+box('nm', meX, 0, W, 16, '<div style="text-align:right">Voleuse</div>');
+box('bar me', meX, 22, W, 28, '<i style="width:84%"></i><b style="right:8px">84%</b><em style="left:10px">3501</em>');
+box('bar en small', meX, 56, W, 16, '<i style="width:70%"></i><b style="right:8px">70</b>');
+box('cast thin', meX, 76, W, 12, '');
+for (let i = 0; i < 3; i++) box('ico', meX + W - 44 - i * 48, 94, 44, 44);
+// centre
+box('slot', coreX + 22, 16, 40, 40, 'ÉVI');
+for (let i = 0; i < 5; i++) box('pip' + (i < 4 ? ' on' : ''), coreX + 6 + i * 15, 59, 12, 9);
+// target
+box('nm', foeX, 0, W, 16, 'Mage défias<span>24</span>');
+box('bar foe', foeX, 22, W, 28, '<i style="width:62%"></i><b style="left:8px">62%</b><em style="right:10px">1240</em>');
+const pw = box('bar pw small', foeX, 56, W, 16, '<i></i><b style="left:8px"></b>');
+const cast = box('cast', foeX, 56, W, 16, '<i></i><span>Boule de feu</span><u>KICK</u>');
+const tag = box('tagline', foeX, 142, W, 12, '');
+box('ico bleed', foeX, 94, 44, 44); box('ico bleed', foeX + 48, 94, 44, 44); box('ico', foeX + 96, 94, 44, 44);
+
+const KIND = {
+  mana:   { fill: 'linear-gradient(#93b9f0, #4f86d9 40%, #2f5aa3)', w: 62, txt: '62%' },
+  rage:   { fill: 'linear-gradient(#e0607a, #b3263a 40%, #741323)', w: 35, txt: '35' },
+  energy: { fill: 'linear-gradient(#f3dc8e, #d7b252 40%, #a7832f)', w: 80, txt: '80' },
+  focus:  { fill: 'linear-gradient(#f0b27c, #d98a45 40%, #96541f)', w: 55, txt: '55' },
+  none:   { fill: 'none', w: 0, txt: '' },
+};
+const TEXT = {
+  now: { bad: true, t: "Aujourd'hui : rien", li: [
+    "La rangée sous la vie de la cible ne sert qu'à sa barre de sort.",
+    "Le cadre de cible du jeu, qui montrait cette barre, est masqué par l'addon." ] },
+  fine: { t: "A · Ligne fine collée sous la vie", li: [
+    "4 unités de haut, sans chiffre : on lit « presque vide » ou « encore plein », pas une valeur.",
+    "Rien ne bouge dans le bloc, la barre de sort garde sa place et sa taille.",
+    "La rage, rouge sous une vie rouge, se lit moins bien que le mana ou l'énergie." ] },
+  mirror: { t: "B · Miroir de ton énergie", li: [
+    "Même hauteur et même rangée que ta barre d'énergie, avec la valeur.",
+    "La barre de sort de la cible descend d'une rangée, en face de ta propre barre de sort, et passe de 16 à 12 unités de haut.",
+    "Les deux colonnes se lisent pareil : vie, ressource, sort, icônes.",
+    "Si tu as masqué ta barre de sort dans les options, la rangée reste quand même pour celle de la cible." ] },
+  shared: { t: "C · Rangée partagée avec la barre de sort", li: [
+    "Même barre que B, avec la valeur, et rien ne bouge dans le bloc.",
+    "Pendant une incantation, la barre de sort recouvre la ressource : on ne voit pas le mana d'un lanceur pendant qu'il lance." ] },
+};
+let variant = 'mirror', kind = 'mana', casting = false;
+function draw() {
+  const k = KIND[kind], none = kind === 'none';
+  const fill = pw.querySelector('i'), val = pw.querySelector('b');
+  fill.style.background = k.fill; fill.style.width = k.w + '%';
+  let castY = 56, castH = 16, pwShown = variant !== 'now' && !none;
+  if (variant === 'fine') { pw.style.top = (Y0 + 51) + 'px'; pw.style.height = '4px'; val.textContent = ''; pw.style.borderWidth = '0'; }
+  else { pw.style.top = (Y0 + 56) + 'px'; pw.style.height = '16px'; val.textContent = k.txt; pw.style.borderWidth = '1px'; }
+  if (variant === 'mirror') { castY = 76; castH = 12; }
+  if (variant === 'shared' && casting) pwShown = false;
+  pw.hidden = !pwShown;
+  cast.hidden = !casting;
+  cast.style.top = (Y0 + castY) + 'px'; cast.style.height = castH + 'px';
+  cast.classList.toggle('thin', castH < 16);
+  tag.textContent = variant === 'now' ? '' : none ? 'CIBLE SANS RESSOURCE : LA BARRE DISPARAÎT' : '';
+  const v = TEXT[variant], box = document.getElementById('verdict');
+  box.className = 'verdict' + (v.bad ? ' bad' : '');
+  box.innerHTML = '<b>' + v.t + '</b><ul>' + v.li.map(s => '<li>' + s + '</li>').join('') + '</ul>';
+}
+function group(id, set) {
+  document.getElementById(id).addEventListener('click', e => {
+    const b = e.target.closest('button[data-k]'); if (!b) return;
+    for (const o of b.parentNode.querySelectorAll('button[data-k]')) o.setAttribute('aria-pressed', o === b);
+    set(b.dataset.k); draw();
+  });
+}
+group('variants', k => variant = k);
+group('kinds', k => kind = k);
+document.getElementById('cast').addEventListener('click', e => {
+  casting = !casting; e.currentTarget.setAttribute('aria-pressed', casting); draw();
+});
+function fit() {
+  const f = document.getElementById('fit'), avail = f.parentNode.clientWidth;
+  const s = Math.min(2, avail / 724);
+  hud.style.transform = 'scale(' + s + ')';
+  f.style.width = (724 * s) + 'px'; f.style.height = (190 * s) + 'px';
+}
+addEventListener('resize', fit); fit(); draw();
+</script>
+</body>
+</html>

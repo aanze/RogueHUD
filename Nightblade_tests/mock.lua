@@ -175,8 +175,32 @@ if not CONFIG.noHealthPercent then
     end
 end
 -- Combo points readable in combat; energy secret always.
-function UnitPower(_, t) if t == 4 then return STATE.powerCP end return MakeSecret(80) end
-function UnitPowerMax(_, t) return t == 4 and 5 or 110 end
+-- The target's resource (1.11.0): amount hidden always; maximum hidden unless
+-- STATE.plainTargetPowerMax; STATE.plainTargetPower: amount readable at rest.
+function UnitPower(u, t)
+    if t == 4 then return STATE.powerCP end
+    if u == "target" then
+        local v = STATE.tPowerValue or 40
+        if STATE.plainTargetPower and not inCombat then return v end
+        return MakeSecret(v)
+    end
+    return MakeSecret(80)
+end
+function UnitPowerMax(u, t)
+    if t == 4 then return 5 end
+    if u == "target" then
+        local top = STATE.tPowerMax or 100
+        if STATE.plainTargetPowerMax then return top end
+        return MakeSecret(top)
+    end
+    return 110
+end
+if not CONFIG.noPowerPercent then
+    function UnitPowerPercent(u, ptype, unmodified, curve)
+        if curve == nil then violation("UnitPowerPercent without curve") end
+        return MakeSecret(62)
+    end
+end
 function GetComboPoints() if STATE.target then return STATE.targetCP end return 0 end
 function IsPlayerSpell(id) return STATE.known[id] == true end
 function UnitCastingInfo(u)

@@ -1177,13 +1177,15 @@ function M.FinishMark(guid, why)
         local seen = mark.seen or {}
         local function whole(v) return v and math.floor(v + 0.5) or nil end
         M.MarkOnTarget(mark, GetTime(), false)
-        dmTally.list[#dmTally.list + 1] = {
+        -- mark.rec: FloatText.lua completes "float" when a hit comes after this.
+        mark.rec = {
             cp = mark.points, pct = whole(mark.pct * 10) / 10, cap = mark.cap, est = whole(mark.est), raw = whole(mark.est / M.DMRatio()),
             ratio = M.DMRatio(), bleeds = whole(p.bleeds), direct = whole(p.direct), white = whole(p.white),
             hits = seen.hits, crits = seen.crits, phys = seen.phys, other = seen.other, unread = seen.unread, why = why,
             onTarget = math.floor((mark.onSecs or 0) * 10 + 0.5) / 10,
-            caps = mark.caps, ap = mark.ap, crit = mark.crit, blind = mark.blind, told = mark.told,
+            caps = mark.caps, ap = mark.ap, crit = mark.crit, blind = mark.blind, told = mark.told, float = mark.floats,
         }
+        dmTally.list[#dmTally.list + 1] = mark.rec
         diag("dm burst", { est = math.floor(mark.est), raw = math.floor(mark.est / M.DMRatio()), cap = mark.cap, pct = mark.pct, why = why or "end of the mark",
             bleeds = p.bleeds and math.floor(p.bleeds + 0.5) or nil, direct = p.direct and math.floor(p.direct + 0.5) or nil,
             white = p.white and math.floor(p.white + 0.5) or nil })

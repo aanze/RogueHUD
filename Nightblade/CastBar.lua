@@ -41,6 +41,18 @@ local function build()
 end
 table.insert(ns.builders, build)
 
+-- On the low row (12 high, when the target's resource is shown) the texts
+-- are a size smaller.
+function CB.Fit()
+    if not bar then return end
+    local size = (C.ROW.fcastH or C.SUB_H) < C.SUB_H and 11 or 12
+    if CB.fontSize == size then return end
+    CB.fontSize = size
+    pcall(label.SetFont, label, C.FONT, size, "")
+    pcall(tag.text.SetFont, tag.text, C.FONT, size, "")
+end
+ns.Listen("LAYOUT", function() CB.Fit() end)
+
 -- Readable progress for the fallback path.
 local function onUpdate()
     if not (startMS and endMS) or endMS <= startMS then return end

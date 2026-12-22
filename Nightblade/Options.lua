@@ -355,6 +355,9 @@ local function buildBars()
     O.castCheck = check(L["Player cast bar inside the block"],
         function() return ns.db.playerCast ~= false end,
         function(v) ns.db.playerCast = v and true or false applied(ns.Apply.playerCast) end)
+    O.powerCheck = check(L["Target's mana, rage or energy under its health"],
+        function() return ns.db.targetPower ~= false end,
+        function(v) ns.db.targetPower = v and true or false applied(ns.Apply.layout) end)
     O.blizzard = check(L["Hide the Blizzard player and target frames"],
         function() return ns.db.hideBlizzard end,
         function(v)

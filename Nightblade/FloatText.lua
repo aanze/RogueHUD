@@ -464,6 +464,12 @@ function F.MarkHit(now, amount, crit)
     end
     mark.floatNotes = (mark.floatNotes or 0) + 1
     if mark.floatNotes <= F.DM_NOTES then
+        -- 1.11.0, journal only: the same in a few characters on the fight's
+        -- own record (dmlog[].bursts[].float), which outlives the journal's
+        -- ring: "<ms from the end>:<crit | burst | refused | none>".
+        local how = crit and "crit" or gate and ((burst and burst.gateSet and plain and plain.gateSet) and "burst" or "refused") or "none"
+        mark.floats = (mark.floats and (mark.floats .. " ") or "") .. math.floor(off * 1000 + 0.5) .. ":" .. how
+        if mark.rec then mark.rec.float = mark.floats end
         local K = ns.modules.Kill
         if K and K.Diag then
             K.Diag("dm float", { off = math.floor(off * 1000 + 0.5), gate = gate or "no estimate", crit = crit or nil,

@@ -1,6 +1,6 @@
 -- Nightblade core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "1.10.0"
+ns.VERSION = "1.11.0"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 -- Written once the saved language is known (ADDON_LOADED, see below): the
@@ -140,6 +140,7 @@ ns.DEFAULTS = {
     skin = "satin",          -- bar dressing: "satin", "lame", "braise" (hidden: "aplat")
     barHeight = 28,          -- health bars, 20 to 40 px
     playerCast = true,       -- player cast bar inside the block (hides Blizzard's)
+    targetPower = true,      -- the target's mana / rage / energy under its health (1.11.0)
     comboColors = true,      -- combo points: amber at 4, red at 5 with a short flash
     offsets = {},            -- edit mode: [component] = { x, y } from its default anchor
     minimap = { hide = false },
@@ -639,7 +640,7 @@ end)
 -- coming settings panel. Each one is safe to call any time: work on the
 -- block is deferred to the end of combat when needed. Returns true when
 -- applied now, false when deferred.
---   layout     : width, scale, x / y, advice, barHeight, playerCast (rows)
+--   layout     : width, scale, x / y, advice, barHeight, playerCast, targetPower (rows)
 --   skin       : skin
 --   playerCast : playerCast (own cast bar + Blizzard player cast bar)
 --   blizzard   : hideBlizzard

@@ -44,6 +44,7 @@ ns.AddLocale("fr", {
     ["Shield amount in the middle of the bar"] = "Montant du bouclier au milieu de la barre",
     ["Frames"] = "Cadres",
     ["Player cast bar inside the block"] = "Barre d'incantation du joueur dans le bloc",
+    ["Target's mana, rage or energy under its health"] = "Mana, rage ou énergie de la cible sous sa vie",
     ["Hide the Blizzard player and target frames"] = "Masquer les cadres Blizzard joueur et cible",
     ["Reload the interface (/reload) to show the Blizzard frames again."] = "Rechargez l'interface (/reload) pour réafficher les cadres Blizzard.",
 
