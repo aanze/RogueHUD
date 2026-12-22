@@ -2030,6 +2030,68 @@ def parity_runs():
     r.expect(f"math.abs({M}.WhiteDps() - 60) < 0.01", "E-white6 weapon damage up 20 %: 60 per second")
     r.do("STATE.weapon = nil; Fire('UNIT_ATTACK_POWER', 'player')")
 
+    # 1.5.1, from a real journal (2026-12-22): after a login the meter's "current" session still held the evening's
+    # last fight and every new fight was added to it. The figures are that journal's.
+    EVE = "{ [1325758] = 2401, [6603] = 4309, [16511] = 2466, [11275] = 2114, [11290] = 1579, [11300] = 774 }"
+    AM1 = "{ [1325758] = 4326, [6603] = 5615, [16511] = 2944, [11275] = 2971, [11290] = 2030, [11300] = 774 }"
+    AM2 = "{ [1325758] = 5166, [6603] = 7228, [16511] = 3478, [11275] = 3657, [11290] = 2708, [11300] = 998 }"
+    def fight(r, meter, secs, length=14):
+        r.do(FIGHT)
+        cast(r, 11275)
+        r.do("Advance(0.1)")
+        cast(r, 1325758, cp=5)
+        r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1)")
+        r.do(f"Advance({length} - 2.2); METER.spells = {meter}; METER.secs = {secs}; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
+    LAST = f"{M}.Store().dmlog[#{M}.Store().dmlog]"
+    def session(what):
+        return (f"(function() local d, e = NightbladeDB.diag.kill for i = 1, #d do if d[i].ev == 'meter session' then e = d[i] end end "
+                f"return e and e.what == [[{what}]] end)()")
+    r = Run("compteur cumulé")
+    r.do(DESCS + f"METER.spells = {EVE}; METER.secs = 44\n" + LOGIN)
+    r.lua.globals().RH = r.ns
+    fight(r, AM1, 58)
+    r.expect(f"{LAST}.meter == 1925 and {LAST}.rows:find('11275:857', 1, true) and {LAST}.rows:find('6603:1306', 1, true) and not {LAST}.rows:find('11300', 1, true)",
+             "the session grew from the evening's fight: this fight is the difference (Death Mark 1925, Rupture 857 = 5 ticks, no Eviscerate)")
+    r.expect(f"math.abs({M}.Store().white.dps - 1306 / 14) < 1.5 and " + session("a running total: the fight is the difference"),
+             "white swings learned on the fight's own 1306, not the session's 5615; the journal says what was done")
+    fight(r, AM2, 76, length=18)
+    r.expect(f"{LAST}.meter == 840 and {LAST}.rows:find('11275:686', 1, true) and {LAST}.rows:find('11290:678', 1, true) and {LAST}.rows:find('11300:224', 1, true)",
+             "the next fight again: Death Mark 840, Rupture 686 = 4 ticks, Garrote 678 = 3 ticks, Eviscerate 224")
+    r.expect(f"{M}.DMRatio() < 3 and {M}.Store().white.dps < 110 and {LAST}.session == '76 s: a running total: the fight is the difference'",
+             "nothing learned is out of range; the fight says how its session was read")
+    # The meter back to one session a fight: taken as it is.
+    fight(r, "{ [1325758] = 900, [6603] = 1400, [11275] = 686 }", 14)
+    r.expect(f"{LAST}.meter == 900 and " + session("the fight's own"), "a session as long as the fight is that fight's own")
+    # A longer session that does not hold what was there before: not this fight alone, nothing learned.
+    r.do(f"WAS = {M}.Store().white.dps; N = #{M}.Store().dmlog")
+    fight(r, "{ [1325758] = 800, [6603] = 9000 }", 300)
+    r.expect(f"{M}.Store().white.dps == WAS and #{M}.Store().dmlog == N + 1 and {LAST}.meter == nil and {LAST}.skipped == 'meter: session longer than the fight' and "
+             + session("longer than the fight: not learned"), "a longer session that is not a running total: nothing learned, the fight kept with the reason")
+    # The session not written yet after the fight: read again, then given up.
+    r.do(f"WAS = {M}.Store().white.dps")
+    fight(r, "{ [1325758] = 800, [6603] = 9000 }", 300)
+    r.do("Advance(12)")
+    r.expect(f"{M}.Store().white.dps == WAS and {LAST}.skipped == 'meter: unchanged since before the fight'", "a session unchanged since before the fight teaches nothing")
+    # A fight left unread (back in combat at once): the next difference would be two fights.
+    r = Run("compteur cumulé, combat non lu")
+    r.do(DESCS + f"METER.spells = {EVE}; METER.secs = 44\n" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do(FIGHT)
+    r.do(f"Advance(14); METER.hidden = true; METER.spells = {AM1}; METER.secs = 58; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(0.2)")
+    r.do("METER.hidden = false")
+    fight(r, AM2, 76, length=18)
+    r.expect(f"{LAST}.meter == nil and " + session("longer than the fight: not learned"), "the fight before went unread: the difference is not learned")
+    # What was learned before 1.5.1 starts again, once.
+    r = Run("apprentissages repris")
+    r.do("NightbladeDB = { killModel = { execRatios = { [11300] = { ratio = 0.939, weight = 11 } }, hitAvg = { [16511] = { avg = 707, n = 2 } }, "
+         "white = { dps = 216.9, weight = 31 }, dmRatio = { ratio = 1.148, weight = 4, v = 3 }, stats = { ap = 714, crit = 18.75 }, dmlog = { { v = '1.5.0' } } } }" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"(function() local s = {M}.Store() return next(s.execRatios) == nil and (s.hitAvg == nil or next(s.hitAvg) == nil) and s.white == nil "
+             "and s.dmRatio == nil and s.learnedV == 2 and s.relearnFrom == RH.VERSION and type(s.stats) == 'table' and #s.dmlog == 1 end)()",
+             "averages and ratios learned from the meter start again; the stats and the fights kept stay")
+    r.do(f"{M}.Store().white = {{ dps = 95, weight = 14 }}")
+    r.expect(f"{M}.Store().white.dps == 95", "once only")
+
     # 1.4.5, from a real journal: the game reloaded 3 s after a fight, the burst left without its meter total.
     r = run("marque lue au rechargement")
     cast(r, 11275)
@@ -3576,7 +3638,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.5.0" not in read("Nightblade.toc"):
+    if "## Version: 1.5.1" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

@@ -707,6 +707,11 @@ C_DamageMeter = {
         for id, amount in pairs(METER.spells) do list[#list + 1] = { spellID = id, totalAmount = amount } end
         return { combatSpells = list }
     end,
+    -- The session's length: unknown unless a scenario sets METER.secs.
+    GetSessionDurationSeconds = function(session)
+        if inCombat or METER.hidden then return MakeSecret(0) end
+        return METER.secs
+    end,
 }
 function GetCritChance() return S(STATE.crit or 0) end
 function UnitAttackPower(unit) return S(STATE.ap or 0), S(STATE.apBuff or 0), S(0) end

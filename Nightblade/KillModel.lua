@@ -1143,6 +1143,8 @@ function M.LogFight(totals, duration, dm, bleeds, why)
     local grouped = Call(IsInGroup)
     if not IsSecret(grouped) and grouped then e.group = true end
     e.ap, e.crit = M.Stats()             -- after the fight (the cast's own are on each burst)
+    e.session = M.meterSaid              -- 1.5.1: how the meter's session was read
+    M.meterSaid = nil
     if totals then
         local ids, total = {}, 0
         for _, id in ipairs(ns.SPELLS.deathmark.ids) do ids[id] = true end
@@ -1259,6 +1261,18 @@ local function store()
     local db = NightbladeDB
     if type(db.killModel) ~= "table" then db.killModel = {} end
     if type(db.killModel.execRatios) ~= "table" then db.killModel.execRatios = {} end
+    -- 1.5.1: what was learned up to 1.5.0 may come from a meter session
+    -- holding several fights (see M.MeterTotals): the averages and ratios
+    -- learned from the meter start again, once. A fight or two bring them
+    -- back.
+    local m = db.killModel
+    if m.learnedV ~= 2 then
+        if m.learnedV == nil and (m.hitAvg or m.white or m.dmRatio or next(m.execRatios)) then
+            m.execRatios, m.hitAvg, m.white, m.dmRatio = {}, nil, nil, nil
+            m.relearnFrom = ns.VERSION
+        end
+        m.learnedV = 2
+    end
     return db.killModel
 end
 M.Store = store
@@ -1317,7 +1331,9 @@ function M.TallyEvis(id, cp)
 end
 
 -- Core/Meter.lua: the player's per-spell damage once the fight is over.
-function M.MeterTotals(final)
+-- The meter's "current" session as it stands: the totals per spell, and how
+-- long the session is when the client says (nil otherwise).
+function M.MeterRaw(final)
     local DM = C_DamageMeter
     if type(DM) ~= "table" or type(DM.GetCombatSessionSourceFromType) ~= "function" then return nil, "no meter" end
     if type(DM.IsDamageMeterAvailable) == "function" then
@@ -1346,7 +1362,113 @@ function M.MeterTotals(final)
         end
     end
     if not final and next(out) == nil then return nil, "wait" end
-    return out
+    local secs
+    if type(DM.GetSessionDurationSeconds) == "function" then
+        local okD, d = pcall(DM.GetSessionDurationSeconds, sessions.Current or 1)
+        if okD and not IsSecret(d) and type(d) == "number" and d > 0 then secs = d end
+    end
+    return out, nil, secs
+end
+
+---------------------------------------------------------------------------
+-- 1.5.1, the meter's "current" session is not always one fight. A real
+-- journal (2026-12-22, first fights after a login): the session still held
+-- the last fight of the evening before, and every new fight was added to it
+-- (Death Mark 2401, then 4326, then 5166; Rupture 2114, 2971, 3657: the
+-- differences are whole ticks, 857 = 5 x 171.4 and 686 = 4 x 171.5). Read
+-- as one fight, that taught 217 damage a second of white swings for about
+-- 95, 707 a Hemorrhage for about 270, and a burst ratio of 1.86. So:
+--   - what the meter showed before the fight is kept (read out of combat:
+--     at login, after each fight; the last reading stands when a fight
+--     starts);
+--   - a session about as long as the fight is that fight's own, as before;
+--   - a session clearly longer that still holds every row it showed before
+--     the fight is a running total: the fight is the difference (unless the
+--     fight before went unread: the difference would be two fights);
+--   - a longer session that is not such a total is not this fight alone:
+--     nothing is learned from it;
+--   - a session that has not changed since before the fight has not been
+--     written yet: read again.
+-- The session's length comes from the client; where it cannot be read the
+-- totals are taken as they are, as before (the journal says so).
+---------------------------------------------------------------------------
+M.METER = { slack = 1.5, margin = 3 }      -- "about as long": up to fight x slack + margin seconds
+local meterLast, meterBase, meterNoted
+local meterFight = {}
+
+local function noteMeter()
+    if ns.InCombat() then return end
+    local totals, _, secs = M.MeterRaw(true)
+    if totals then meterLast = { totals = totals, secs = secs, at = GetTime() } end
+end
+M.NoteMeter = noteMeter
+local function noteLater()
+    if not (C_Timer and C_Timer.After) then return end
+    for _, delay in ipairs({ 1, 3, 6 }) do C_Timer.After(delay, noteMeter) end
+end
+ns.On("PLAYER_REGEN_DISABLED", function()
+    noteMeter()
+    -- The fight before ended and the meter was not read since: what is
+    -- kept is older than that fight.
+    local stale = meterFight.stop ~= nil and not (meterLast and meterLast.at >= meterFight.stop)
+    meterBase, meterNoted = meterLast, nil
+    if meterBase then meterBase.stale = stale or nil end
+    meterFight.start, meterFight.stop = GetTime(), nil
+end)
+ns.On("PLAYER_REGEN_ENABLED", function() meterFight.stop = GetTime() noteLater() end)
+ns.On("PLAYER_ENTERING_WORLD", function() noteMeter() noteLater() end)
+
+local function sameTotals(a, b)
+    for id, v in pairs(a) do if b[id] ~= v then return false end end
+    for id, v in pairs(b) do if a[id] ~= v then return false end end
+    return true
+end
+local function holds(totals, base)
+    for id, v in pairs(base) do if (totals[id] or 0) < v then return false end end
+    return true
+end
+
+function M.MeterTotals(final)
+    local raw, why, secs = M.MeterRaw(final)
+    if not raw then return nil, why end
+    local base = meterBase
+    local fight = meterFight.start and ((meterFight.stop or GetTime()) - meterFight.start) or nil
+    local function note(what, extra)
+        if meterNoted == what then return end
+        meterNoted = what
+        local e = { session = secs and math.floor(secs + 0.5) or "length not read", fight = fight and math.floor(fight + 0.5) or "?",
+                    before = base and base.secs and math.floor(base.secs + 0.5) or nil, what = what }
+        for k, v in pairs(extra or {}) do e[k] = v end
+        M.meterSaid = tostring(e.session) .. " s: " .. what      -- kept with the fight (M.LogFight)
+        diag("meter session", e)
+    end
+    if not ns.InCombat() then meterLast = { totals = raw, secs = secs, at = GetTime() } end
+    if not (secs and fight) then
+        note("taken as it is")
+        return raw
+    end
+    local room = fight * M.METER.slack + M.METER.margin
+    if base and base.secs and secs == base.secs and next(raw) and sameTotals(raw, base.totals) then
+        if not final then return nil, "wait" end
+        note("unchanged since before the fight")
+        return nil, "unchanged since before the fight"
+    end
+    if secs <= room then
+        note("the fight's own")
+        return raw
+    end
+    if base and not base.stale and holds(raw, base.totals) then
+        local out, n = {}, 0
+        for id, amount in pairs(raw) do
+            local d = amount - (base.totals[id] or 0)
+            if d > 0 then out[id] = d n = n + 1 end
+        end
+        note("a running total: the fight is the difference", { rows = n })
+        if n == 0 and not final then return nil, "wait" end
+        return out
+    end
+    note("longer than the fight: not learned")
+    return nil, "session longer than the fight"
 end
 
 function M.Learn(totals, counted)
