@@ -464,6 +464,24 @@ function F.MarkHit(now, amount, crit)
     return plain or burst
 end
 
+-- 1.9.5: a shot of the ranged weapon. The player saw no number for it: the
+-- journal (diag.floatLog) showed Shoot Crossbow (7919) cast and the hits
+-- after it drawn as anybody's, small and grey in a group, plain white alone.
+-- The bolt flies: the first Physical hit within F.SHOT_AFTER of the cast,
+-- that is no tick of our bleeds nor a mark's burst, takes the shot's icon.
+-- Only 7919 was read in game; the others are the same spell for the other
+-- weapons, by their usual ids (the meter files them under Auto Shot, 75).
+F.SHOTS = { [7919] = true, [7918] = true, [2480] = true, [3018] = true, [2764] = true, [75] = true }
+F.SHOT_AFTER = 1.2
+local lastShot
+local function shot(now)
+    if lastShot and now - lastShot.at <= F.SHOT_AFTER and not F.BleedTick(now) and not F.MarkBurst(now) then
+        local id = lastShot.id
+        lastShot = nil
+        return id
+    end
+end
+
 -- A fresh strike of ours, used once.
 local function strike(now)
     if lastCast and not lastCast.used and now - lastCast.at <= F.AFTER then
@@ -493,6 +511,7 @@ local function onCombat(action, flag, amount, school)
     if action ~= "WOUND" then return end
     local crit = flag == "CRITICAL"
     local id = strike(now)
+    if not id and school == 1 then id = shot(now) end
     if id then return F.Spawn(crit and "crit" or "hit", amount, nil, id, nil, some) end
     if school == 1 then
         -- The burst has its own style, crit or not, so that it reads as one
@@ -544,6 +563,7 @@ function F.OnCast(spellID)
         -- (1.9.4: only a spell the addon does not know: Garrote, Rupture
         -- and the mark had filled the journal in one fight)
         if id and not key then otherCast = { id = id, at = GetTime() } end
+        if id and F.SHOTS[id] then lastShot = { id = id, at = GetTime() } end
         return
     end
     local now = GetTime()

@@ -2159,7 +2159,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.4'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.5'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -3538,6 +3538,14 @@ def combat_log_probe_runs():
     r.expect(f"(function() local e = {CL}.events.CHAT_MSG_SPELL_SELF_DAMAGE return e.n == 5 and #e.first == 3 and e.first[1].combat == true "
              "and e.first[1].a1 == 'string=Votre Hémorragie touche pour 300.' and e.first[1].a2 == 'string secret' end)()",
              "an old chat event that fires: counted, its first ones kept")
+    r.do("ChatFrame2.GetNumMessages = function() return 9 end; ChatFrame2.GetMessageInfo = function(_, i) if i == 9 then return MakeSecret('x') end return 'ligne ' .. i end\n"
+         "CombatLogGetNumEntries = function() return 4 end; C_CombatLog = { IsEnabled = function() end, GetEntry = function() end }")
+    r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
+    r.expect(f"(function() local e = {CL}.reads[1] return #{CL}.reads == 1 and e.fns == 'NI-' and e.n == 'number=9' and #e.lines == 6 and e.lines[1] == 'string=ligne 4' "
+             "and e.lines[6] == 'string secret' and e.globals == 'CombatLogGetNumEntries' and e.cCombatLog == 'GetEntry IsEnabled' and e.entries == 'number=4' end)()",
+             "1.9.5 after a fight: the window's last lines read back, the log's own functions listed")
+    r.do("for i = 1, 5 do Fire('PLAYER_REGEN_ENABLED'); Advance(1.2) end")
+    r.expect(f"#{CL}.reads == 3", "three readings kept, no more")
     r = Run("sonde du journal de combat, rien", lang="en")
     r.do(LOGIN)
     r.expect(f"{CL}.chatHook == 'no combat log window' and {CL}.fn == false and #{CL}.windows == 0 and {CL}.groups == nil", "a client without them: said so")
@@ -4044,12 +4052,21 @@ def float_runs():
     r.expect("NightbladeDB.diag.floatLog == nil", "1.9.4 after a Garrote (a spell the addon knows): nothing noted either")
     r.do('Advance(5)')
     r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 2764); Advance(0.8); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(60), 1)')
-    r.expect("#NightbladeDB.diag.floatLog == 1 and NightbladeDB.diag.floatLog[1].cast == 2764 and NightbladeDB.diag.floatLog[1].drawn == 'white' "
-             "and NightbladeDB.diag.floatLog[1].action == 'WOUND' and NightbladeDB.diag.floatLog[1].school == 1", "after a throw: the hit and what was drawn")
+    r.expect("#NightbladeDB.diag.floatLog == 1 and NightbladeDB.diag.floatLog[1].cast == 2764 and NightbladeDB.diag.floatLog[1].drawn == 'hit' "
+             "and NightbladeDB.diag.floatLog[1].action == 'WOUND' and NightbladeDB.diag.floatLog[1].school == 1", "after a throw: the hit and what was drawn (1.9.5: the throw itself)")
     r.do('Advance(5); inCombat = false; Fire("UNIT_COMBAT", "target", MakeSecret("WOUND"), "", MakeSecret(60), 1)')
     r.expect("#NightbladeDB.diag.floatLog == 2 and NightbladeDB.diag.floatLog[2].drawn == 'nothing' and NightbladeDB.diag.floatLog[2].action == 'secret' "
              "and NightbladeDB.diag.floatLog[2].cast == nil", "outside a fight: noted too, a hidden action said so")
     r.do('inCombat = true')
+    # 1.9.5, from the journal: a shot of the crossbow was drawn as anybody's hit. The first Physical hit after it is the shot.
+    r.do('Advance(3); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 7919); Advance(0.3); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(80), 8)')
+    r.expect(f"{last}.tex ~= RH.SpellTexture(7919)", "a Nature hit after the shot: not the bolt")
+    r.do('Advance(0.3); Fire("UNIT_COMBAT", "target", "WOUND", "CRITICAL", MakeSecret(250), 1)')
+    r.expect(f"{last}.kind == 'crit' and {last}.tex == RH.SpellTexture(7919)", "the first Physical hit within 1.2 s: the shot, with its icon")
+    r.do('Advance(0.2); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(60), 1)')
+    r.expect(f"{last}.tex == nil", "the next hit is a plain one again")
+    r.do('Advance(3); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 7919); Advance(1.5); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(60), 1)')
+    r.expect(f"{last}.tex == nil", "a hit 1.5 s after the shot: too late to be it")
     # Everything fades out and the driver stops.
     r.do("Advance(2.5)")
     r.expect(f"#{FT}.live == 0 and not {FT}.driver.shown and #{FT}.pool == {FT}.MAX", "entries fade out and return to the pool")
@@ -4692,7 +4709,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.9.4" not in read("Nightblade.toc"):
+    if "## Version: 1.9.5" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

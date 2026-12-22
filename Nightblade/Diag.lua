@@ -698,6 +698,13 @@ end
 -- (the six kept were crafts). 1.9.4 asks the rest: are the lines of a fight
 -- readable, which carry a number, which chat events of the first clients
 -- (CHAT_MSG_COMBAT_*, CHAT_MSG_SPELL_*) exist here and what they carry.
+-- 1.9.4 read in game: none of those chat events exists, the window only
+-- listens to crafts, experience and the like, and no line came through its
+-- AddMessage in a session of fights: the game draws its combat lines
+-- another way. 1.9.5 asks the last thing left: can the lines the window
+-- holds be read back after a fight (GetNumMessages / GetMessageInfo), and
+-- do the functions the game's own log is refilled with exist
+-- (CombatLogGetNumEntries, C_CombatLog).
 -- Nothing reads it back.
 ---------------------------------------------------------------------------
 D.COMBATLOG = { samples = 8, perEvent = 3, events = {
@@ -762,4 +769,41 @@ ns.Listen("BUILT", function()
         end
     end)
     r.chatHook = ok and "hooked" or "refused"
+end)
+
+-- 1.9.5: what the combat log window holds, read after a fight.
+D.COMBATLOG.reads, D.COMBATLOG.lines = 3, 6
+function D.ReadCombatWindow(why)
+    local r = logRoot()
+    if not r then return end
+    r.reads = r.reads or {}
+    if #r.reads >= D.COMBATLOG.reads then return end
+    local frame = ChatFrame2
+    local e = { t = since(), why = why, combat = inCombat(), same = COMBATLOG ~= nil and COMBATLOG == frame or nil, lines = {} }
+    if typeOf(frame) == "table" then
+        e.fns = (exists(frame.GetNumMessages) and "N" or "-") .. (exists(frame.GetMessageInfo) and "I" or "-") .. (exists(frame.GetNumVisibleLines) and "V" or "-")
+        local n = exists(frame.GetNumMessages) and Call(frame.GetNumMessages, frame) or nil
+        e.n = Field(n)
+        n = (not IsSecret(n) and typeOf(n) == "number") and n or 0
+        if exists(frame.GetMessageInfo) then
+            for i = math.max(1, n - D.COMBATLOG.lines + 1), n do e.lines[#e.lines + 1] = Field(Call(frame.GetMessageInfo, frame, i)) end
+        end
+    end
+    local names = {}
+    for _, name in ipairs({ "CombatLogGetNumEntries", "CombatLogSetCurrentEntry", "CombatLogGetCurrentEntry", "CombatLogAdvanceEntry",
+                            "CombatLogResetFilter", "CombatLogAddFilter", "CombatLog_OnEvent", "Blizzard_CombatLog_Refilter" }) do
+        if exists(_G[name]) then names[#names + 1] = name end
+    end
+    e.globals = table.concat(names, " ")
+    if typeOf(C_CombatLog) == "table" then
+        local keys = {}
+        for k in pairs(C_CombatLog) do if typeOf(k) == "string" and #keys < 40 then keys[#keys + 1] = k end end
+        table.sort(keys)
+        e.cCombatLog = table.concat(keys, " ")
+    end
+    if exists(CombatLogGetNumEntries) then e.entries = Field(Call(CombatLogGetNumEntries)) end
+    r.reads[#r.reads + 1] = e
+end
+ns.On("PLAYER_REGEN_ENABLED", function()
+    if C_Timer and C_Timer.After then C_Timer.After(1, function() D.ReadCombatWindow("after a fight") end) else D.ReadCombatWindow("fight over") end
 end)
