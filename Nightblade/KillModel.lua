@@ -470,6 +470,7 @@ function M.OnCast(key, spellID, cp)
         end
         return
     end
+    if key == "deathmark" or key == "rupture" or key == "garrote" then M.RecordTarget(spellID, guid) end
     if key == "deathmark" then
         local text = description(spellID)
         local caps, pcts = M.ParseDeathMark(text)
@@ -734,14 +735,14 @@ end
 --   casts:  "<ms>:<spell id>[:<combo points spent>]"
 -- ms from the first line of the fight. Nothing reads them back.
 ---------------------------------------------------------------------------
-M.REC = { lines = 200, fights = 40, idle = 20 }
+M.REC = { lines = 200, fights = 40, idle = 20, targets = 40 }
 local REC_ACT = { WOUND = "W", ABSORB = "A", MISS = "M", DODGE = "D", PARRY = "P", BLOCK = "B" }
 local REC_FLAG = { CRITICAL = "!", ABSORB = "a", BLOCK = "b", RESIST = "r", GLANCING = "g", CRUSHING = "c" }
-local rec = { events = {}, casts = {} }
+local rec = { events = {}, casts = {}, targets = {}, ids = {} }
 local function recMs()
     local now = GetTime()
     -- Lines left by a cast long before the fight (a stealth opener given up) go.
-    if rec.t0 and not ns.InCombat() and now - rec.last > M.REC.idle then rec.t0, rec.events, rec.casts = nil, {}, {} end
+    if rec.t0 and not ns.InCombat() and now - rec.last > M.REC.idle then rec.t0, rec.events, rec.casts, rec.targets, rec.ids = nil, {}, {}, {}, {} end
     if not rec.t0 then rec.t0 = now end
     rec.last = now
     return math.floor((now - rec.t0) * 1000 + 0.5)
@@ -778,11 +779,29 @@ function M.RecordCast(id, cp)
     if #rec.casts >= M.REC.lines then return end
     rec.casts[#rec.casts + 1] = recMs() .. ":" .. id .. (cp and (":" .. cp) or "")
 end
+-- 1.9.8, journal only: which target a bleed and a mark went on. Twice a
+-- mark's burst counted no bleed 1.7 s after a Garrote (real burst 1.5 and
+-- 2.4 times the estimate): another target, or the same one under another
+-- id? "<ms>:<spell>:<kind><n>@<target changes>", n numbering the fight's
+-- ids in the order met, kind g (guid), p (nameplate) or t (neither).
+function M.RecordTarget(id, guid)
+    if type(guid) ~= "string" or #rec.targets >= M.REC.targets then return end
+    local ms = recMs()
+    local n = rec.ids[guid]
+    if not n then
+        n = 0
+        for _ in pairs(rec.ids) do n = n + 1 end
+        n = n + 1
+        rec.ids[guid] = n
+    end
+    local kind = guid:find("^plate:") and "p" or guid:find("^target:") and "t" or "g"
+    rec.targets[#rec.targets + 1] = ms .. ":" .. id .. ":" .. kind .. n .. "@" .. (K.stand and K.stand.n or "?")
+end
 -- The fight's lines, handed over when it ends.
 function M.TakeRecord()
     local out = rec
     out.stop = rec.t0 and math.floor((GetTime() - rec.t0) * 1000 + 0.5) or nil
-    rec = { events = {}, casts = {} }
+    rec = { events = {}, casts = {}, targets = {}, ids = {} }
     return out
 end
 
@@ -1512,10 +1531,11 @@ function M.LogFight(totals, duration, dm, bleeds, why)
     -- 1.5.3: the fight's hits and casts (the last M.REC.fights fights only: they are long).
     if dm.rec then
         e.events, e.casts, e.recEnd = table.concat(dm.rec.events, " "), table.concat(dm.rec.casts, " "), dm.rec.stop
+        if dm.rec.targets and #dm.rec.targets > 0 then e.targets = table.concat(dm.rec.targets, " ") end
     end
     s.dmlog[#s.dmlog + 1] = e
     local old = s.dmlog[#s.dmlog - M.REC.fights]
-    if old then old.events, old.casts = nil, nil end
+    if old then old.events, old.casts, old.targets = nil, nil, nil end
     while #s.dmlog > M.DMLOG.keep do table.remove(s.dmlog, 1) end
 end
 

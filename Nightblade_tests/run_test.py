@@ -2159,7 +2159,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.7'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.8'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -2837,6 +2837,7 @@ def parity_runs():
     r.do("Advance(0.5); Fire('UNIT_COMBAT', 'target', 'MISS', '', MakeSecret(0), 1); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(40), 8)")
     r.do("Fire('UNIT_COMBAT', 'target', 'WOUND', MakeSecret('CRITICAL'), MakeSecret(40), MakeSecret(1))")
     r.do("Advance(5); METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
+    r.expect(f"{LAST}.targets == '0:11275:g1@1 200:1325758:g1@1'", "1.9.8 the target of the bleed and of the mark: the same id, the same count of target changes")
     r.expect(f"{LAST}.casts == '0:11275:5 200:1325758:5' and {LAST}.events == '2000W1! 2500M1 2500W8 2500Ws?' and {LAST}.recEnd == 7500",
              "the casts with the points spent, each hit with its time, action, school and critical flag (hidden ones marked), the fight's end")
     r.do(FIGHT)
@@ -3518,41 +3519,20 @@ STATE.desc = { [20577] = "Lorsqu'il est activé, régénère 7% du total des poi
     r.check()
 
 def combat_log_probe_runs():
-    """1.9.4, journal only: is the game's combat log given to addons (the lines of its window in a fight, the first clients' chat events)?"""
-    CL = "NightbladeDB.diag.combatLog"
-    r = Run("sonde du journal de combat", lang="en")
-    r.do("ChatFrame2 = { AddMessage = function() end }\n"
-         "GetChatWindowInfo = function(i) if i == 1 then return 'General' elseif i == 2 then return 'Journal de combat' end return '' end\n"
-         "GetChatWindowMessages = function(i) return 'COMBAT_MISC_INFO', 'TRADESKILLS' end\n" + LOGIN)
-    r.expect(f"{CL}.chatHook == 'hooked' and {CL}.fn == false and {CL}.windows[2] == '2=Journal de combat' and {CL}.groups == 'COMBAT_MISC_INFO TRADESKILLS'",
-             "the window's lines are hooked; the windows by name, what the combat log window listens to")
-    r.expect(f"type({CL}.events.CHAT_MSG_SPELL_SELF_DAMAGE) == 'table' and {CL}.events.CHAT_MSG_SPELL_SELF_DAMAGE.n == 0", "the old chat events are asked for")
-    r.do("ChatFrame2:AddMessage('Untel crée Barre de thorium 2.')")
-    r.expect(f"{CL}.chat == 1 and {CL}.chatFight == 0 and #{CL}.fight == 0 and #{CL}.numbers == 0", "a line outside a fight: counted, not kept")
-    r.do("inCombat = true; Fire('PLAYER_REGEN_DISABLED')")
-    r.do("ChatFrame2:AddMessage('Votre Rupture inflige 131 points.'); ChatFrame2:AddMessage(MakeSecret('caché')); ChatFrame2:AddMessage('Vous mourez.')")
-    r.expect(f"{CL}.chat == 4 and {CL}.chatFight == 3 and {CL}.chatHidden == 1 and #{CL}.fight == 3 and {CL}.fight[2].text == 'string secret'",
-             "the lines of a fight: counted, the first ones kept, a hidden one said so")
-    r.expect(f"#{CL}.numbers == 1 and {CL}.numbers[1].text == 'string=Votre Rupture inflige 131 points.'", "the readable lines with a number are kept apart")
-    r.do("Advance(0.25); Fire('UNIT_COMBAT', 'target', 'WOUND', 'CRITICAL', MakeSecret(300), 1); Fire('UNIT_COMBAT', 'player', 'WOUND', '', MakeSecret(50), 1)")
-    r.do("Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 16511); ChatFrame2:AddMessage('|Ky1|k', 1, 0.5, 0.25)")
-    r.expect(f"(function() local t = {CL}.trace return #t == 7 and t[1] == 'L 0 nil nil nil' and t[4] == 'T 250 WOUND CRITICAL 1' and t[5] == 'P 250 WOUND' "
-             "and t[6] == 'C 250 16511' and t[7] == 'L 250 1 0.5 0.25' end)()", "1.9.6 the trace of a fight: lines, hits and casts with their time")
-    r.do("for i = 1, 5 do Fire('CHAT_MSG_SPELL_SELF_DAMAGE', 'Votre Hémorragie touche pour 300.', MakeSecret('x')) end")
-    r.expect(f"(function() local e = {CL}.events.CHAT_MSG_SPELL_SELF_DAMAGE return e.n == 5 and #e.first == 3 and e.first[1].combat == true "
-             "and e.first[1].a1 == 'string=Votre Hémorragie touche pour 300.' and e.first[1].a2 == 'string secret' end)()",
-             "an old chat event that fires: counted, its first ones kept")
-    r.do("ChatFrame2.GetNumMessages = function() return 9 end; ChatFrame2.GetMessageInfo = function(_, i) if i == 9 then return MakeSecret('x') end return 'ligne ' .. i end\n"
-         "CombatLogGetNumEntries = function() return 4 end; C_CombatLog = { IsEnabled = function() end, GetEntry = function() end }")
-    r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
-    r.expect(f"(function() local e = {CL}.reads[1] return #{CL}.reads == 1 and e.fns == 'NI-' and e.n == 'number=9' and #e.lines == 6 and e.lines[1] == 'string=ligne 4' "
-             "and e.lines[6] == 'string secret' and e.globals == 'CombatLogGetNumEntries' and e.cCombatLog == 'GetEntry IsEnabled' and e.entries == 'number=4' end)()",
-             "1.9.5 after a fight: the window's last lines read back, the log's own functions listed")
-    r.do("for i = 1, 5 do Fire('PLAYER_REGEN_ENABLED'); Advance(1.2) end")
-    r.expect(f"#{CL}.reads == 3", "three readings kept, no more")
-    r = Run("sonde du journal de combat, rien", lang="en")
-    r.do(LOGIN)
-    r.expect(f"{CL}.chatHook == 'no combat log window' and {CL}.fn == false and #{CL}.windows == 0 and {CL}.groups == nil", "a client without them: said so")
+    """1.9.8: the combat log probe is gone (its two event registrations were forbidden actions, a Blizzard error at each login)."""
+    r = Run("journal de combat, sonde retirée", lang="en")
+    r.do("ChatFrame2 = { AddMessage = function() end }; CLHOOKS = 0; local h = hooksecurefunc; hooksecurefunc = function(a, b, ...) if a == ChatFrame2 then CLHOOKS = CLHOOKS + 1 end return h(a, b, ...) end" + LOGIN)
+    r.do("STATE.combat = true; Fire('PLAYER_REGEN_DISABLED'); Advance(1); STATE.combat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(2)")
+    r.expect("NightbladeDB.diag.combatLog == nil and CLHOOKS == 0", "no journal of the combat log, no hook on its window")
+    r.check()
+    for root, _, files in os.walk(ADDON):
+        for f in files:
+            if f.endswith(".lua"):
+                for n, line in enumerate(open(os.path.join(root, f), encoding="utf-8"), 1):
+                    code = line.split("--", 1)[0]
+                    if "COMBAT_LOG_EVENT" in code:
+                        print(f"[journal de combat] FAILED: {f}:{n} names COMBAT_LOG_EVENT in code (registering it is a forbidden action)")
+                        sys.exit(1)
 
 
 def spellbook_probe_runs():
@@ -4713,7 +4693,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.9.7" not in read("Nightblade.toc"):
+    if "## Version: 1.9.8" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
