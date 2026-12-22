@@ -177,11 +177,25 @@ Since 1.5.3 each fight kept in `dmlog` holds every hit the target took
   tell which). The third is the tick that left no hit. A swing in a tick's
   window, one of the two critical, happened once more without changing a
   total.
-- A burst rebuilt from the hits (strikes and swings at their meter average,
-  doubled when critical; ticks doubled for the mark) is off by 4.5 % on
-  average (-8 to +16 %), where the estimate of 1.5.3 was off by 14 %
-  (-39 to +15 %). The largest gap of that estimate was a critical
-  Eviscerate in the window. Not built into the addon yet.
+- A tick dealt before a Hemorrhage is cast does not take its bonus. In all
+  six fights the Hemorrhage came about a second after the mark: up to 1.5.4
+  the model counted the ticks before it with the bonus once it was cast, and
+  the learned burst ratio (0.92 to 0.98) made up for it.
+
+Built into the addon in 1.6.0 (`KillModel.lua`, `M.Settle`), alone only (in a
+group the hits on the target are everybody's and the averages are kept): a
+strike in the mark counts its plain hit, twice when critical, nothing when
+avoided; a tick already dealt counts as it was dealt, the share of critical
+hits in its window when several hits fall there; the burst is told apart;
+Eviscerate's ratio and each strike's plain hit are learned on the hits seen.
+White swings stay at their damage per second (main and off hand cannot be
+told apart). The six fights replayed in the test bench one after the other,
+each learning from those before (`Nightblade_tests/fights_2026_12_22.json`):
+-1, -3, 0, +9, -21, +9 % (7 % on average) where the game's estimates had
+been -5, +1, -19, +5, -39, +15 % (14 %). The +9 % of the fourth is the
+replay's own (the auto attack stopped for a while in game, which the record
+does not hold); the -21 % of the fifth is an Eviscerate ratio learned too low
+before, which that fight sets right.
 
 How to measure: Nightblade keeps every fight with a Death Mark in
 `NightbladeDB.killModel.dmlog` (saved variables, written at logout or

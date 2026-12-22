@@ -138,7 +138,9 @@ function M.Factor(guid, key, at)
     if not amps then return 1 end
     local f = 1
     for _, a in pairs(amps) do
-        if at <= a.expiresAt and a.affects[key] then f = f * a.factor end
+        -- 1.6.0: nor before its cast (a tick of the mark dealt before the
+        -- Hemorrhage was counted with it once the Hemorrhage came).
+        if at <= a.expiresAt and (not a.from or at >= a.from) and a.affects[key] then f = f * a.factor end
     end
     return f
 end
@@ -443,7 +445,9 @@ local function castAmp(guid, slot, factor, duration, affects)
     local now = GetTime()
     M.amps[guid] = M.amps[guid] or {}
     local previous = M.amps[guid][slot]
-    local amp = { factor = factor, affects = affects, appliedAt = now, expiresAt = now + duration }
+    -- from: since when it holds without a gap (a refresh keeps the first cast's time).
+    local from = (previous and previous.expiresAt >= now) and (previous.from or previous.appliedAt) or now
+    local amp = { factor = factor, affects = affects, appliedAt = now, from = from, expiresAt = now + duration }
     M.amps[guid][slot] = amp
     lastAmp = { guid = guid, slot = slot, amp = amp, previous = previous, at = now }
     diag("amp", { amp = slot, factor = factor, dur = duration })
@@ -528,13 +532,14 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     local Rot = ns.modules.Rotation
     local cp = Rot and Rot.CPSpent and Rot.CPSpent() or nil
     M.RecordCast(id, cp)
-    if M.DIRECT[key] or key == "evis" then M.OnDirect(key, id, cp) end
+    local strike
+    if M.DIRECT[key] or key == "evis" then strike = M.OnDirect(key, id, cp) end
     if key == "rupture" or key == "garrote" or key == "hemo" or key == "kidney" or key == "deathmark" then
         M.OnCast(key, id, cp)
         if K.Update then K.Update() end
         if ns.modules.Parity then ns.modules.Parity.OnBleedCast(key, cp) end
     elseif key == "evis" then
-        M.TallyEvis(id, cp)
+        M.TallyEvis(id, cp, strike)
     end
 end, "player")
 
@@ -548,7 +553,7 @@ ns.On("NAME_PLATE_UNIT_REMOVED", function(_, token)
     -- had two bursts for one estimate).
     local mark = M.marks[k]
     if mark and GetTime() >= mark.expiresAt then M.FinishMark(k, "plate removed after the burst") end
-    M.dots[k], M.amps[k], M.marks[k] = nil, nil, nil
+    M.dots[k], M.amps[k], M.marks[k], M.hitlog[k] = nil, nil, nil, nil
 end)
 
 -- The burst lands when the mark ends: the first change of the target's
@@ -756,8 +761,142 @@ function M.TakeRecord()
     return out
 end
 
+---------------------------------------------------------------------------
+-- 1.6.0: the mark's estimate built on the hits seen. Six solo fights
+-- recorded hit by hit (2026-12-22, tools/spell_specs.md) showed what the
+-- game's events give, though they name neither spell nor source:
+--   - a strike's hit comes in the frame of its cast: its critical flag (or
+--     its miss) is the strike's own;
+--   - a bleed's tick lands within 100 ms of its schedule (cast + k x
+--     interval): the hits in that window say whether it was critical. With
+--     several hits there (a swing, the other bleed's tick), the time cannot
+--     tell which is which: the tick takes their share of critical hits;
+--   - the burst is the hit closest to the mark's end: never a tick.
+-- So a strike in the mark counts its plain value, twice when critical,
+-- nothing when avoided (it counted an average: a critical Eviscerate left a
+-- burst 39 % under), and a tick already dealt counts as it was dealt. What
+-- is still to come keeps the averages. Replayed on the six fights, the
+-- final estimate is off by 5 % on average where it was off by 14 %.
+-- Alone only: in a group the hits on the target are everybody's, and the
+-- averages are kept (M.Solo).
+---------------------------------------------------------------------------
+M.HITLOG = { strike = 0.06, tick = 0.13, burst = 0.15, keep = 30 }
+M.hitlog = {}                            -- per mob: { events = {}, pending = strike }
+local fightStrikes = {}
+
+function M.Solo()
+    local grouped = Call(IsInGroup)
+    return not IsSecret(grouped) and not grouped
+end
+
+local function claim(strike, e)
+    e.use, strike.event = "strike", e
+    if not e.bad then strike.state = e.avoid and "miss" or (e.crit and "crit" or "hit") end
+end
+
+-- A hit (or an avoid) on the target, kept with its time. Not Physical:
+-- neither a strike of ours nor a bleed.
+function M.NoteHit(action, indicator, school)
+    if IsSecret(action) or not M.Solo() then return end
+    local guid = targetGuid()
+    if not guid then return end
+    action = Str(action)
+    local avoid = M.AVOID[action] and true or nil
+    if not avoid and action ~= "WOUND" and action ~= "ABSORB" then return end
+    local now = GetTime()
+    local e = { at = now, avoid = avoid }
+    if not avoid then
+        if IsSecret(school) or IsSecret(indicator) then e.bad = true
+        elseif Num(school) ~= 1 then return
+        else e.crit = Str(indicator) == "CRITICAL" end
+    end
+    local log = M.hitlog[guid]
+    if not log then log = { events = {} } M.hitlog[guid] = log end
+    local list = log.events
+    while list[1] and now - list[1].at > M.HITLOG.keep do table.remove(list, 1) end
+    list[#list + 1] = e
+    -- The first hit after a strike's cast is the strike's.
+    local s = log.pending
+    if s and not s.event and now - s.at <= M.HITLOG.strike then claim(s, e) log.pending = nil end
+end
+
+-- A strike of ours was cast: its hit follows in the same frame (the cast is
+-- announced first); M.Settle looks before the cast when nothing followed.
+function M.NoteStrike(guid, id, key)
+    if not M.Solo() then return nil end
+    local log = M.hitlog[guid]
+    if not log then log = { events = {} } M.hitlog[guid] = log end
+    local s = { at = GetTime(), id = id, key = key }
+    log.pending = s
+    if ns.InCombat() then fightStrikes[#fightStrikes + 1] = s end
+    return s
+end
+
+-- What a strike stored in a mark: as it landed once its hit is known,
+-- else the average (misses and critical hits in it).
+local function strikeValue(s)
+    if s.state and s.unit then
+        if s.state == "miss" then return 0 end
+        return s.unit * (s.state == "crit" and M.LEARN.critMult or 1)
+    end
+    return s.avg or 0
+end
+
+-- Strikes, burst and ticks whose time has come are told from the hits kept.
+-- final: the mark is over, nothing more is waited for.
+function M.Settle(guid, now, final)
+    local log = guid and M.hitlog[guid]
+    if not log then return end
+    local H = M.HITLOG
+    local s = log.pending
+    if s and (final or now - s.at > H.strike) then
+        if not s.event then
+            for i = #log.events, 1, -1 do
+                local e = log.events[i]
+                if e.at < s.at - 0.001 then break end
+                if not e.use and e.at <= s.at + 0.001 then claim(s, e) break end
+            end
+        end
+        log.pending = nil
+    end
+    local mark = M.marks[guid]
+    if mark and not mark.burstTold and (final or now >= mark.expiresAt + H.burst) then
+        local best, bestD
+        for _, e in ipairs(log.events) do
+            local d = math.abs(e.at - mark.expiresAt)
+            if not e.use and not e.avoid and d <= H.burst and (not bestD or d < bestD) then best, bestD = e, d end
+        end
+        if best then best.use = "burst" end
+        mark.burstTold = true
+    end
+    for _, dot in pairs(M.dots[guid] or {}) do
+        dot.seen = dot.seen or {}
+        local k = (dot.settled or 0) + 1
+        while true do
+            local T = dot.appliedAt + k * dot.interval
+            if T > now or T > dot.expiresAt + dot.interval / 2 then break end
+            -- A tick near the mark's end waits for the burst to be told first.
+            local closed = now >= T + H.tick and not (mark and not mark.burstTold and T + H.tick >= mark.expiresAt - H.burst)
+            if not closed and not final then break end
+            local n, crits, bad, one = 0, 0, false, nil
+            for _, e in ipairs(log.events) do
+                if not e.use and not e.avoid and math.abs(e.at - T) <= H.tick then
+                    n, one = n + 1, e
+                    if e.bad then bad = true elseif e.crit then crits = crits + 1 end
+                end
+            end
+            -- at: the hit's own time when it is alone (for Hemorrhage: a tick
+            -- in the frame of its cast takes the bonus).
+            dot.seen[k] = (n > 0 and not bad) and { mult = 1 + crits / n * (M.LEARN.critMult - 1), at = n == 1 and one.at or nil } or nil
+            if closed then dot.settled = k end
+            k = k + 1
+        end
+    end
+end
+
 ns.On("UNIT_COMBAT", function(_, unit, action, indicator, amount, school)
     M.RecordEvent(action, indicator, school)
+    M.NoteHit(action, indicator, school)
     M.MarkSeen(action, indicator, school)
     M.OnCombat(action, school)
 end, "target")
@@ -769,8 +908,11 @@ end, "target")
 -- those already due (counted only once the bleed was seen ticking) and
 -- those still to come. The window is at most a few ticks long. 1.5.0: at
 -- their average worth, critical ticks counted (their amounts are hidden).
+-- 1.6.0: a tick already dealt whose hit was seen counts as it was dealt
+-- (critical or not, M.Settle), under the amplifiers of its own time.
 local function ticksIn(dot, guid, from, to, now)
-    local tick = M.Tick(dot) * M.CritFactor()
+    local plain = M.Tick(dot)
+    local tick = plain * M.CritFactor()
     local past, future = 0, 0
     local span = math.ceil(math.max(M.DM.duration, to - from) / dot.interval) + 2
     local last = dot.expiresAt + dot.interval / 2
@@ -779,7 +921,9 @@ local function ticksIn(dot, guid, from, to, now)
         if at > dot.appliedAt and at <= last and at >= from and at <= to then
             local amount = tick * M.Factor(guid, dot.key, at)
             if at <= now then
-                if dot.ticksSeen > 0 then past = past + amount end
+                local seen = dot.seen and dot.seen[math.floor((at - dot.appliedAt) / dot.interval + 0.5)]
+                if seen then past = past + plain * seen.mult * M.Factor(guid, dot.key, seen.at or at)
+                elseif dot.ticksSeen > 0 then past = past + amount end
             else
                 future = future + amount
             end
@@ -832,12 +976,16 @@ function M.PredictMark(guid, cp, now)
     return math.min(caps[n], stored * pct / 100 * M.DMRatio())
 end
 
-function M.DeathMark(guid, now)
-    local mark = guid and M.marks[guid]
-    if not mark then return nil end
-    if now > mark.expiresAt + M.DM.grace then M.FinishMark(guid) return nil end
-    -- Burst seen: its damage is in the health now, no longer to come.
-    if mark.landed then return nil end
+-- final (1.6.0): the mark is over; the estimate is worked out a last time
+-- as of its end, every hit of its window told (the last refresh before the
+-- end left the last ticks and strikes at their averages).
+local function estimate(guid, mark, now, final)
+    M.Settle(guid, final and GetTime() or now, final)
+    if mark.strikes then
+        local d = 0
+        for _, s in ipairs(mark.strikes) do d = d + strikeValue(s) end
+        mark.direct = d
+    end
     local future = 0
     for _, dot in pairs(M.dots[guid] or {}) do
         local p, f = M.WindowDamage(dot, mark, guid, now)
@@ -863,6 +1011,32 @@ function M.DeathMark(guid, now)
         mark.parts = mark.parts or {}
         mark.parts.bleeds, mark.parts.direct, mark.parts.white = bleeds, mark.direct or 0, (mark.white or 0) + whiteFuture
     end
+    if final then
+        -- Journal only: what the hits told (ticks seen in the window and how
+        -- many critical, strikes by outcome).
+        local ticks, crits, out = 0, 0, { hit = 0, crit = 0, miss = 0, unseen = 0 }
+        for _, dot in pairs(M.dots[guid] or {}) do
+            for k, seen in pairs(dot.seen or {}) do
+                local at = dot.appliedAt + k * dot.interval
+                if at >= mark.castAt and at <= mark.expiresAt then ticks, crits = ticks + 1, crits + seen.mult - 1 end
+            end
+        end
+        for _, s in ipairs(mark.strikes or {}) do
+            local st = (s.state and s.unit) and s.state or "unseen"
+            out[st] = out[st] + 1
+        end
+        mark.told = string.format("ticks %d crit %.1f; strikes %d crit %d miss %d unseen %d", ticks, crits, out.hit, out.crit, out.miss, out.unseen)
+    end
+    return burst
+end
+
+function M.DeathMark(guid, now)
+    local mark = guid and M.marks[guid]
+    if not mark then return nil end
+    if now > mark.expiresAt + M.DM.grace then M.FinishMark(guid) return nil end
+    -- Burst seen: its damage is in the health now, no longer to come.
+    if mark.landed then return nil end
+    local burst = estimate(guid, mark, now)
     if burst < 1 then return nil end
     return burst
 end
@@ -911,7 +1085,7 @@ end
 -- estimates is blended into a ratio that scales every later estimate.
 -- A mark whose mob died or vanished before the burst is not counted.
 ---------------------------------------------------------------------------
-M.DMLEARN = { min = 0.3, max = 3, cap = 10, v = 4, prior = 5 }
+M.DMLEARN = { min = 0.3, max = 3, cap = 10, v = 5, prior = 5 }
 local dmTally = { expected = 0, n = 0, list = {} }
 M.dmTally = dmTally
 
@@ -921,13 +1095,16 @@ function M.DMRatio()
     -- never dealt (doubling the ratio); those learned before 1.5.0 made up
     -- for bleed ticks without their attack power part and their critical
     -- hits (about 1.2); the one learned in 1.5.1 came from an estimate that
-    -- lacked its white swings (1.473): not used, learned again.
+    -- lacked its white swings (1.473); those learned up to 1.5.4 made up for
+    -- ticks counted under a Hemorrhage cast after them (0.92 to 0.98, where
+    -- the six fights replayed give 1): not used, learned again.
     if type(s) == "table" and s.v ~= M.DMLEARN.v then M.Store().dmRatio = nil return 1 end
     return type(s) == "table" and s.ratio or 1
 end
 
 function M.FinishMark(guid, why)
     local mark = M.marks[guid]
+    if mark and mark.est and mark.est >= 1 and not mark.tallied then estimate(guid, mark, mark.expiresAt, true) end
     M.marks[guid] = nil
     if mark and mark.est and mark.est >= 1 and not mark.tallied then
         mark.tallied = true
@@ -942,7 +1119,7 @@ function M.FinishMark(guid, why)
             cp = mark.points, pct = whole(mark.pct * 10) / 10, cap = mark.cap, est = whole(mark.est), raw = whole(mark.est / M.DMRatio()),
             ratio = M.DMRatio(), bleeds = whole(p.bleeds), direct = whole(p.direct), white = whole(p.white),
             hits = seen.hits, crits = seen.crits, phys = seen.phys, other = seen.other, unread = seen.unread, why = why,
-            caps = mark.caps, ap = mark.ap, crit = mark.crit, blind = mark.blind,
+            caps = mark.caps, ap = mark.ap, crit = mark.crit, blind = mark.blind, told = mark.told,
         }
         diag("dm burst", { est = math.floor(mark.est), raw = math.floor(mark.est / M.DMRatio()), cap = mark.cap, pct = mark.pct, why = why or "end of the mark",
             bleeds = p.bleeds and math.floor(p.bleeds + 0.5) or nil, direct = p.direct and math.floor(p.direct + 0.5) or nil,
@@ -1145,26 +1322,57 @@ end
 local hitTally = {}
 M.hitTally = hitTally
 
+-- 1.6.0: a hit that is not critical. Learned from the meter and the hits
+-- seen (M.LearnHits); until then the average less its critical part.
+function M.HitUnit(id)
+    local h = hitStore()[id]
+    if not h then return nil end
+    if h.unit then
+        if h.ref and h.ref > 0 and M.weaponRef then return h.unit * M.weaponRef / h.ref end
+        return h.unit
+    end
+    local avg = M.HitAverage(id)
+    return avg and avg / M.CritFactor() or nil
+end
+-- Eviscerate, not critical: the description's middle x the learned ratio
+-- (which is learned with the critical hits taken out).
+function M.EvisUnit(cp, id)
+    if not cp or cp < 1 then return nil end
+    id = id or (ns.SPELLS.evis and ns.SPELLS.evis.known)
+    local low, high = M.EvisRow(cp, id)
+    if not low then return nil end
+    return (low + high) / 2 * M.Ratio(id) * M.HitFactor(targetGuid(), "evis", GetTime())
+end
+
+-- Returns the strike (1.6.0), which learns later how it landed (M.NoteHit).
 function M.OnDirect(key, id, cp)
     if M.DIRECT[key] and ns.InCombat() then hitTally[id] = (hitTally[id] or 0) + 1 end
     local guid = targetGuid()
-    local mark = guid and M.marks[guid]
-    if not mark then return end
+    if not guid then return nil end
+    local s = M.NoteStrike(guid, id, key) or { id = id, key = key }
+    local mark = M.marks[guid]
+    if not mark then return s end
     local now = GetTime()
-    if now < mark.castAt or now > mark.expiresAt then return end
-    local est, src
-    if key == "evis" then est, src = M.Execute(cp), "eviscerate estimate"
-    else est, src = M.HitAverage(id), "meter" end
+    if now < mark.castAt or now > mark.expiresAt then return s end
+    local est, src, unit
+    if key == "evis" then est, src, unit = M.Execute(cp), "eviscerate estimate", M.EvisUnit(cp, id)
+    else est, src, unit = M.HitAverage(id), "meter", M.HitUnit(id) end
     if not est or est <= 0 then
         mark.blind = "a direct hit's average not learned yet"       -- 1.5.2, as the white swings
         diag("death mark hit", { id = id, skipped = "average not learned yet" })
-        return
+        return s
     end
+    s.avg, s.unit = est, unit
+    mark.strikes = mark.strikes or {}
+    mark.strikes[#mark.strikes + 1] = s
     mark.direct = (mark.direct or 0) + est
-    diag("death mark hit", { id = id, est = math.floor(est), src = src, stored = math.floor(mark.direct) })
+    diag("death mark hit", { id = id, est = math.floor(est), unit = unit and math.floor(unit) or nil, src = src, stored = math.floor(mark.direct) })
+    return s
 end
 
-function M.LearnHits(totals, counted)
+-- units (1.6.0): per ability, what its casts of the fight came to in plain
+-- hits (1 a hit, 2 a critical one, 0 a miss), when every one was seen.
+function M.LearnHits(totals, counted, units)
     local s = hitStore()
     for id, casts in pairs(counted) do
         local total = totals[id]
@@ -1178,7 +1386,14 @@ function M.LearnHits(totals, counted)
             if old and old.ref and old.ref > 0 and ref then oldAvg = oldAvg * ref / old.ref end
             local blended = (oldAvg * w + total) / (w + casts)
             s[id] = { avg = math.floor(blended + 0.5), weight = w + casts, ref = ref }
-            diag("hit learn", { id = id, meter = total, casts = casts, avg = s[id].avg, ref = ref or "unreadable" })
+            local oldUnit, uw = old and old.unit, old and old.unit and math.min(old.uw or 0, M.HITS.cap) or 0
+            if oldUnit and old.ref and old.ref > 0 and ref then oldUnit = oldUnit * ref / old.ref end
+            local u = units and units[id]
+            if u and u.casts == casts and u.open == 0 and u.n > 0 then
+                oldUnit, uw = ((oldUnit or 0) * uw + total) / (uw + u.n), uw + u.n
+            end
+            if oldUnit then s[id].unit, s[id].uw = math.floor(oldUnit * 10 + 0.5) / 10, uw end
+            diag("hit learn", { id = id, meter = total, casts = casts, avg = s[id].avg, unit = s[id].unit, hits = u and u.n or nil, ref = ref or "unreadable" })
         else
             diag("hit learn", { id = id, skipped = "no total on the meter", casts = casts })
         end
@@ -1274,7 +1489,7 @@ local function learnHitsAfterCombat(counted, duration, triesLeft, dm, bleeds, jo
         return
     end
     close()
-    if next(counted) then M.LearnHits(totals, counted) end
+    if next(counted) then M.LearnHits(totals, counted, job and job.units) end
     M.LearnWhite(totals, duration)
     M.LearnDM(totals, dm)
     M.LogFight(totals, duration, dm, bleeds)
@@ -1294,12 +1509,25 @@ ns.On("PLAYER_REGEN_ENABLED", function()
         if nowEnd >= mark.expiresAt then M.FinishMark(guid) else M.marks[guid] = nil end
     end
     local dm = { expected = dmTally.expected, n = dmTally.n, list = dmTally.list, blind = dmTally.blind, rec = M.TakeRecord() }
+    -- 1.6.0: what each ability's casts came to in plain hits; the hits kept go.
+    local units = {}
+    for guid in pairs(M.hitlog) do M.Settle(guid, nowEnd, true) end
+    for _, s in ipairs(fightStrikes) do
+        if M.DIRECT[s.key] then
+            local u = units[s.id] or { n = 0, open = 0, casts = 0 }
+            units[s.id] = u
+            u.casts = u.casts + 1
+            if not s.state then u.open = u.open + 1
+            elseif s.state ~= "miss" then u.n = u.n + (s.state == "crit" and M.LEARN.critMult or 1) end
+        end
+    end
+    fightStrikes, M.hitlog = {}, {}
     dmTally.expected, dmTally.n, dmTally.list, dmTally.blind = 0, 0, {}, nil
     local bleeds = {}
     for id, t in pairs(bleedTally) do bleeds[id] = t bleedTally[id] = nil end
     if next(counted) == nil and dm.n == 0 and next(bleeds) == nil and not (duration and duration >= M.WHITE.minFight) then return end
     if C_Timer and C_Timer.After then
-        local job = { counted = counted, duration = duration, dm = dm, bleeds = bleeds }
+        local job = { counted = counted, duration = duration, dm = dm, bleeds = bleeds, units = units }
         pendingLearn = job
         C_Timer.After(M.LEARN.retry, function() learnHitsAfterCombat(counted, duration, M.LEARN.tries, dm, bleeds, job) end)
     end
@@ -1347,12 +1575,20 @@ local function store()
     -- learned from the meter start again, once. A fight or two bring them
     -- back.
     local m = db.killModel
-    if m.learnedV ~= 2 then
+    if m.learnedV ~= 3 then
         if m.learnedV == nil and (m.hitAvg or m.white or m.dmRatio or next(m.execRatios)) then
             m.execRatios, m.hitAvg, m.white, m.dmRatio = {}, nil, nil, nil
             m.relearnFrom = ns.VERSION
         end
-        m.learnedV = 2
+        -- 1.6.0: Eviscerate's ratio was learned with the average critical
+        -- chance taken out of each fight's total, so one fight's reading
+        -- came out a sixth under (no critical hit) or two thirds over (one).
+        -- It is now learned on each fight's own hits (M.Learn): what was
+        -- learned before weighs one cast, and a fight or two set it right.
+        for _, r in pairs(m.execRatios) do
+            if type(r) == "table" and (r.weight or 0) > 1 then r.weight = 1 end
+        end
+        m.learnedV = 3
     end
     return db.killModel
 end
@@ -1400,15 +1636,19 @@ end
 
 local tally = {}
 M.tally = tally
-function M.TallyEvis(id, cp)
+-- strike (1.6.0): the cast as M.OnDirect noted it; how it landed (critical,
+-- missed) is known later, and the ratio is learned on that (M.Learn).
+function M.TallyEvis(id, cp, strike)
     local pts = (cp and cp >= 1) and cp or 1
     local low, high = M.EvisRow(pts, id)
     if not low then return end
-    local t = tally[id] or { casts = 0, expected = 0 }
+    local t = tally[id] or { casts = 0, expected = 0, list = {} }
     tally[id] = t
     t.casts = t.casts + 1
     if not (cp and cp >= 1) then t.unclear = "combo points unreadable at a cast" end
-    t.expected = t.expected + (low + high) / 2 * M.HitFactor(targetGuid(), "evis", GetTime())
+    local expected = (low + high) / 2 * M.HitFactor(targetGuid(), "evis", GetTime())
+    t.expected = t.expected + expected
+    t.list[#t.list + 1] = { strike = strike, expected = expected }
 end
 
 -- Core/Meter.lua: the player's per-spell damage once the fight is over.
@@ -1565,6 +1805,17 @@ function M.Learn(totals, counted)
             local chance = Num(Call(GetCritChance)) or 0
             local factor = 1 + math.max(0, math.min(100, chance)) / 100 * (M.LEARN.critMult - 1)
             local ratio = total / factor / t.expected
+            -- 1.6.0: every cast's hit seen: the fight's own critical hits
+            -- and misses, not the average chance (one critical Eviscerate
+            -- of a fight put the ratio two thirds too high).
+            local told, open = 0, 0
+            for _, c in ipairs(t.list or {}) do
+                local st = c.strike and c.strike.state
+                if not st then open = open + 1
+                elseif st ~= "miss" then told = told + c.expected * (st == "crit" and M.LEARN.critMult or 1) end
+            end
+            local seen = t.list and #t.list == t.casts and open == 0 and told > 0
+            if seen then ratio = total / told end
             if ratio < M.LEARN.min or ratio > M.LEARN.max then
                 diag("evis learn", { id = id, skipped = string.format("%.2fx the description", ratio) })
             else
@@ -1573,7 +1824,7 @@ function M.Learn(totals, counted)
                 local blended = ((old and old.ratio or 0) * weight + ratio * t.casts) / (weight + t.casts)
                 ratios[id] = { ratio = math.floor(blended * 1000 + 0.5) / 1000, weight = weight + t.casts }
                 learned = learned + 1
-                diag("evis learn", { id = id, meter = total, casts = t.casts, crit = chance, ratio = ratios[id].ratio })
+                diag("evis learn", { id = id, meter = total, casts = t.casts, crit = chance, ratio = ratios[id].ratio, hits = seen and "seen" or nil })
             end
         end
     end

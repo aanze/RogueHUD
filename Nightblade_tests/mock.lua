@@ -647,6 +647,19 @@ function Advance(seconds)
         runTimers()
     end
 end
+-- To an exact time (a recorded fight replayed to the millisecond), in steps
+-- of 0.05 s at most.
+function GoTo(t)
+    while now < t - 1e-6 do
+        local step = math.min(0.05, t - now)
+        now = (t - now <= 0.05) and t or now + step
+        for _, f in ipairs(FRAMES) do
+            if f.scripts.OnUpdate and f:IsVisible() then f.scripts.OnUpdate(f, step) end
+        end
+        runTimers()
+    end
+    if now < t then now = t end          -- steps of 0.05 add up a hair short
+end
 function Slash(msg) SlashCmdList.NIGHTBLADE(msg) end
 -- The player casts a spell: global cooldown, own cooldown if asked, then the
 -- events in the order the client sends them (spell id readable in combat).

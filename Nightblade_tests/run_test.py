@@ -2087,7 +2087,7 @@ def parity_runs():
          "white = { dps = 216.9, weight = 31 }, dmRatio = { ratio = 1.148, weight = 4, v = 3 }, stats = { ap = 714, crit = 18.75 }, dmlog = { { v = '1.5.0' } } } }" + LOGIN)
     r.lua.globals().RH = r.ns
     r.expect(f"(function() local s = {M}.Store() return next(s.execRatios) == nil and (s.hitAvg == nil or next(s.hitAvg) == nil) and s.white == nil "
-             "and s.dmRatio == nil and s.learnedV == 2 and s.relearnFrom == RH.VERSION and type(s.stats) == 'table' and #s.dmlog == 1 end)()",
+             "and s.dmRatio == nil and s.learnedV == 3 and s.relearnFrom == RH.VERSION and type(s.stats) == 'table' and #s.dmlog == 1 end)()",
              "averages and ratios learned from the meter start again; the stats and the fights kept stay")
     r.do(f"{M}.Store().white = {{ dps = 95, weight = 14 }}")
     r.expect(f"{M}.Store().white.dps == 95", "once only")
@@ -2166,7 +2166,7 @@ def parity_runs():
     r.expect(f"{M}.marks[UnitGUID('target')] == nil and {M}.dmTally.n == 1 and math.abs({M}.dmTally.expected - 337.5) < 0.01",
              "E-dm2 the burst passed: its last estimate kept for learning")
     r.do("METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
-    r.expect(f"{M}.DMRatio() == 0.967 and {M}.Store().dmRatio.weight == 6 and {M}.Store().dmRatio.v == 4",
+    r.expect(f"{M}.DMRatio() == 0.967 and {M}.Store().dmRatio.weight == 6 and {M}.Store().dmRatio.v == 5",
              "E-dm3 the meter's Death Mark total / the estimates: 270 / 337.5 = 0.8, blended with 1 seen five times (1.5.2): 0.967")
     r.do(FIGHT)
     cast(r, 11275)
@@ -2279,6 +2279,118 @@ def parity_runs():
     cast(r, 11275, cp=5)
     r.expect(near(f"{DOT}.garrote.tick", 1177 / 9) + " and " + near(f"{DOT}.rupture.tick", 81.2 + 0.3 * (81.2 - 681 / 9) * 5) + f" and {M}.CritFactor() == 1",
              "stats never read: the description's ticks with the talents' part, no attack power, no critical hits")
+
+    # 1.6.0, the mark's estimate built on the hits seen. Rupture at 5 points (122.36 a tick, ticks 2, 4 and 6 s after its
+    # cast), the mark 0.1 s after it (its window ends 6.1 s after the Rupture), Hemorrhage learned at 250 a plain hit.
+    def seen(name, group=False):
+        r = real(name)
+        r.do(f"{M}.Store().hitAvg = {{ [16511] = {{ avg = 300, weight = 5, unit = 250, uw = 4 }} }}; STATE.inGroup = {'true' if group else 'false'}")
+        cast(r, 11275, cp=5)
+        r.do("R0 = now; GoTo(R0 + 0.1)")
+        r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
+        r.do("GoTo(R0 + 2); Fire('UNIT_COMBAT', 'target', 'WOUND', 'CRITICAL', MakeSecret(240), 1)")                    # tick 1, critical, alone
+        r.do("GoTo(R0 + 3); Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 16511); Fire('UNIT_COMBAT', 'target', 'WOUND', 'CRITICAL', MakeSecret(500), 1)")
+        return r
+    def rest(r):
+        r.do("GoTo(R0 + 4.05); Fire('UNIT_COMBAT', 'target', 'WOUND', 'CRITICAL', MakeSecret(1), 1); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(1), 1)")
+        r.do("GoTo(R0 + 5); Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 16511); Fire('UNIT_COMBAT', 'target', 'MISS', '', MakeSecret(0), 1)")
+        r.do("GoTo(R0 + 6.12); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(1300), 1)")                             # the burst, 20 ms after the mark's end
+        r.do("GoTo(R0 + 6.3); METER.spells = { [1325758] = 1400, [16511] = 520 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
+    BANK = f"{M}.MarkCharge(UnitGUID('target')).banked"
+    r = seen("marque bâtie sur les coups vus")
+    r.do("GoTo(R0 + 3.5)")
+    r.expect(near(BANK, (RT * 2 * 2 + 250 * 2) * 0.72),
+             "a critical tick counts twice (not under the Hemorrhage cast after it), a critical strike twice its plain hit")
+    r.expect(f"{DOT}.rupture.seen[1].mult == 2 and {M}.amps[UnitGUID('target')].hemo.from == R0 + 3", "the tick is told critical; the Hemorrhage holds from its cast")
+    rest(r)
+    WANT = (RT * 2 * (2 + 1.5 * 1.4 + 1.1875 * 1.4) + 500) * 0.72
+    r.expect(f"math.abs({LAST}.bursts[1].est - {WANT}) < 1 and {LAST}.bursts[1].told == 'ticks 2 crit 1.5; strikes 0 crit 1 miss 1 unseen 0'",
+             "two hits in a tick's window, one critical: half a critical tick; a missed strike stores nothing; the burst is not a tick's hit (the last tick keeps the average)")
+    r.expect(f"{M}.DMRatio() ~= 1 and {M}.Store().dmRatio.v == 5", "the burst teaches the ratio (model 5)")
+    r.expect(near(f"{M}.Store().hitAvg[16511].unit", round((250 * 4 + 520) / 6 * 10) / 10) + f" and {M}.Store().hitAvg[16511].uw == 6",
+             "the plain hit is learned on the hits seen: 520 for one critical hit and one miss is 260 a hit")
+    r.do(FIGHT)
+    r.do("Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 16511)")
+    r.expect(f"{M}.amps[UnitGUID('target')].hemo.from == R0 + 3 and {M}.amps[UnitGUID('target')].hemo.appliedAt > R0 + 7",
+             "a Hemorrhage cast again while it runs holds from the first cast")
+    r.do("Advance(20); Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 16511)")
+    r.expect(f"{M}.amps[UnitGUID('target')].hemo.from == {M}.amps[UnitGUID('target')].hemo.appliedAt", "once it ran out, from its new cast")
+    r = seen("marque en groupe : les moyennes", group=True)
+    rest(r)
+    WANT = (RT * 2 * 1.1875 * (1 + 1.4 + 1.4) + 300 * 2) * 0.72
+    r.expect(f"math.abs({LAST}.bursts[1].est - {WANT}) < 1 and {LAST}.bursts[1].told == 'ticks 0 crit 0.0; strikes 0 crit 0 miss 0 unseen 2'",
+             "in a group the hits are everybody's: ticks and strikes keep their averages")
+    r.expect(f"{M}.Store().hitAvg[16511].unit == 250 and {M}.Store().hitAvg[16511].uw == 4", "and nothing is learned from them")
+    r = real("marque : coup vu avant l'annonce du sort")
+    r.do(f"{M}.Store().hitAvg = {{ [16511] = {{ avg = 300, weight = 5 }} }}")
+    cast(r, 1325758, cp=5)
+    r.do("Advance(1); Fire('UNIT_COMBAT', 'target', 'WOUND', 'CRITICAL', MakeSecret(500), 1); Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 16511); Advance(0.2)")
+    r.expect(near(BANK, 300 / 1.1875 * 2 * 0.72), "the hit of the cast's own frame is the strike's, whichever came first; a plain hit never learned is the average less its critical part")
+    r.do("Advance(1); Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 16511); Advance(0.2)")
+    r.expect(near(BANK, (300 / 1.1875 * 2 + 300) * 0.72), "a strike whose hit was not seen keeps the average")
+    r.do("Advance(1); Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 16511); Fire('UNIT_COMBAT', 'target', 'WOUND', MakeSecret('CRITICAL'), MakeSecret(500), MakeSecret(1)); Advance(0.2)")
+    r.expect(near(BANK, (300 / 1.1875 * 2 + 300 * 2) * 0.72), "nor does one whose hit could not be read")
+    # Eviscerate's ratio on the hits seen (the bench's description: 400-440 at 4 points).
+    r = real("éviscération apprise sur les coups vus")
+    cast(r, 11300, cp=4)
+    r.do("Fire('UNIT_COMBAT', 'target', 'WOUND', 'CRITICAL', MakeSecret(840), 1); Advance(3); METER.spells = { [11300] = 840 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
+    r.expect(f"{M}.Ratio(11300) == 1", "840 for one critical hit of 420 x 2: the ratio is 1 (the average chance taken out gave 1.68)")
+    r.do(FIGHT + "STATE.inGroup = true")
+    cast(r, 11300, cp=4)
+    r.do("Fire('UNIT_COMBAT', 'target', 'WOUND', 'CRITICAL', MakeSecret(840), 1); Advance(3); METER.spells = { [11300] = 420 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
+    r.expect(near(f"{M}.Ratio(11300)", round((1 + 420 / 1.1875 / 420) / 2 * 1000) / 1000), "in a group, the average chance as before")
+    r.do(f"NightbladeDB.killModel.learnedV = 2; NightbladeDB.killModel.execRatios[11300] = {{ ratio = 0.7, weight = 9 }}; NightbladeDB.killModel.dmRatio = {{ ratio = 0.95, weight = 9, v = 4 }}")
+    r.expect(f"{M}.Store().execRatios[11300].weight == 1 and {M}.Store().execRatios[11300].ratio == 0.7 and {M}.Store().learnedV == 3 and {M}.DMRatio() == 1",
+             "coming from 1.5.4: Eviscerate's ratio weighs one cast, the burst ratio is learned again")
+
+    # The six solo fights of 2026-12-22 as the game recorded them (hits and casts to the millisecond, the meter's rows),
+    # replayed one after the other, each learning from those before; what was learned before them as the journal had it.
+    import json
+    fights = json.load(open(os.path.join(HERE, "fights_2026_12_22.json")))
+    EVI_REAL = "Finisseur. 1 point : 198-258 2 points : 424-484 3 points : 650-710 4 points : 876-936 5 points : 1102-1162"
+    ACT = dict(W='WOUND', A='ABSORB', M='MISS', D='DODGE', P='PARRY', B='BLOCK', X='RESIST')
+    def replay(name, cast_first):
+        r = Run(name)
+        r.do(DESCS + f"STATE.ap = 714; STATE.crit = 18.75; STATE.weapon = {{ 241.3, 281.3 }}; STATE.desc[11275] = '{RUP_REAL}'; STATE.desc[11290] = '{GAR_REAL}'; "
+             f"STATE.desc[1325758] = '{DM_REAL}'; STATE.desc[14162] = '{CDG_TEXT}'; STATE.desc[11300] = '{EVI_REAL}'\n" + LOGIN)
+        r.lua.globals().RH = r.ns
+        r.do(TALENTS)
+        r.do(f"local s = {M}.Store(); s.hitAvg = {{ [16511] = {{ avg = 321, weight = 10, ref = 261.3 }}, [1329549] = {{ avg = 28, weight = 10, ref = 261.3 }}, "
+             f"[14278] = {{ avg = 278, weight = 10, ref = 261.3 }} }}; s.white = {{ dps = 81.2, weight = 60, ref = 261.3 }}; s.execRatios[11300] = {{ ratio = 0.678, weight = 1 }}")
+        errs = []
+        for f in fights:
+            r.do("Advance(30); STATE.target = true; STATE.tHealth = 5000; STATE.targetCP = 0; Fire('PLAYER_TARGET_CHANGED'); T0 = now")
+            acts = [(c[0], 0 if cast_first else 2, 'cast', c) for c in f['casts']] + [(max(0, c[0] - 120), 1, 'cp', c[2]) for c in f['casts'] if len(c) > 2]
+            acts += [(e[0], 1, 'ev', e) for e in f['events']]
+            started = False
+            for ms, _, kind, x in sorted(acts, key=lambda a: (a[0], a[1])):
+                r.do(f"GoTo(T0 + {ms} / 1000)")
+                if kind == 'cp':
+                    r.do(f"STATE.targetCP = {x}")
+                elif kind == 'cast':
+                    r.do(f'Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", {x[1]})' + ("; STATE.targetCP = 0" if len(x) > 2 and x[1] in (11275, 1325758, 11300) else ""))
+                else:
+                    if not started:
+                        started = True
+                        r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED"); Fire("PLAYER_ENTER_COMBAT")')
+                    r.do(f"Fire('UNIT_COMBAT', 'target', '{ACT[x[1]]}', '{'CRITICAL' if x[3] == '!' else ''}', MakeSecret(100), {x[2]})")
+            rows = ", ".join(f"[{k}] = {v}" for k, v in f['rows'].items())
+            r.do(f"GoTo(T0 + {f['end']} / 1000); METER.spells = {{ {rows} }}; METER.secs = {f['secs']}; STATE.target = false; inCombat = false; "
+                 f"Fire('PLAYER_LEAVE_COMBAT'); Fire('PLAYER_REGEN_ENABLED'); Advance(2)")
+            errs.append((r.eval(f"{LAST}.bursts[1].est") - f['meter']) / f['meter'] * 100)
+        return r, errs
+    for name, first in (("six combats réels rejoués", True), ("six combats réels rejoués, coups avant les sorts", False)):
+        r, errs = replay(name, first)
+        got = " ".join("%+.0f" % e for e in errs)
+        # In game the estimates of those fights were -5, +1, -19, +5, -39 and +15 % off (14 % on average).
+        if not (all(abs(e) <= 10 for i, e in enumerate(errs) if i != 4) and -25 <= errs[4] <= -15 and sum(abs(e) for e in errs) / 6 < 8):
+            print(f"[{name}] FAILED: the bursts' estimates are off by {got} % (at most 10 % wanted, the fifth apart, 8 % on average)")
+            sys.exit(1)
+        # The fifth: a critical Eviscerate of 1584 (792 plain) where the ratio learned before gave 614; that fight sets it right.
+        r.expect(near(f"{M}.Ratio(11300)", round((0.678 + 1584 / (906 * 2)) / 2 * 1000) / 1000), "the critical Eviscerate of the fifth fight teaches its ratio exactly")
+        r.expect(f"{M}.Store().hitAvg[16511].unit > 255 and {M}.Store().hitAvg[16511].unit < 275 and math.abs({M}.DMRatio() - 1) < 0.03",
+                 "Hemorrhage's plain hit is learned (about 265); the burst ratio stays about 1")
+        print(f"  ok: {name}: {got} %")
 
     # Coup de grâce (0.11.19): +7/13/20 % storage when the text shows the base 12 % per point.
     DM_BASE = DM_FR.replace("10 %", "12 %").replace("20 %", "24 %").replace("30 %", "36 %").replace("40 %", "48 %").replace("50 %", "60 %")
@@ -3691,7 +3803,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.5.4" not in read("Nightblade.toc"):
+    if "## Version: 1.6.0" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
