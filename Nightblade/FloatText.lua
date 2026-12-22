@@ -45,7 +45,14 @@ F.TICK_WINDOW = 0.1
 -- each behind a gate (ns.SecretGate's bar): the burst shows when the amount
 -- reaches the threshold, the other one below it. Real bursts came 10 to
 -- 96 ms after the end, never before.
-F.DM_WINDOW = { before = 0.05, after = 0.6 }
+-- 1.9.3: the window let hits in from 50 ms before the end to 600 ms after
+-- it. A fight of 2026-12-22: estimate 766, so a gate at 383; a critical hit
+-- 15 ms before the end (a swing, well over 383) was drawn as a burst, then
+-- the real one 10 ms after the end: two Death Marks on screen for one.
+-- Every burst on record came 9 to 96 ms after the end (9, 10, 10 in that
+-- journal): nothing before the end is a burst, nor anything 250 ms after
+-- (5 ms before are let in: the end is a sum of times, not an exact one).
+F.DM_WINDOW = { before = 0.005, after = 0.25 }
 -- Threshold: that share of the model's estimate (real bursts ran 1.3 to 2
 -- times over it), and at least `over` times the biggest crit tick of our
 -- bleeds on the target, so a tick or a swing cannot pass.

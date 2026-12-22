@@ -2159,7 +2159,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.2'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.3'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -4309,16 +4309,23 @@ function At(t) Advance(t - GetTime()) end
     r.do("At(T0 + 6); Hit(nil, 110)")
     r.expect(f"Kinds('burst') == 0 and {FT}.live[#{FT}.live].kind == 'tick' and {FT}.live[#{FT}.live].gate == nil", "Rupture's tick 0.15 s before the end: a tick, drawn once")
     r.expect(f"math.abs({MARK}.est - 337.5) < 0.01 and {FT}.BurstGate({MARK}, GetTime()) == 281", "threshold: half the estimate, at least 1.25 x the biggest crit tick")
-    r.do("MarkEnd(0); Hit(nil, 43)")
+    # 1.9.3, from a real fight: a critical swing 15 ms before the end, well over the threshold, was a second Death Mark on screen.
+    r.do(f"GoTo({MARK}.expiresAt - 0.015); Hit('CRITICAL', 600)")
+    r.expect(f"Kinds('burst') == 0 and {FT}.live[#{FT}.live].gate == nil and Note('dm float', 'off', -15) == nil",
+             "a big critical hit 15 ms before the end: never a burst, drawn once")
+    r.do(f"GoTo({MARK}.expiresAt); Hit(nil, 43)")
     r.expect("Kinds('burst') == 1 and Seen('burst') == 0", "a swing of 43 at the very end: drawn as a burst too, not seen as one")
     r.expect(f"{FT}.live[#{FT}.live - 1].gate ~= nil and GateShows({FT}.live[#{FT}.live - 1].gate) and {FT}.live[#{FT}.live - 1].kind ~= 'burst'", "it is seen as what it is")
     r.expect(f"issecretvalue({FT}.live[#{FT}.live].gate.bar.value) and issecretvalue({FT}.live[#{FT}.live - 1].gate.bar.max)", "the amount only goes to the bars")
     r.do("MarkEnd(0.1); Hit('CRITICAL', 2000)")
-    r.expect("Kinds('burst') == 2 and Seen('burst') == 1 and Seen('crit') == 0", "the real burst right after: seen as the burst, its other drawing hidden")
+    r.expect("Kinds('burst') == 2 and Seen('burst') == 1 and Seen('crit') == 1",
+             "the real burst right after: seen as the burst, its other drawing hidden (the one critical hit seen is the swing before the end)")
     r.expect(f"{FT}.live[#{FT}.live].kind == 'burst' and GateShows({FT}.live[#{FT}.live].gate) and {FT}.live[#{FT}.live].tex == RH.SpellTexture(1325758)",
              "with the mark's icon")
     r.expect("Note('dm float', 'off', 0) ~= nil and Note('dm float', 'off', 100) ~= nil and Note('dm float', 'gate', 281) ~= nil and Note('dm float', 'set', 'yes') ~= nil"
              " and Note('dm float', 'off', -500) == nil", "journal: the hits in the window, their offset and the threshold")
+    r.do("MarkEnd(0.3); Hit(nil, 2000)")
+    r.expect("Kinds('burst') == 2 and Note('dm float', 'off', 300) == nil", "1.9.3 a big hit 0.3 s after the end: too late to be the burst")
     r.do("Advance(4)")
     r.expect(f"#{FT}.gpool == {FT}.GATED and #{FT}.live == 0", "the gated entries go back to their own pool")
     # The real case: the burst in the same frame as a bleed tick, 50 ms after the end.
@@ -4659,7 +4666,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.9.2" not in read("Nightblade.toc"):
+    if "## Version: 1.9.3" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
