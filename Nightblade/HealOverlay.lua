@@ -23,8 +23,9 @@
 -- Our own source for what the player does to themself (bandage, food):
 -- the client's incoming heals leave them out. The approach (channel events
 -- for bandages, the eating spell for food, the amount from the spell
--- description, one share per tick, bandages every second, food every 3 s)
--- follows SmoothAnimatedBars' Heals.lua (MIT, Copyright (c) 2026 Jordan);
+-- description, one share per tick, bandages every second) follows
+-- SmoothAnimatedBars' Heals.lua (MIT, Copyright (c) 2026 Jordan); food,
+-- every 3 s there, follows the health's own beats here since 1.8.1;
 -- the code here is our own and reads the description language-independently
 -- (its first number is the amount, the next one the seconds). Drinking
 -- restores mana (nothing to draw for a rogue); other players' heals over
@@ -47,7 +48,17 @@ local clip, direct, others, othersClip, hot, lead
 -- Own heals: bandage (channel) and food
 ---------------------------------------------------------------------------
 H.BANDAGE_REF, H.FOOD_REF = 746, 433       -- "First Aid" / "Food": names in the client's language
-H.BANDAGE_TICK, H.FOOD_TICK = 1, 3
+-- 1.8.1, food: 2 s, not 3. Two meals of a real journal: the health moved
+-- every 2.03 s, on a phase of its own (1.16 s and 1.35 s after the aura's
+-- start), and never on a 3 s rhythm. On this client the food's health comes
+-- with the regeneration beat, not on a rhythm of the food's aura. Counting
+-- ticks of 3 s, one beat in three was taken for a tick and the watermark
+-- gave two shares up at once every 6 s: its far end went forward with the
+-- bar for three beats, then back. Now every health change of a meal is a
+-- beat, and what is left to come is the food's total times the share of
+-- its time still to run, read at that beat (H.OnHealth).
+H.BANDAGE_TICK, H.FOOD_TICK = 1, 2
+H.FOOD_STALE = 4.5         -- no beat for two beats and more (health full): the time alone says what is left
 -- Cannibalize (Undead): a channel restoring a share of the maximum health at
 -- each tick. Share and rhythm are read from the description ("7% ... every
 -- 2 sec"); these are the fallback.
@@ -155,6 +166,13 @@ function H.OwnRemaining(now)
         local hp = Num(Call(UnitHealth, "player"))
         if hp then return math.max(0, own.target - hp), per end
     end
+    if own.kind == "food" then
+        local dur = own.endsAt - own.startAt
+        if dur > 0 and now - own.lastTick > H.FOOD_STALE then
+            return own.total * math.max(0, math.min(1, (own.endsAt - now) / dur)), per
+        end
+        return own.left or own.total, per
+    end
     local late = math.floor((now - own.startAt - H.TICK_GRACE) / own.interval)
     -- (lastTick is left alone: it only follows ticks really seen, so the
     -- leading piece stops promising when the health no longer moves.)
@@ -175,6 +193,16 @@ end
 function H.OnHealth(now)
     if not own then return false end
     now = now or GetTime()
+    -- Food (1.8.1): each health change of the meal is a beat; the watermark
+    -- gives up what the time says, in the frame the bar gains its share.
+    if own.kind == "food" then
+        local dur = own.endsAt - own.startAt
+        if dur <= 0 then return false end
+        own.left = own.total * math.max(0, math.min(1, (own.endsAt - now) / dur))
+        own.lastTick = now
+        own.done = own.done + 1
+        return true
+    end
     local n = math.floor((now - own.startAt) / own.interval + 0.5)
     if n < 1 or n <= own.done or n > own.ticks then return false end
     local off = now - (own.startAt + n * own.interval)
@@ -255,8 +283,8 @@ ns.On("UNIT_HEALTH", function()
         H.Lead()
         H.Note("tick " .. own.kind)
     elseif own then
-        -- Journal: every other health change during an own heal, against its
-        -- rhythm (food since 1.0.3; channels too since 1.6.1).
+        -- Journal: every other health change during a channel, against its
+        -- rhythm (1.6.1; for food every change is a beat since 1.8.1).
         H.Note(string.format("health +%.2f (not a tick)", GetTime() - own.startAt))
     end
 end, "player")

@@ -1216,7 +1216,7 @@ STATE.desc = { [18610] = 'Rend 2 000 points de vie en 8 s.', [10256] = 'Restaure
             if x.what:find('^stop bandage') then e = true end
         end return s and t and e end)()""", "diag: start, tick and stop recorded with amounts")
     r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 10256)')
-    r.expect(f"{H}.Own().kind == 'food' and {H}.Own().total == 61 and {H}.Own().ticks == 6", "food: 61 over 18 s, 3 s ticks")
+    r.expect(f"{H}.Own().kind == 'food' and {H}.Own().total == 61 and {H}.Own().ticks == 9", "food: 61 over 18 s, a beat every 2 s")
     # 0.11.7: health readable while eating: the watermark ends at a fixed point (start + total).
     r.do('STATE.plainHealth = true; STATE.pHealth = 500; ' + f'{H}.Stop("test"); ' + 'Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 10256)')
     r.expect(f"{H}.Own().target == 561 and {H}.OwnRemaining() == 61", "food: target = health at start + total")
@@ -4311,7 +4311,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.8.0" not in read("Nightblade.toc"):
+    if "## Version: 1.8.1" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -4638,12 +4638,19 @@ STATE.desc = { [10256] = 'Restaure 61 points de vie en 18 s. Vous devez rester a
     r.do("Advance(1.4)")
     r.expect(f"math.abs({H}.OwnRemaining() - 61) < 1e-6", "a tick due 0.5 s ago but no health change yet: the watermark keeps it")
     r.do("Fire('UNIT_HEALTH', 'player')")
-    r.expect(f"math.abs({H}.OwnRemaining() - 61 * 5 / 6) < 1e-6", "the health moves on the rhythm: the tick leaves the watermark")
+    r.expect(f"math.abs({H}.OwnRemaining() - 61 * 14.5 / 18) < 1e-6", "the health moves, 3.5 s into the 18: the watermark keeps the share of the time left")
     r.expect("""(function() for _, e in ipairs(NightbladeDB.diag.healEvents) do if e.what == 'tick food' then return true end end end)()""",
              "the tick journaled")
+    # 1.8.1, from a real journal: the health moves every 2 s on a phase of its own, not on the food's 3 s
+    # (one beat in three was counted, two shares at once: the far end went forward, then back).
+    r.do("Advance(1)")
+    r.expect(f"math.abs({H}.OwnRemaining() - 61 * 14.5 / 18) < 1e-6", "between two beats the watermark does not move")
     r.do("Advance(1); Fire('UNIT_HEALTH', 'player')")
-    r.expect("""(function() for _, e in ipairs(NightbladeDB.diag.healEvents) do if e.what:find('^health %+') then return true end end end)()""",
-             "a health change off the rhythm journaled, not counted")
+    r.expect(f"math.abs({H}.OwnRemaining() - 61 * 12.5 / 18) < 1e-6", "the next beat, 2 s later: again the share of the time left (one beat's worth given up)")
+    r.do("Advance(2); Fire('UNIT_HEALTH', 'player'); A1 = " + f"{H}.OwnRemaining()" + "; Advance(2); Fire('UNIT_HEALTH', 'player'); A2 = " + f"{H}.OwnRemaining()")
+    r.expect("math.abs((A1 - A2) - 61 * 2 / 18) < 1e-6", "every beat gives up the same share: never two at once")
+    r.do("Advance(5)")
+    r.expect(f"math.abs({H}.OwnRemaining() - 61 * 3.5 / 18) < 1e-6", "no beat for more than two beats (health full): the time alone says what is left")
     r.do("STATE.foodAura.ends = now; Advance(0.5)")
     r.expect(f"{H}.Own() == nil", "the food's aura gone: the meal is over")
 
