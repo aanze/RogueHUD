@@ -2111,9 +2111,12 @@ def parity_runs():
     r.do("METER.spells = { [1325758] = 280 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
     r.expect(f"#{M}.Store().dmlog == 2 and {LAST}.casts == '0:11275:5 200:1325758:5' and {LAST}.events == '2000W1'", "the next fight starts its own lines")
     r.do(f"for i = 1, {M}.REC.fights do {M}.LogFight({{}}, 10, {{ list = {{ {{}} }}, rec = {{ events = {{ 'x' }}, casts = {{}} }} }}, {{}}) end")
-    r.expect(f"{M}.Store().dmlog[1].events ~= nil and {M}.Store().dmlog[2].events == nil and {M}.Store().dmlog[2].meter == 280 and {LAST}.events == 'x'",
+    r.expect(f"#{M}.Store().dmlog == 42 and {M}.Store().dmlog[1].events == nil and {M}.Store().dmlog[2].events == nil and {M}.Store().dmlog[2].casts == nil "
+             f"and {M}.Store().dmlog[2].meter == 280 and {M}.Store().dmlog[3].events == 'x' and {LAST}.events == 'x'",
              "only the last fights keep their lines; the older ones keep the rest")
     r.do(f"for i = 1, 300 do {M}.RecordEvent('WOUND', '', 1) end; R = {M}.TakeRecord()")
+    r.expect("#R.events == 0", "out of combat with no cast before: nothing is noted")
+    r.do(f"inCombat = true; for i = 1, 300 do {M}.RecordEvent('WOUND', '', 1) end; R = {M}.TakeRecord(); inCombat = false")
     r.expect(f"#R.events == {M}.REC.lines", "a fight's lines are capped")
 
     # 1.4.5, from a real journal: the game reloaded 3 s after a fight, the burst left without its meter total.
