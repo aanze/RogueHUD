@@ -795,6 +795,9 @@ function M.DeathMark(guid, now)
     -- left while still attacking.
     local whiteFuture = 0
     local dps = M.IntegrateWhite(mark, now, M.Attacking())
+    -- 1.5.2: swings land and their damage a second is not learned yet: the
+    -- estimate lacks a part (see M.LearnDM).
+    if not dps and M.Attacking() then mark.blind = "white swings not learned yet" end
     if dps and M.Attacking() then whiteFuture = dps * math.max(0, mark.expiresAt - now) end
     local stored = future + (mark.direct or 0) + (mark.white or 0) + whiteFuture
     local bleeds = future
@@ -855,7 +858,7 @@ end
 -- estimates is blended into a ratio that scales every later estimate.
 -- A mark whose mob died or vanished before the burst is not counted.
 ---------------------------------------------------------------------------
-M.DMLEARN = { min = 0.3, max = 3, cap = 10, v = 3 }
+M.DMLEARN = { min = 0.3, max = 3, cap = 10, v = 4, prior = 5 }
 local dmTally = { expected = 0, n = 0, list = {} }
 M.dmTally = dmTally
 
@@ -864,7 +867,8 @@ function M.DMRatio()
     -- Ratios learned before 0.11.21 counted a burst that killed its mob as
     -- never dealt (doubling the ratio); those learned before 1.5.0 made up
     -- for bleed ticks without their attack power part and their critical
-    -- hits (about 1.2): not used, learned again.
+    -- hits (about 1.2); the one learned in 1.5.1 came from an estimate that
+    -- lacked its white swings (1.473): not used, learned again.
     if type(s) == "table" and s.v ~= M.DMLEARN.v then M.Store().dmRatio = nil return 1 end
     return type(s) == "table" and s.ratio or 1
 end
@@ -877,6 +881,7 @@ function M.FinishMark(guid, why)
         -- The estimate without the learned ratio: the ratio is learned on it.
         dmTally.expected = dmTally.expected + mark.est / M.DMRatio()
         dmTally.n = dmTally.n + 1
+        if mark.blind then dmTally.blind = mark.blind end
         local p = mark.parts or {}
         local seen = mark.seen or {}
         local function whole(v) return v and math.floor(v + 0.5) or nil end
@@ -884,7 +889,7 @@ function M.FinishMark(guid, why)
             cp = mark.points, pct = whole(mark.pct * 10) / 10, cap = mark.cap, est = whole(mark.est), raw = whole(mark.est / M.DMRatio()),
             ratio = M.DMRatio(), bleeds = whole(p.bleeds), direct = whole(p.direct), white = whole(p.white),
             hits = seen.hits, crits = seen.crits, phys = seen.phys, other = seen.other, unread = seen.unread, why = why,
-            caps = mark.caps, ap = mark.ap, crit = mark.crit,
+            caps = mark.caps, ap = mark.ap, crit = mark.crit, blind = mark.blind,
         }
         diag("dm burst", { est = math.floor(mark.est), raw = math.floor(mark.est / M.DMRatio()), cap = mark.cap, pct = mark.pct, why = why or "end of the mark",
             bleeds = p.bleeds and math.floor(p.bleeds + 0.5) or nil, direct = p.direct and math.floor(p.direct + 0.5) or nil,
@@ -903,6 +908,15 @@ function M.LearnDM(totals, counted)
         if ids[id] or (name and n == name) then total = total + amount end
     end
     if total <= 0 then diag("dm learn", { skipped = "no Death Mark row on the meter", bursts = counted.n }) return end
+    -- 1.5.2, from a real journal: the first fight after the averages were
+    -- started again had its burst estimated on the bleeds alone (1651 for
+    -- 2432 dealt); the ratio became 1.473 at once and the next estimate came
+    -- out 26 % high (2896 for 2294). An estimate that lacked a part says
+    -- nothing about the ratio.
+    if counted.blind then
+        diag("dm learn", { skipped = "estimate without a part: " .. counted.blind, meter = total, expected = math.floor(counted.expected) })
+        return
+    end
     local ratio = total / counted.expected
     if ratio < M.DMLEARN.min or ratio > M.DMLEARN.max then
         diag("dm learn", { skipped = string.format("%.2fx the estimate", ratio), meter = total, expected = math.floor(counted.expected) })
@@ -911,8 +925,12 @@ function M.LearnDM(totals, counted)
     local s = M.Store()
     M.DMRatio()                          -- drops a ratio from an older model
     local old = type(s.dmRatio) == "table" and s.dmRatio or nil
-    local w = old and math.min(old.weight or 0, M.DMLEARN.cap) or 0
-    local blended = ((old and old.ratio or 0) * w + ratio * counted.n) / (w + counted.n)
+    -- 1.5.2: a ratio never learned counts as 1 seen M.DMLEARN.prior times,
+    -- so one fight (a lucky run of critical ticks moves a burst by a
+    -- quarter) no longer sets it alone. Since 1.5.0 the estimate is built
+    -- on the real ticks: replayed on 15 fights, the ratio is 0.98.
+    local w = old and math.min(old.weight or 0, M.DMLEARN.cap) or M.DMLEARN.prior
+    local blended = ((old and old.ratio or 1) * w + ratio * counted.n) / (w + counted.n)
     s.dmRatio = { ratio = math.floor(blended * 1000 + 0.5) / 1000, weight = w + counted.n, v = M.DMLEARN.v }
     diag("dm learn", { meter = total, expected = math.floor(counted.expected), bursts = counted.n, fight = math.floor(ratio * 1000 + 0.5) / 1000, ratio = s.dmRatio.ratio })
 end
@@ -1084,7 +1102,11 @@ function M.OnDirect(key, id, cp)
     local est, src
     if key == "evis" then est, src = M.Execute(cp), "eviscerate estimate"
     else est, src = M.HitAverage(id), "meter" end
-    if not est or est <= 0 then diag("death mark hit", { id = id, skipped = "average not learned yet" }) return end
+    if not est or est <= 0 then
+        mark.blind = "a direct hit's average not learned yet"       -- 1.5.2, as the white swings
+        diag("death mark hit", { id = id, skipped = "average not learned yet" })
+        return
+    end
     mark.direct = (mark.direct or 0) + est
     diag("death mark hit", { id = id, est = math.floor(est), src = src, stored = math.floor(mark.direct) })
 end
@@ -1212,8 +1234,8 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     for guid, mark in pairs(M.marks) do
         if nowEnd >= mark.expiresAt then M.FinishMark(guid) else M.marks[guid] = nil end
     end
-    local dm = { expected = dmTally.expected, n = dmTally.n, list = dmTally.list }
-    dmTally.expected, dmTally.n, dmTally.list = 0, 0, {}
+    local dm = { expected = dmTally.expected, n = dmTally.n, list = dmTally.list, blind = dmTally.blind }
+    dmTally.expected, dmTally.n, dmTally.list, dmTally.blind = 0, 0, {}, nil
     local bleeds = {}
     for id, t in pairs(bleedTally) do bleeds[id] = t bleedTally[id] = nil end
     if next(counted) == nil and dm.n == 0 and next(bleeds) == nil and not (duration and duration >= M.WHITE.minFight) then return end

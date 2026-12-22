@@ -2101,9 +2101,9 @@ def parity_runs():
     # (the stats only show once the fight is over here: this scenario's ticks stay the description's)
     r.do("STATE.ap = 850; STATE.apBuff = 50; STATE.crit = 21.5")
     r.do("METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Fire('PLAYER_LOGOUT')")
-    r.expect(f"{M}.DMRatio() == 0.8", "reload right after the fight: the meter is read a last time, the burst is learned")
+    r.expect(f"{M}.DMRatio() == 0.967", "reload right after the fight: the meter is read a last time, the burst is learned")
     r.expect(f"(function() local l = {M}.Store().dmlog local e = l and l[1] local b = e and e.bursts[1] "
-             "return #l == 1 and e.meter == 270 and e.after == 0.8 and e.rows == '1325758:270' and #e.bursts == 1 and b.cp == 5 and b.raw == 338 "
+             "return #l == 1 and e.meter == 270 and e.after == 0.967 and e.rows == '1325758:270' and #e.bursts == 1 and b.cp == 5 and b.raw == 338 "
              "and b.ratio == 1 and b.hits == 1 and b.crits == 0 and b.phys == 1 and e.v == RH.VERSION end)()",
              "1.4.6 the fight is kept: the burst, its estimate, what was seen during the mark, the meter's total")
     r.expect(f"type({M}.Store().dmText) == 'string'", "the spell's own text is kept")
@@ -2112,9 +2112,9 @@ def parity_runs():
              "1.4.8 the five caps read at the cast are kept with the burst, attack power and crit with the fight "
              "(read after it: secret during it in the bench, kept on the burst too where the game lets them be read)")
     r.do("Advance(1.2)")
-    r.expect(f"{M}.DMRatio() == 0.8 and {M}.Store().dmRatio.weight == 1", "the reading waiting on its timer does not count the fight twice")
+    r.expect(f"{M}.DMRatio() == 0.967 and {M}.Store().dmRatio.weight == 6", "the reading waiting on its timer does not count the fight twice")
     r.do("Fire('PLAYER_LOGOUT')")
-    r.expect(f"{M}.Store().dmRatio.weight == 1", "leaving later: nothing left to read")
+    r.expect(f"{M}.Store().dmRatio.weight == 6", "leaving later: nothing left to read")
     r = run("marque non lue, combat repris")
     cast(r, 11275)
     r.do("Advance(0.1)")
@@ -2139,14 +2139,15 @@ def parity_runs():
     r.expect(f"{M}.marks[UnitGUID('target')] == nil and {M}.dmTally.n == 1 and math.abs({M}.dmTally.expected - 337.5) < 0.01",
              "E-dm2 the burst passed: its last estimate kept for learning")
     r.do("METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
-    r.expect(f"{M}.DMRatio() == 0.8", "E-dm3 the meter's Death Mark total / the estimates: 270 / 337.5 = 0.8")
+    r.expect(f"{M}.DMRatio() == 0.967 and {M}.Store().dmRatio.weight == 6 and {M}.Store().dmRatio.v == 4",
+             "E-dm3 the meter's Death Mark total / the estimates: 270 / 337.5 = 0.8, blended with 1 seen five times (1.5.2): 0.967")
     r.do(FIGHT)
     cast(r, 11275)
     r.do("Advance(0.1)")
     cast(r, 1325758, cp=5)
-    r.expect(near(DMV, 337.5 * 0.8), "E-dm4 later bursts scaled by the learned ratio")
+    r.expect(near(DMV, 337.5 * 0.967), "E-dm4 later bursts scaled by the learned ratio")
     r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
-    r.expect(f"{M}.marks[UnitGUID('target')] == nil and {M}.dmTally.n == 0 and {M}.DMRatio() == 0.8",
+    r.expect(f"{M}.marks[UnitGUID('target')] == nil and {M}.dmTally.n == 0 and {M}.DMRatio() == 0.967",
              "E-dm5 fight over before the burst (the mob died): dropped, not counted")
     # 1.0.2: the burst leaves the estimate in the frame the target's health changes at the mark's end.
     r = run("parité marque explosion vue")
@@ -2215,6 +2216,30 @@ def parity_runs():
              "Death Mark: 2 Garrote and 3 Rupture ticks, doubled, x1.4, critical ticks at their average worth, x 72 %, no learned ratio")
     r.do(f"{M}.Store().dmRatio = {{ ratio = 1.2, weight = 10, v = 2 }}")
     r.expect(f"{M}.DMRatio() == 1 and {M}.Store().dmRatio == nil", "a ratio learned on the old ticks is dropped")
+    r.do(f"{M}.Store().dmRatio = {{ ratio = 1.473, weight = 1, v = 3 }}")
+    r.expect(f"{M}.DMRatio() == 1 and {M}.Store().dmRatio == nil", "the ratio learned in 1.5.1 from an estimate without its white swings is dropped")
+    # 1.5.2, from a real journal: the averages had just been started again; the burst was estimated on the bleeds alone
+    # (1651 for 2432 dealt) and the ratio became 1.473 at once.
+    r = real("explosion estimée sans les coups blancs")
+    cast(r, 11290)
+    cast(r, 11275, cp=5)
+    cast(r, 16511)
+    cast(r, 1325758, cp=5)
+    r.do("Fire('PLAYER_ENTER_COMBAT'); Advance(2.2); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(11)")
+    r.do("METER.spells = { [1325758] = 2432, [6603] = 1044, [11275] = 1372, [11290] = 677 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
+    r.expect(f"{M}.DMRatio() == 1 and {M}.Store().dmRatio == nil and {LAST}.meter == 2432 and {LAST}.bursts[1].blind == 'white swings not learned yet' "
+             f"and math.abs({M}.Store().white.dps - 1044 / 13.5) < 3",
+             "swings landed with their damage a second unknown: the burst teaches no ratio; the fight is kept and says why; the swings are learned")
+    r.do(FIGHT)
+    cast(r, 11290)
+    cast(r, 11275, cp=5)
+    cast(r, 16511)
+    cast(r, 1325758, cp=5)
+    r.do("Fire('PLAYER_ENTER_COMBAT'); Advance(2.2); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(11)")
+    r.do("METER.spells = { [1325758] = 2294, [6603] = 1260, [11275] = 1029, [11290] = 677 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
+    r.expect(f"{LAST}.bursts[1].blind == nil and {LAST}.bursts[1].white > 300 and {M}.Store().dmRatio.weight == 6 "
+             f"and math.abs({M}.DMRatio() - (5 + 2294 / {LAST}.bursts[1].raw) / 6) < 0.002",
+             "the next burst has its swings: it is learned, and one fight moves the ratio by a sixth of its gap")
     # 4 points, and a rogue whose stats were never read: the talents' part only.
     r = real("ticks réels à 4 points")
     cast(r, 11275, cp=4)
@@ -3638,7 +3663,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.5.1" not in read("Nightblade.toc"):
+    if "## Version: 1.5.2" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
