@@ -527,6 +527,7 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if not key then return end
     local Rot = ns.modules.Rotation
     local cp = Rot and Rot.CPSpent and Rot.CPSpent() or nil
+    M.RecordCast(id, cp)
     if M.DIRECT[key] or key == "evis" then M.OnDirect(key, id, cp) end
     if key == "rupture" or key == "garrote" or key == "hemo" or key == "kidney" or key == "deathmark" then
         M.OnCast(key, id, cp)
@@ -704,7 +705,54 @@ function M.MarkSeen(action, indicator, school)
     else s.other = s.other + 1 end
 end
 
+---------------------------------------------------------------------------
+-- 1.5.3, journal only: every hit the target takes and every spell of ours,
+-- with their times, kept with the fight (M.LogFight). The bleeds' critical
+-- ticks move a burst by a quarter and the estimate only knows their
+-- average. The game flags a critical hit on the target but names neither
+-- the spell nor the source: a critical tick can only be told from a
+-- critical swing by its time, and two real journals showed a swing and a
+-- tick in the same frame. Whether the time is enough is to be measured, not
+-- guessed: after a fight the meter's total for a bleed says how many of its
+-- ticks were critical, and these lines say what a rule would have counted.
+--   events: "<ms><action><school><flag>" (W wound, A absorb, M miss, D
+--           dodge, P parry, B block, X other; school 1 = Physical, s =
+--           hidden; "!" critical, "?" flag hidden)
+--   casts:  "<ms>:<spell id>[:<combo points spent>]"
+-- ms from the first line of the fight. Nothing reads them back.
+---------------------------------------------------------------------------
+M.REC = { lines = 200, fights = 40, idle = 20 }
+local REC_ACT = { WOUND = "W", ABSORB = "A", MISS = "M", DODGE = "D", PARRY = "P", BLOCK = "B" }
+local rec = { events = {}, casts = {} }
+local function recMs()
+    local now = GetTime()
+    -- Lines left by a cast long before the fight (a stealth opener given up) go.
+    if rec.t0 and not ns.InCombat() and now - rec.last > M.REC.idle then rec.t0, rec.events, rec.casts = nil, {}, {} end
+    if not rec.t0 then rec.t0 = now end
+    rec.last = now
+    return math.floor((now - rec.t0) * 1000 + 0.5)
+end
+function M.RecordEvent(action, indicator, school)
+    if IsSecret(action) or #rec.events >= M.REC.lines then return end
+    if not (ns.InCombat() or rec.t0) then return end
+    local flag = IsSecret(indicator) and "?" or (Str(indicator) == "CRITICAL" and "!" or "")
+    local sch = IsSecret(school) and "s" or tostring(Num(school) or 0)
+    rec.events[#rec.events + 1] = recMs() .. (REC_ACT[Str(action) or ""] or "X") .. sch .. flag
+end
+function M.RecordCast(id, cp)
+    if #rec.casts >= M.REC.lines then return end
+    rec.casts[#rec.casts + 1] = recMs() .. ":" .. id .. (cp and (":" .. cp) or "")
+end
+-- The fight's lines, handed over when it ends.
+function M.TakeRecord()
+    local out = rec
+    out.stop = rec.t0 and math.floor((GetTime() - rec.t0) * 1000 + 0.5) or nil
+    rec = { events = {}, casts = {} }
+    return out
+end
+
 ns.On("UNIT_COMBAT", function(_, unit, action, indicator, amount, school)
+    M.RecordEvent(action, indicator, school)
     M.MarkSeen(action, indicator, school)
     M.OnCombat(action, school)
 end, "target")
@@ -1186,7 +1234,13 @@ function M.LogFight(totals, duration, dm, bleeds, why)
         table.sort(b)
         e.bleeds = table.concat(b, " ")     -- key : ticks seen / inside a mark : model : meter
     end
+    -- 1.5.3: the fight's hits and casts (the last M.REC.fights fights only: they are long).
+    if dm.rec then
+        e.events, e.casts, e.recEnd = table.concat(dm.rec.events, " "), table.concat(dm.rec.casts, " "), dm.rec.stop
+    end
     s.dmlog[#s.dmlog + 1] = e
+    local old = s.dmlog[#s.dmlog - M.REC.fights]
+    if old then old.events, old.casts = nil, nil end
     while #s.dmlog > M.DMLOG.keep do table.remove(s.dmlog, 1) end
 end
 
@@ -1234,7 +1288,7 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     for guid, mark in pairs(M.marks) do
         if nowEnd >= mark.expiresAt then M.FinishMark(guid) else M.marks[guid] = nil end
     end
-    local dm = { expected = dmTally.expected, n = dmTally.n, list = dmTally.list, blind = dmTally.blind }
+    local dm = { expected = dmTally.expected, n = dmTally.n, list = dmTally.list, blind = dmTally.blind, rec = M.TakeRecord() }
     dmTally.expected, dmTally.n, dmTally.list, dmTally.blind = 0, 0, {}, nil
     local bleeds = {}
     for id, t in pairs(bleedTally) do bleeds[id] = t bleedTally[id] = nil end
