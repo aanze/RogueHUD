@@ -48,9 +48,9 @@ local function known(key)
     end
     return Book().Known(key) ~= nil
 end
--- The small text under a spell's name: what the rotation spells do, the rank
--- of the others.
-local function hintText(key) return Rot().HINT[key] or Book().Rank(key) or "" end
+-- The small text under a spell's name: its rank, as the spellbook gives it
+-- (1.8.3: the rotation spells had a fixed word of ours there).
+local function hintText(key) return Book().Rank(key) or "" end
 
 -- 1.4.9: a line's icon, or for the pseudo-spell "finisher" the spells it
 -- chooses between, in the order it tries them (those the rogue knows).

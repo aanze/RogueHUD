@@ -727,12 +727,15 @@ end
 -- ticks were critical, and these lines say what a rule would have counted.
 --   events: "<ms><action><school><flag>" (W wound, A absorb, M miss, D
 --           dodge, P parry, B block, X other; school 1 = Physical, s =
---           hidden; "!" critical, "?" flag hidden)
+--           hidden; "!" critical, "?" flag hidden; 1.8.3, to see what
+--           the hits drawn as "0" are: "a" absorb, "b" block, "r" resist,
+--           "g" glancing, "c" crushing, "~" any other flag)
 --   casts:  "<ms>:<spell id>[:<combo points spent>]"
 -- ms from the first line of the fight. Nothing reads them back.
 ---------------------------------------------------------------------------
 M.REC = { lines = 200, fights = 40, idle = 20 }
 local REC_ACT = { WOUND = "W", ABSORB = "A", MISS = "M", DODGE = "D", PARRY = "P", BLOCK = "B" }
+local REC_FLAG = { CRITICAL = "!", ABSORB = "a", BLOCK = "b", RESIST = "r", GLANCING = "g", CRUSHING = "c" }
 local rec = { events = {}, casts = {} }
 local function recMs()
     local now = GetTime()
@@ -745,7 +748,11 @@ end
 function M.RecordEvent(action, indicator, school)
     if IsSecret(action) or #rec.events >= M.REC.lines then return end
     if not (ns.InCombat() or rec.t0) then return end
-    local flag = IsSecret(indicator) and "?" or (Str(indicator) == "CRITICAL" and "!" or "")
+    local flag = "?"
+    if not IsSecret(indicator) then
+        local name = Str(indicator) or ""
+        flag = REC_FLAG[name] or (name ~= "" and "~" or "")
+    end
     local sch = IsSecret(school) and "s" or tostring(Num(school) or 0)
     rec.events[#rec.events + 1] = recMs() .. (REC_ACT[Str(action) or ""] or "X") .. sch .. flag
 end

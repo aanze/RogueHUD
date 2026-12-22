@@ -2012,8 +2012,8 @@ RO.SetActive(1, true); RO.db.list[1].after.mode = 'loop'; E.Refresh(); P, Q = E.
              "the list scrolls in a panel of fixed height")
     r.do("CLICK(P.tabs.buttons[3])")
     r.expect("P.tabs.selected == 2 and SHOWN(P) == 'sinister kick #14251 #13750'", "the Combat tab, in the spellbook's order")
-    r.expect("FIND(P, 'sinister').hint.text == '+1 point' and FIND(P, 'kick').hint.text == 'Rang 4' and FIND(P, '#14251').hint.text == '' and FIND(P, '#14251').label.text == 'Riposte' and FIND(P, '#14251').icon.texture == 114251",
-             "icon, name, hint: ours, else the rank")
+    r.expect("FIND(P, 'sinister').hint.text == 'Rang 8' and FIND(P, 'kick').hint.text == 'Rang 4' and FIND(P, '#14251').hint.text == '' and FIND(P, '#14251').label.text == 'Riposte' and FIND(P, '#14251').icon.texture == 114251",
+             "icon, name, and under it the spellbook's rank: no fixed word of ours (1.8.3)")
     r.do("CLICK(FIND(P, '#14251'))")
     r.expect("not P.shown and not E.picker and RO.db.list[1].steps[8].s == '#14251' and RO.db.list[1].steps[8].c == 'always' and E.height == H0 + 30", "a click adds the step and closes")
     r.expect("E.pool.step[8].name.label.text == 'Riposte' and E.pool.step[8].hint.text == '' and E.pool.step[8].icon.texture == 114251", "its row")
@@ -2574,6 +2574,9 @@ def parity_runs():
              "only the last fights keep their lines; the older ones keep the rest")
     r.do(f"for i = 1, 300 do {M}.RecordEvent('WOUND', '', 1) end; R = {M}.TakeRecord()")
     r.expect("#R.events == 0", "out of combat with no cast before: nothing is noted")
+    r.do(f"inCombat = true; for _, f in ipairs({{ 'ABSORB', 'BLOCK', 'RESIST', 'GLANCING', 'CRUSHING', 'CRITICAL', 'ODD', '' }}) do {M}.RecordEvent('WOUND', f, 1) end; "
+         f"R = {M}.TakeRecord(); inCombat = false")
+    r.expect("table.concat(R.events, ' ') == '0W1a 0W1b 0W1r 0W1g 0W1c 0W1! 0W1~ 0W1'", "1.8.3: every flag of a hit is noted, to tell what the hits of 0 are")
     r.do(f"inCombat = true; for i = 1, 300 do {M}.RecordEvent('WOUND', '', 1) end; R = {M}.TakeRecord(); inCombat = false")
     r.expect(f"#R.events == {M}.REC.lines", "a fight's lines are capped")
 
@@ -3675,8 +3678,19 @@ def float_runs():
     r.do('Advance(1); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1752); Fire("UNIT_COMBAT", "target", "DODGE", "", nil, 1)')
     r.expect(f"{last}.kind == 'avoid' and {last}.num.text == 'Dodge' and {last}.tex == RH.SpellTexture(1752)", "avoid with its strike")
     # A Physical hit on one of our bleeds' ticks.
-    r.do(f"""Advance(1); local M = RH.modules.Kill.Model; M.dots[RH.modules.Kill.TargetId()] = {{ rupture = M.NewDot("rupture", 1943, 600, 10, 3, GetTime() - 4.1) }}; Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(164), 1)""")
+    r.do(f"""Advance(1); local M = RH.modules.Kill.Model; M.dots[RH.modules.Kill.TargetId()] = {{ rupture = M.NewDot("rupture", 1943, 600, 10, 3, GetTime() - 4.05) }}; Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(164), 1)""")
     r.expect(f"{last}.kind == 'tick' and {last}.tex == RH.SpellTexture(1943)", "bleed tick on its schedule")
+    # 1.8.3, from the fights recorded hit by hit: one hit per scheduled tick, within 0.1 s of its time.
+    r.do('Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(90), 1)')
+    r.expect(f"{last}.kind == 'white' and {last}.tex == nil and {FT}.TICK_WINDOW == 0.1", "a second hit at the same tick: a swing, not another tick")
+    r.do('Advance(1.6); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(90), 1)')
+    r.expect(f"{last}.kind == 'white'", "a hit 0.3 s before the next tick (a tick until 1.8.2): a swing")
+    r.do('Advance(0.3); Fire("UNIT_COMBAT", "target", "WOUND", "CRITICAL", MakeSecret(300), 1)')
+    r.expect(f"{last}.kind == 'crit' and {last}.tex == RH.SpellTexture(1943)", "the next tick, 0.05 s early and critical: Rupture's")
+    r.do('Advance(0.04); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(90), 1)')
+    r.expect(f"{last}.kind == 'white' and {last}.tex == nil", "and the hit right after it is not a tick")
+    r.do(f"""local M = RH.modules.Kill.Model; M.dots[RH.modules.Kill.TargetId()].rupture = M.NewDot("rupture", 1943, 600, 10, 3, GetTime() - 4); Fire("UNIT_COMBAT", "target", "WOUND", "", MakeSecret(164), 1)""")
+    r.expect(f"{last}.kind == 'tick'", "Rupture cast again: its ticks are counted anew")
     r.do('RH.modules.Kill.Model.dots = {}')
     # Everything fades out and the driver stops.
     r.do("Advance(2.5)")
@@ -4311,7 +4325,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.8.2" not in read("Nightblade.toc"):
+    if "## Version: 1.8.3" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -4516,7 +4530,7 @@ def kill_rotation_english_runs():
              "toast: caption over the name")
     r.do(f"{RO}.Toggle()")
     r.expect(f"{U}.toastText == 'Rotation off' and {U}.toast.caption.text == ''", "toast: rotation off")
-    r.expect(f"{RO}.COND_TEXT.cp5 == 'at 5 combo points' and {RO}.COND_SHORT.norup == 'Rupture over' and {RO}.HINT.kidney == 'finisher, stuns' "
+    r.expect(f"{RO}.COND_TEXT.cp5 == 'at 5 combo points' and {RO}.COND_SHORT.norup == 'Rupture over' and {RO}.HINT == nil "
              f"and {RO}.KIND_TEXT.caster == 'spellcaster' "
              f"and {RO}.TIMER_NOTE.cp3 == 'Read live: combo points.' and {RO}.COND_TEXT.nope == nil", "editor texts in English")
     r.expect("BINDING_NAME_NIGHTBLADE_ROTATION_TOGGLE == 'Toggle the rotation' and BINDING_NAME_NIGHTBLADE_ROTATION_NEXT == 'Next rotation' "

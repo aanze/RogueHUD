@@ -8,7 +8,8 @@
 -- and the school. No spell, no source: the spell is worked out here:
 --   * a hit up to 0.4 s after one of our strikes (or 0.25 s before its
 --     cast event) is that strike;
---   * a Physical hit on the tick schedule of one of our bleeds is its tick;
+--   * a Physical hit on the tick schedule of one of our bleeds is its tick
+--     (within 0.1 s, one hit per tick: F.TICK_WINDOW);
 --   * the Death Mark burst lands when the mark runs out;
 --   * a Nature hit is a poison (solo only);
 --   * anything else is a white swing, or in a group, somebody's hit (grey).
@@ -23,7 +24,16 @@ local L = ns.L
 
 F.MAX = 18
 F.AFTER, F.BEFORE = 0.4, 0.25          -- strike window around our cast event
-F.TICK_WINDOW = 0.45                    -- bleed tick schedule match
+-- Bleed tick schedule match. 0.45 s until 1.8.2, and every hit in it: with
+-- ticks every 2 or 3 s, that called a tick any plain hit over a third of the
+-- time. The fights recorded hit by hit (2026-12-22, 26 alone and 14 in a
+-- group) show the real ticks within 0.1 s of their time, and around them a
+-- flat background of swings; in a group the target took 7 to 15 hits a
+-- second and two to five times more "ticks" were drawn than there were.
+-- 1.8.3: 0.1 s, and one hit per scheduled tick. The game names neither the
+-- spell nor who hit: in a group the hit that takes a tick's place may still
+-- be somebody else's.
+F.TICK_WINDOW = 0.1
 -- Death Mark burst around the mark's end (seconds before, after). Until
 -- 1.2.0 every plain hit within 0.6 s of the end took the mark's icon (a
 -- white swing of 43 read as a second burst); 1.3.0 gave it to the hit
@@ -351,23 +361,28 @@ end
 ---------------------------------------------------------------------------
 local function grouped() return ns.Bool(Call(IsInGroup)) == true end
 
--- One of our bleeds ticking now on this target: its spell id.
+-- One of our bleeds ticking now on this target: its spell id, the distance
+-- to the tick's time, the bleed and the tick's number. A tick already given
+-- to a hit (F.TakeTick) is not given again.
 function F.BleedTick(now)
     local K = ns.modules.Kill
     local M = K and K.Model
     local id = K and K.TargetId and K.TargetId()
     local dots = M and id and M.dots and M.dots[id]
     if not dots then return nil end
-    local best, bestD
+    local best, bestD, bestK
     for _, dot in pairs(dots) do
         if dot.interval and dot.appliedAt and now <= (dot.expiresAt or 0) + dot.interval / 2 then
             local k = math.max(1, math.floor((now - dot.appliedAt) / dot.interval + 0.5))
             local d = math.abs(now - (dot.appliedAt + k * dot.interval))
-            if d <= F.TICK_WINDOW and (not bestD or d < bestD) then best, bestD = dot, d end
+            local taken = dot.floatTick == k and dot.floatFrom == dot.appliedAt
+            if d <= F.TICK_WINDOW and not taken and (not bestD or d < bestD) then best, bestD, bestK = dot, d, k end
         end
     end
-    return best and best.spellID or nil, bestD
+    return best and best.spellID or nil, bestD, best, bestK
 end
+-- That tick of that bleed has its hit.
+function F.TakeTick(dot, k) dot.floatTick, dot.floatFrom = k, dot.appliedAt end
 
 -- A Death Mark of ours ending now on this target: its spell id, the mark,
 -- the seconds from its end (negative before).
@@ -453,8 +468,11 @@ function F.OnCombat(action, flag, amount, school)
         -- The burst has its own style, crit or not, so that it reads as one
         -- event with the end of the gauge (1.3.0); told by its amount (1.4.2).
         if F.MarkHit(now, amount, crit) then return end
-        local tick = F.BleedTick(now)
-        if tick then return F.Spawn(crit and "crit" or "tick", amount, nil, tick) end
+        local tick, _, dot, k = F.BleedTick(now)
+        if tick then
+            F.TakeTick(dot, k)
+            return F.Spawn(crit and "crit" or "tick", amount, nil, tick)
+        end
     end
     local alone = not grouped()
     if school == 8 and alone then return F.Spawn(crit and "crit" or "poison", amount, nil, nil, F.POISON_ICON) end

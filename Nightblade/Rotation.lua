@@ -57,12 +57,8 @@ local function spellKey(k)
     if now ~= k then rewritten = rewritten + 1 end
     return now
 end
--- Short hint under the name in the editor.
-Rot.HINT = translated({ cheap = "from stealth", ambush = "from stealth", garrote = "bleed",
-             hemo = "+1 point", ghostly = "+1 point, cooldown", sinister = "+1 point", backstab = "+1 point",
-             shank = "+1 point, cooldown", rupture = "finisher, bleed", deathmark = "finisher",
-             kidney = "finisher, stuns", evis = "finisher", snd = "finisher", gouge = "incapacitates",
-             blind = "control", sprint = "cooldown", vanish = "cooldown", evasion = "cooldown" })
+-- (1.8.3: no fixed hint under a spell's name any more ("+1 point",
+-- "finisher, bleed"...): every spell shows its rank, read in the spellbook.)
 
 -- le3 (1.4.1): 3 points or fewer, for a strike that gives two points (Shank
 -- in Subtlety): at 4 it would waste one.

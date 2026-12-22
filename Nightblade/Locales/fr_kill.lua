@@ -17,16 +17,6 @@ ns.AddLocale("fr", {
     ["cap %d at 1 point"] = "plafond %d à 1 point",
     ["%s s"] = "%s s",
 
-    -- Rotation: step hints (Rotation.HINT)
-    ["from stealth"] = "depuis le camouflage",
-    ["bleed"] = "saignement",
-    ["+1 point, cooldown"] = "+1 point, recharge",
-    ["finisher, bleed"] = "finisseur, saignement",
-    ["finisher"] = "finisseur",
-    ["finisher, stuns"] = "finisseur, étourdit",
-    ["incapacitates"] = "incapacite",
-    ["control"] = "contrôle",
-    ["cooldown"] = "recharge",
 
     -- Rotation: conditions (Rotation.COND_TEXT, COND_SHORT)
     ["always"] = "toujours",
