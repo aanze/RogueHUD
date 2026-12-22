@@ -1,8 +1,8 @@
 -- Settings › Rotation tab: the list of rotations (active dot, select, new,
 -- duplicate, rename, delete, from a template), the selected rotation's
--- steps (grip to drag, ▲▼, number, icon, name + hint, condition menu,
--- Wait / Skip, delete; a row opens to the radio list of conditions with
--- the timer note), branch rows, the add-step picker (known spells only),
+-- steps (grip to drag, ▲▼, number, icon, name + hint, condition, Wait /
+-- Skip, delete), branch rows, the add-step picker (known spells only), the
+-- rule window where a line's condition is composed (1.7.0),
 -- the « Then » block, « Play this one », « Reset the template ». Every
 -- change goes through Rotation.lua and is saved at once. Texts go through
 -- ns.L when shown, the Rotation.lua tables' texts included (English keys).
@@ -18,7 +18,6 @@ local L = ns.L
 
 local frame, rowsBox
 E.sel = nil                 -- selected rotation index (defaults to the active one)
-E.open = nil                -- expanded step
 E.picker = false
 local pool = { rot = {}, step = {}, branch = {}, pick = {}, loop = {}, loopPick = {} }
 E.pool = pool
@@ -34,8 +33,7 @@ end
 -- "this line casts Eviscerate"), known when one of them is.
 local function spellName(key)
     if key == "finisher" then return L["Finisher (auto)"] end
-    local s = ns.SPELLS[key]
-    return s and ns.SpellName(s.known or s.ids[1]) or key
+    return Rot().SpellName(key)
 end
 local function spellIcon(key)
     if key == "finisher" then key = "evis" end
@@ -85,17 +83,6 @@ local function layIcons(o, key, x, size)
     return x + #keys * (size + 2) - 2
 end
 
-local function condOptions(list)
-    local out = {}
-    -- Full sentence in the open menu, short label on the closed button.
-    for _, k in ipairs(list or Rot().CONDS) do
-        local short = Rot().COND_SHORT[k]
-        out[#out + 1] = { k, L[Rot().COND_TEXT[k]], short and L[short] }
-    end
-    return out
-end
-local function stepConds() return condOptions() end
-local function branchConds() return condOptions(Rot().BRANCH_CONDS) end
 local function spellOptions()
     local out = {}
     for _, k in ipairs(Rot().SPELLS) do
@@ -111,6 +98,7 @@ function E.Build(parent, x, y, width)
     frame = CreateFrame("Frame", nil, parent)
     frame:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
     frame:SetSize(width, 400)
+    frame:SetScript("OnHide", E.CloseRule)
     E.frame, E.width = frame, width
     local top = 0
     frame.head = W.Header(frame, L["Rotation"])
@@ -153,14 +141,14 @@ function E.Build(parent, x, y, width)
     -- Buttons under the list (placed by Refresh).
     frame.bar = CreateFrame("Frame", nil, frame)
     frame.bar:SetSize(width, 24)
-    frame.bNew = W.Button(frame.bar, L["New"], 92, 22, function() E.sel = Rot().New() E.open = nil Rot().Edited(E.sel) E.Refresh() end)
+    frame.bNew = W.Button(frame.bar, L["New"], 92, 22, function() E.sel = Rot().New() Rot().Edited(E.sel) E.Refresh() end)
     frame.bNew:SetPoint("LEFT", frame.bar, "LEFT", 0, 0)
     frame.bDup = W.Button(frame.bar, L["Duplicate"], 92, 22, function() E.sel = Rot().Duplicate(sel()) or E.sel E.Refresh() end)
     frame.bDup:SetPoint("LEFT", frame.bNew, "RIGHT", 6, 0)
     frame.bRen = W.Button(frame.bar, L["Rename"], 92, 22, function() Call(frame.name.SetFocus, frame.name) Call(frame.name.HighlightText, frame.name) end)
     frame.bRen:SetPoint("LEFT", frame.bDup, "RIGHT", 6, 0)
     frame.bDel = W.Button(frame.bar, L["Delete"], 92, 22, function()
-        if Rot().Delete(sel()) then E.sel = 1 E.open = nil end
+        if Rot().Delete(sel()) then E.sel = 1 end
         E.Refresh()
     end)
     frame.bDel:SetPoint("LEFT", frame.bRen, "RIGHT", 6, 0)
@@ -169,7 +157,7 @@ function E.Build(parent, x, y, width)
     frame.tpl = {}
     for i, key in ipairs(Rot().TEMPLATE_ORDER) do
         local b = W.Button(frame, L[Rot().TEMPLATE_NAMES[key]], 120, 22, function()
-            E.sel = Rot().FromTemplate(key) E.open = nil E.Refresh()
+            E.sel = Rot().FromTemplate(key) E.Refresh()
         end)
         b.hint = W.Label(frame, L[Rot().TEMPLATE_HINTS[key]], 11, COL.mute)
         b.hint:SetPoint("LEFT", b, "RIGHT", 8, 0)
@@ -241,9 +229,287 @@ function E.Build(parent, x, y, width)
     frame.loopNote = W.Label(frame, L["Finisher (auto): Rupture if it is missing, Death Mark when a bleed is on, else Eviscerate; Eviscerate over them when the target will not live long enough."], 11, COL.mute)
     Call(frame.loopNote.SetWidth, frame.loopNote, width - 22)
     Call(frame.loopNote.SetWordWrap, frame.loopNote, true)
-    frame.reset = W.Button(frame, L["Reset the template"], 170, 22, function() Rot().ResetTemplate(sel()) E.open = nil E.Refresh() end)
+    frame.reset = W.Button(frame, L["Reset the template"], 170, 22, function() Rot().ResetTemplate(sel()) E.Refresh() end)
     frame.note = W.Label(frame, L["Changes apply at once; the active sequence starts over."], 11, COL.mute)
     return frame
+end
+
+---------------------------------------------------------------------------
+-- The rule window (1.7.0): one line's condition, composed as one or two
+-- clauses. It works on a copy; OK hands it to Rot.SetStep / Rot.SetLoop.
+---------------------------------------------------------------------------
+local RULE_W, RULE_PAD, RULE_ROW = 470, 12, 32
+local rule                  -- the window: kind, n, rot, line (what it edits), draft (the clauses)
+local SECONDS = { 1, 2, 3, 4, 5, 6, 8, 10, 15 }
+
+-- The line being edited is still where it was, in the rotation shown.
+local function ruleValid()
+    local _, r = sel()
+    if r ~= rule.rot then return false end
+    return (rule.kind == "loop" and r.after.loop or r.steps)[rule.n] == rule.line
+end
+function E.CloseRule() if rule then rule:Hide() end end
+
+-- A new clause on a subject, with usual values to start from.
+local function freshClause(on)
+    if on == "stealth" then return { on = "stealth", v = true } end
+    if on == "effect" then return { on = "effect", e = "rupture", t = "off" } end
+    if on == "spell" then
+        local s = rule.line.s
+        if not Rot().IS_SPELL[s] then s = rule.line.a end       -- a branch, or "finisher"
+        local list = spellOptions()
+        return { on = "spell", s = s or (list[1] and list[1][1]) or Rot().SPELLS[1], t = "ready" }
+    end
+    return { on = "cp", op = "ge", v = 2 }
+end
+
+local function subjectOptions(n)
+    local out = {}
+    if n == 1 and not rule.line.br and #rule.draft < 2 then out[1] = { "always", L["always"] } end
+    out[#out + 1] = { "cp", L["combo points"] }
+    out[#out + 1] = { "stealth", L["stealth"] }
+    out[#out + 1] = { "spell", L["a spell of mine"] }
+    out[#out + 1] = { "effect", L["an effect I place"] }
+    return out
+end
+local function detailOptions(k)
+    if k.on == "cp" then return { { "ge", L["at least"] }, { "le", L["at most"] }, { "eq", L["exactly"] } } end
+    if k.on == "stealth" then return { { true, L["in stealth"] }, { false, L["out of stealth"] } } end
+    local out = {}
+    if k.on == "effect" then
+        for _, e in ipairs(Rot().EFFECTS) do out[#out + 1] = { e, Rot().EffectName(e, true) } end
+        return out
+    end
+    out = spellOptions()
+    if not known(k.s) then out[#out + 1] = { k.s, spellName(k.s) } end      -- saved, no longer known
+    return out
+end
+-- Numbers of a menu, plus the saved one when it is not among them.
+local function numbers(list, v)
+    local out, seen = {}, false
+    for _, x in ipairs(list) do
+        if not seen and v and v <= x then
+            if v < x then out[#out + 1] = v end
+            seen = true
+        end
+        out[#out + 1] = x
+    end
+    if v and not seen then out[#out + 1] = v end
+    return out
+end
+-- "At least 0" and "at most 5" are always true: not offered.
+local POINTS = { ge = { 1, 2, 3, 4, 5 }, le = { 0, 1, 2, 3, 4 }, eq = { 0, 1, 2, 3, 4, 5 } }
+local function valueOptions(k)
+    local out = {}
+    if k.on == "cp" then
+        for _, v in ipairs(numbers(POINTS[k.op], k.v)) do out[#out + 1] = { v, tostring(v) } end
+    elseif k.on == "spell" then
+        out = { { "ready", L["is ready"] }, { "cd", L["is on cooldown"] }, { "usable", L["is usable"] } }
+    elseif k.on == "effect" then
+        out = { { "on", L["is running"] }, { "off", L["is over"] } }
+        for _, v in ipairs(numbers(SECONDS, k.t == "lt" and k.v or nil)) do
+            out[#out + 1] = { v, L("ends in less than %d s", v), L("ends in < %d s", v) }
+        end
+    end
+    return out
+end
+
+local function setSubject(n, on)
+    if on == "always" then table.remove(rule.draft, n)
+    elseif not rule.draft[n] or rule.draft[n].on ~= on then rule.draft[n] = freshClause(on) end
+end
+local function setDetail(k, v)
+    if k.on == "cp" then
+        k.op = v
+        if v == "ge" and k.v == 0 then k.v = 1 elseif v == "le" and k.v == 5 then k.v = 4 end
+    elseif k.on == "stealth" then k.v = v
+    elseif k.on == "spell" then k.s = v
+    else k.e = v end
+end
+local function setValue(k, v)
+    if k.on == "cp" then k.v = v
+    elseif k.on == "spell" then k.t = v
+    elseif type(v) == "number" then k.t, k.v = "lt", v
+    else k.t, k.v = v, nil end
+end
+
+-- Height of a wrapped text, estimated when the client cannot say.
+local function textHeight(fs, width)
+    local h = Num(Call(fs.GetStringHeight, fs))
+    if h and h > 0 then return h end
+    local _, breaks = (fs:GetText() or ""):gsub("\n", "")
+    return (math.max(1, math.ceil((Num(Call(fs.GetStringWidth, fs)) or 0) / width)) + breaks) * 14
+end
+
+local function refreshRule()
+    local draft, line = rule.draft, rule.line
+    rule.title:SetText(L("%s · when to show it", spellName(line.br and line.a or line.s)))
+    for n, row in ipairs(rule.rows) do
+        local k = draft[n]
+        row:SetShown(k ~= nil or n == 1)
+        row.subject:Refresh()
+        row.detail:SetShown(k ~= nil)
+        row.value:SetShown(k ~= nil and k.on ~= "stealth")
+        if k then row.detail:Refresh() row.value:Refresh() end
+        -- A branch keeps one clause: nothing to remove then.
+        row.del:SetShown(k ~= nil and not (line.br and #draft == 1))
+    end
+    rule.add:SetShown(#draft == 1)
+    local y = 34 + RULE_ROW * 2 + 6
+    if #draft == 0 then y = y - RULE_ROW end
+    local width = RULE_W - RULE_PAD * 2
+    local function put(fs, x, w)
+        fs:ClearAllPoints()
+        fs:SetPoint("TOPLEFT", rule, "TOPLEFT", RULE_PAD + x, -y)
+        fs:Show()
+        y = y + textHeight(fs, w) + 6
+    end
+    rule.say:SetText(Rot().CondSentence(draft))
+    put(rule.say, 0, width)
+    local said
+    for n, src in ipairs(rule.sources) do
+        local kind, label, note
+        if draft[n] then kind, label, note = Rot().ClauseSource(draft[n]) end
+        -- Two clauses with the same source and note: said once.
+        local show = note ~= nil and note ~= said
+        src.tag:SetShown(show)
+        src.note:SetShown(show)
+        if show then
+            said = note
+            local col = kind == "timer" and COL.gold or COL.green
+            src.tag:SetText(label)
+            src.tag:SetTextColor(col[1], col[2], col[3], 1)
+            src.tag:ClearAllPoints()
+            src.tag:SetPoint("TOPLEFT", rule, "TOPLEFT", RULE_PAD, -y)
+            src.note:SetText(note)
+            put(src.note, 80, width - 80)
+        end
+    end
+    -- What the old expanded part of a step also said.
+    local extra = {}
+    if #draft == 0 then
+        extra[1] = rule.kind == "loop" and L["The line shows whenever its spell is ready."] or Rot().TIMER_NOTE.always
+    end
+    if rule.kind == "step" and not line.br then
+        extra[#extra + 1] = L["Short of energy: the step always waits, energy comes back on its own."]
+    end
+    rule.extra:SetShown(#extra > 0)
+    rule.extra:SetText(table.concat(extra, "\n"))
+    if #extra > 0 then put(rule.extra, 0, width) end
+    rule.ok:ClearAllPoints()
+    rule.ok:SetPoint("TOPLEFT", rule, "TOPLEFT", RULE_PAD, -(y + 4))
+    rule:SetHeight(y + 4 + 22 + RULE_PAD)
+end
+
+local function buildRule()
+    rule = W.Panel(UIParent, "NightbladeRuleWindow")
+    E.rule = rule
+    rule.bg:SetVertexColor(0.047, 0.059, 0.078) rule.bg:SetAlpha(1)         -- fully opaque
+    -- Over the settings window (DIALOG), under the menus (FULLSCREEN_DIALOG).
+    rule:SetFrameStrata("FULLSCREEN")
+    Call(rule.SetToplevel, rule, true)
+    Call(rule.SetClampedToScreen, rule, true)
+    Call(rule.EnableMouse, rule, true)
+    rule:SetSize(RULE_W, 200)
+    if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "NightbladeRuleWindow") end     -- Escape
+    -- Never left floating: its button gone (tab, window, page), it closes.
+    rule:SetScript("OnUpdate", function(self)
+        if not Call(self.owner.IsVisible, self.owner) then E.CloseRule() end
+    end)
+    rule.title = W.Label(rule, "", 13, COL.gold)
+    rule.title:SetPoint("TOPLEFT", RULE_PAD, -11)
+    Call(rule.title.SetWidth, rule.title, RULE_W - RULE_PAD * 2)
+    rule.rows, rule.sources = {}, {}
+    for n = 1, Rot().MAX_CLAUSES do
+        local row = CreateFrame("Frame", nil, rule)
+        row:SetSize(RULE_W - RULE_PAD * 2, RULE_ROW)
+        row:SetPoint("TOPLEFT", rule, "TOPLEFT", RULE_PAD, -(34 + (n - 1) * RULE_ROW))
+        row.word = W.Label(row, n == 1 and L["if"] or L["and"], 12, COL.mute)
+        row.word:SetPoint("LEFT", row, "LEFT", 0, 0)
+        local function clause() return rule.draft[n] end
+        row.subject = W.Menu(row, function() return rule.draft and subjectOptions(n) or {} end, 128,
+            function() local k = rule.draft and clause() return k and k.on or "always" end,
+            function(v) setSubject(n, v) refreshRule() end)
+        row.subject:SetPoint("LEFT", row, "LEFT", 34, 0)
+        row.detail = W.Menu(row, function() local k = rule.draft and clause() return k and detailOptions(k) or {} end, 142,
+            function()
+                local k = rule.draft and clause()
+                if not k then return nil end
+                if k.on == "cp" then return k.op elseif k.on == "stealth" then return k.v elseif k.on == "spell" then return k.s end
+                return k.e
+            end,
+            function(v) setDetail(clause(), v) refreshRule() end)
+        row.detail:SetPoint("LEFT", row, "LEFT", 166, 0)
+        row.value = W.Menu(row, function() local k = rule.draft and clause() return k and valueOptions(k) or {} end, 110,
+            function()
+                local k = rule.draft and clause()
+                if not k then return nil end
+                if k.on == "cp" or k.t == "lt" then return k.v end
+                return k.t
+            end,
+            function(v) setValue(clause(), v) refreshRule() end)
+        row.value:SetPoint("LEFT", row, "LEFT", 312, 0)
+        row.del = W.Button(row, "×", 20, 20, function() table.remove(rule.draft, n) refreshRule() end)
+        row.del:SetPoint("LEFT", row, "LEFT", 426, 0)
+        rule.rows[n] = row
+        local src = { tag = W.Label(rule, "", 11), note = W.Label(rule, "", 11, COL.mute) }
+        Call(src.note.SetWidth, src.note, RULE_W - RULE_PAD * 2 - 80)
+        Call(src.note.SetWordWrap, src.note, true)
+        rule.sources[n] = src
+    end
+    -- In the place of the second clause.
+    rule.add = W.Button(rule, L["+ Add a condition"], 160, 22, function()
+        rule.draft[2] = freshClause(rule.draft[1].on == "cp" and "effect" or "cp")
+        refreshRule()
+    end)
+    rule.add:SetPoint("LEFT", rule.rows[2], "LEFT", 34, 0)
+    rule.say = W.Label(rule, "", 12)
+    rule.extra = W.Label(rule, "", 11, COL.mute)
+    for _, fs in ipairs({ rule.say, rule.extra }) do
+        Call(fs.SetWidth, fs, RULE_W - RULE_PAD * 2)
+        Call(fs.SetWordWrap, fs, true)
+    end
+    rule.ok = W.Button(rule, L["OK"], 80, 22, function()
+        local valid = ruleValid()
+        local kind, n, c = rule.kind, rule.n, Rot().ValidCond(rule.draft)
+        E.CloseRule()
+        if valid and c then
+            if kind == "loop" then Rot().SetLoop(sel(), n, "c", c) else Rot().SetStep(sel(), n, "c", c) end
+        end
+        E.Refresh()
+    end)
+    rule.cancel = W.Button(rule, L["Cancel"], 80, 22, E.CloseRule)
+    rule.cancel:SetPoint("LEFT", rule.ok, "RIGHT", 8, 0)
+end
+
+-- kind: "step" (branches included) or "loop"; n: the line; owner: its
+-- condition button. The same button again closes the window.
+function E.OpenRule(kind, n, owner)
+    local _, r = sel()
+    local line = (kind == "loop" and r.after.loop or r.steps)[n]
+    if not line then return end
+    if rule and rule:IsShown() and rule.owner == owner then E.CloseRule() return end
+    W.ClosePopup()
+    if not rule then buildRule() end
+    rule.kind, rule.n, rule.rot, rule.line, rule.owner = kind, n, r, line, owner
+    rule.draft = Rot().Clauses(line.c)
+    if line.br and #rule.draft == 0 then rule.draft[1] = freshClause("cp") end
+    refreshRule()
+    rule:ClearAllPoints()
+    rule:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
+    rule:Show()
+end
+
+-- The closed button of a line: its condition as a sentence.
+local function condButton(row, kind, width)
+    local b = W.DropButton(row, width)
+    function b.Refresh()
+        local _, r = sel()
+        local line = (kind == "loop" and r.after.loop or r.steps)[row.n]
+        b.label:SetText(line and Rot().CondShort(line.c) or "")
+    end
+    b:SetScript("OnClick", function() E.OpenRule(kind, row.n, b) end)
+    return b
 end
 
 ---------------------------------------------------------------------------
@@ -256,7 +522,7 @@ local function rotRow(i)
     r:SetSize(E.width, 22)
     r.dot = W.Button(r, "", 14, 14, function() Rot().SetActive(i) E.Refresh() end)
     r.dot:SetPoint("LEFT", r, "LEFT", 2, 0)
-    r.name = W.Button(r, "", 260, 22, function() E.sel = i E.open = nil E.picker = false E.Refresh() end)
+    r.name = W.Button(r, "", 260, 22, function() E.sel = i E.picker = false E.Refresh() end)
     r.name.label:ClearAllPoints()
     r.name.label:SetPoint("LEFT", 8, 0)
     r.name:SetPoint("LEFT", r.dot, "RIGHT", 8, 0)
@@ -295,42 +561,21 @@ local function stepRow(n)
     row.icon:SetSize(20, 20)
     row.icon:SetPoint("LEFT", row, "LEFT", 50, 0)
     row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    row.name = W.Button(row, "", 104, 24, function() E.open = (E.open == row.n) and nil or row.n E.Refresh() end)
+    row.name = W.Button(row, "", 104, 24, function() E.OpenRule("step", row.n, row.cond) end)
     row.name:SetPoint("LEFT", row, "LEFT", 74, 0)
     row.name.label:ClearAllPoints()
     row.name.label:SetPoint("TOPLEFT", 4, -2)
     row.name.label:SetJustifyH("LEFT")
     row.hint = W.Label(row.name, "", 9, COL.mute)
     row.hint:SetPoint("BOTTOMLEFT", 4, 2)
-    row.cond = W.Menu(row, stepConds, 172, function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].c end,
-        function(v) Rot().SetStep(sel(), row.n, "c", v) E.Refresh() end)
+    row.cond = condButton(row, "step", 300)
     row.cond:SetPoint("LEFT", row, "LEFT", 182, 0)
     row.wait = W.Choice(row, { { "wait", L["Wait"] }, { "skip", L["Skip"] } }, 60,
         function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].w end,
         function(v) Rot().SetStep(sel(), row.n, "w", v) E.Refresh() end)
-    row.wait:SetPoint("LEFT", row, "LEFT", 358, 0)
-    row.del = W.Button(row, "×", 20, 20, function() Rot().DeleteStep(sel(), row.n) E.open = nil E.Refresh() end)
-    row.del:SetPoint("LEFT", row, "LEFT", 488, 0)
-    -- Expanded part: the conditions as a radio list, the timer note, wait / skip.
-    row.edit = CreateFrame("Frame", nil, row)
-    row.edit:SetPoint("TOPLEFT", row, "BOTTOMLEFT", 74, -2)
-    row.edit:SetSize(E.width - 74, 10)
-    row.edit.title = W.Label(row.edit, L["Show this step..."], 11, COL.gold)
-    row.edit.title:SetPoint("TOPLEFT")
-    row.edit.radios = {}
-    for i, k in ipairs(Rot().CONDS) do
-        local rb = W.Check(row.edit, L[Rot().COND_TEXT[k]], function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].c == k end,
-            function() Rot().SetStep(sel(), row.n, "c", k) E.Refresh() end)
-        rb:SetPoint("TOPLEFT", row.edit, "TOPLEFT", 0, -16 - (i - 1) * 20)
-        row.edit.radios[i] = rb
-    end
-    row.edit.note = W.Label(row.edit, "", 11, COL.mute)
-    row.edit.note:SetPoint("TOPLEFT", row.edit, "TOPLEFT", 0, -16 - #Rot().CONDS * 20 - 4)
-    Call(row.edit.note.SetWidth, row.edit.note, E.width - 90)
-    Call(row.edit.note.SetWordWrap, row.edit.note, true)
-    row.edit.energy = W.Label(row.edit, L["Short of energy: the step always waits, energy comes back on its own."], 11, COL.mute)
-    row.edit.energy:SetPoint("TOPLEFT", row.edit.note, "BOTTOMLEFT", 0, -4)
-    row.edit:Hide()
+    row.wait:SetPoint("LEFT", row, "LEFT", 488, 0)
+    row.del = W.Button(row, "×", 20, 20, function() Rot().DeleteStep(sel(), row.n) E.Refresh() end)
+    row.del:SetPoint("LEFT", row, "LEFT", 618, 0)
     pool.step[n] = row
     return row
 end
@@ -346,25 +591,24 @@ local function branchRow(n)
     row.num:SetPoint("LEFT", row, "LEFT", 34, 0)
     row.si = W.Label(row, L["If"], 12, COL.gold)
     row.si:SetPoint("LEFT", row, "LEFT", 52, 0)
-    row.cond = W.Menu(row, branchConds, 128, function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].c end,
-        function(v) Rot().SetStep(sel(), row.n, "c", v) E.Refresh() end)
+    row.cond = condButton(row, "step", 250)
     row.cond:SetPoint("LEFT", row, "LEFT", 66, 0)
     row.iconA = row:CreateTexture(nil, "ARTWORK")
     row.iconA:SetSize(18, 18)
-    row.iconA:SetPoint("LEFT", row, "LEFT", 200, 0)
+    row.iconA:SetPoint("LEFT", row, "LEFT", 322, 0)
     row.a = W.Menu(row, spellOptions, 104, function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].a end,
         function(v) Rot().SetStep(sel(), row.n, "a", v) E.Refresh() end)
-    row.a:SetPoint("LEFT", row, "LEFT", 222, 0)
+    row.a:SetPoint("LEFT", row, "LEFT", 344, 0)
     row.sinon = W.Label(row, L["else"], 12, COL.gold)
-    row.sinon:SetPoint("LEFT", row, "LEFT", 330, 0)
+    row.sinon:SetPoint("LEFT", row, "LEFT", 452, 0)
     row.iconB = row:CreateTexture(nil, "ARTWORK")
     row.iconB:SetSize(18, 18)
-    row.iconB:SetPoint("LEFT", row, "LEFT", 366, 0)
+    row.iconB:SetPoint("LEFT", row, "LEFT", 488, 0)
     row.b = W.Menu(row, spellOptions, 104, function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].b end,
         function(v) Rot().SetStep(sel(), row.n, "b", v) E.Refresh() end)
-    row.b:SetPoint("LEFT", row, "LEFT", 388, 0)
+    row.b:SetPoint("LEFT", row, "LEFT", 510, 0)
     row.del = W.Button(row, "×", 20, 20, function() Rot().DeleteStep(sel(), row.n) E.Refresh() end)
-    row.del:SetPoint("LEFT", row, "LEFT", 498, 0)
+    row.del:SetPoint("LEFT", row, "LEFT", 620, 0)
     pool.branch[n] = row
     return row
 end
@@ -414,8 +658,7 @@ local function loopRow(n)
     row.name = W.Label(row, "", 12)
     row.name:SetPoint("LEFT", row, "LEFT", 76, 0)
     Call(row.name.SetWidth, row.name, 100)
-    row.cond = W.Menu(row, stepConds, 172, function() local _, r = sel() return r.after.loop[row.n] and r.after.loop[row.n].c end,
-        function(v) Rot().SetLoop(sel(), row.n, "c", v) E.Refresh() end)
+    row.cond = condButton(row, "loop", 300)
     row.cond:SetPoint("LEFT", row, "LEFT", 182, 0)
     row.del = W.Button(row, "×", 20, 20, function() Rot().DeleteLoop(sel(), row.n) E.Refresh() end)
     row.del:SetPoint("LEFT", row, "LEFT", 488, 0)
@@ -438,7 +681,7 @@ local function loopPickButton(k)
 end
 
 function E.MoveStep(from, to)
-    if Rot().Move(sel(), from, to) then E.open = nil end
+    Rot().Move(sel(), from, to)
     E.Refresh()
 end
 E.DragTo = E.MoveStep
@@ -450,6 +693,8 @@ function E.Refresh()
     if not frame then return end
     local R = Rot().db
     local i, r = sel()
+    -- Another rotation selected, or the line moved, changed or gone.
+    if rule and rule:IsShown() and not ruleValid() then E.CloseRule() end
     local y = E.listTop
     frame.enable:Refresh()
     frame.showLabel:Refresh()
@@ -523,37 +768,32 @@ function E.Refresh()
     -- step row, a branch row or both over time): pairs, not ipairs, so every
     -- row not used by this list is hidden (ipairs stopped at the first gap
     -- and left an old branch row drawn under a new step row).
-    for _, row in pairs(pool.step) do row:Hide() row.edit:Hide() end
+    for _, row in pairs(pool.step) do row:Hide() end
     for _, row in pairs(pool.branch) do row:Hide() end
     for n, st in ipairs(r.steps) do
         local row
         if st.br then
             row = branchRow(n)
+            row.n = n
             row.cond:Refresh() row.a:Refresh() row.b:Refresh()
             row.iconA:SetTexture(spellIcon(st.a))
             row.iconB:SetTexture(spellIcon(st.b))
         else
             row = stepRow(n)
+            row.n = n
             row.icon:SetTexture(spellIcon(st.s))
             row.name.label:SetText(spellName(st.s))
             row.hint:SetText(known(st.s) and L[Rot().HINT[st.s] or ""] or L["unknown: skipped"])
             if known(st.s) then row.hint:SetTextColor(COL.mute[1], COL.mute[2], COL.mute[3], 1)
             else row.hint:SetTextColor(COL.red[1], COL.red[2], COL.red[3], 1) end
             row.cond:Refresh() row.wait:Refresh()
-            row.edit:SetShown(E.open == n)
-            if E.open == n then
-                for _, rb in ipairs(row.edit.radios) do rb:Refresh() end
-                row.edit.note:SetText(L[Rot().TIMER_NOTE[st.c] or ""])
-            end
         end
-        row.n = n
         row.num:SetText(tostring(n))
         placeArrows(row, n, #r.steps)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", rowsBox, "TOPLEFT", 0, -ry)
         row:Show()
         ry = ry + 30
-        if not st.br and E.open == n then ry = ry + 16 + #Rot().CONDS * 20 + 48 end
     end
     rowsBox:SetHeight(math.max(1, ry))
     y = y + ry + 6

@@ -250,6 +250,20 @@ function W.ArrowButton(parent, dir, width, height, onClick)
     return b
 end
 
+-- The face of a drop-down: a flat button, its text on the left (cut before
+-- the caret when too long), the caret on the right. Shared by W.Menu and the
+-- rotation editor's condition button (1.7.0).
+function W.DropButton(parent, width)
+    local b = W.Button(parent, "", width or 150, 22)
+    b.label:ClearAllPoints()
+    b.label:SetPoint("LEFT", 6, 0)
+    b.label:SetPoint("RIGHT", -18, 0)       -- the text never runs under the caret
+    b.label:SetJustifyH("LEFT")
+    b.arrow = W.Caret(b, "down", 10)
+    b.arrow:SetPoint("RIGHT", -5, 0)
+    return b
+end
+
 -- Drop-down menu: a button showing the current choice (its short label when
 -- one is given: options = { { value, label [, shortLabel] }, ... } or a
 -- function returning such a list); a click opens the shared popup.
@@ -265,13 +279,7 @@ local function closePopup()
 end
 W.ClosePopup = closePopup
 function W.Menu(parent, options, width, get, set)
-    local b = W.Button(parent, "", width or 150, 22)
-    b.label:ClearAllPoints()
-    b.label:SetPoint("LEFT", 6, 0)
-    b.label:SetPoint("RIGHT", -18, 0)       -- the text never runs under the caret
-    b.label:SetJustifyH("LEFT")
-    b.arrow = W.Caret(b, "down", 10)
-    b.arrow:SetPoint("RIGHT", -5, 0)
+    local b = W.DropButton(parent, width)
     local function list() return type(options) == "function" and options() or options end
     function b.Refresh()
         local v = get()

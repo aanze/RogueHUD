@@ -338,8 +338,8 @@ function U.Animate()
     L.icon:SetAlpha(a)
     -- Deadline of a timed step.
     local cur, Rot = U.cur, ns.modules.Rotation
-    local c = cur and cur.step and cur.step.c
-    local tname = c == "gswin" and "gs" or (c == "stun" and "stun") or nil
+    -- c: "gswin" or "stun", alone or as a clause of a composed condition (1.7.0).
+    local c, tname = Rot.CondDeadline(cur and cur.step and cur.step.c)
     local left = tname and Rot.TimerLeft(tname, now) or 0
     if left > 0 then
         local t = Rot.timers[tname]

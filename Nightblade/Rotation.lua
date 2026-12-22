@@ -12,6 +12,8 @@
 -- template, steps = { { s, c, w } | { br = true, c, a, b } }, after = {
 -- mode = "repeat" | "free" | "loop", from, loop = { { s, c } } } } },
 -- instinctAdded, shankCap, caution, takeover }. Validated on load.
+-- c: a key of Rot.CONDS, or since 1.7.0 a list of clauses (see "Composed
+-- conditions").
 --
 -- 1.4.0, « Instinct »: a rotation with no steps whose loop plays from the
 -- start (pure priorities); the pseudo-spell "finisher" in loop lines; and
@@ -66,8 +68,7 @@ Rot.COND_TEXT = translated({
     stun = "before the stun ends",
     norup = "if Rupture is no longer active (timer)",
 })
-Rot.BRANCH_CONDS = { "cp5", "lt5", "cp3", "le3", "gswin", "norup", "stun", "stealth" }
--- Short labels for closed menu buttons (the open menu keeps the full sentences).
+-- Short labels for the closed button.
 Rot.COND_SHORT = translated({ always = "always", stealth = "in stealth", cp5 = "at 5 points", lt5 = "under 5 points",
                    cp3 = "3 points or more", le3 = "3 points or fewer", gswin = "Strike window", stun = "until the stun ends",
                    norup = "Rupture over" })
@@ -80,6 +81,167 @@ Rot.TIMER_NOTE = translated({
     le3 = "Read live: combo points.",
     always = "The step shows as soon as the previous one is done.",
 })
+
+---------------------------------------------------------------------------
+-- Composed conditions (1.7.0)
+---------------------------------------------------------------------------
+-- A condition is one of the nine keys above, or a list of one or two
+-- clauses that must all hold:
+--   { on = "cp", op = "ge" | "le" | "eq", v = 0..5 }          combo points
+--   { on = "stealth", v = true | false }                      in / out of it
+--   { on = "spell", s = <Rot.SPELLS>, t = "ready" | "cd" | "usable" }
+--   { on = "effect", e = <Rot.EFFECTS>, t = "on" | "off" | "lt", v = 1..30 }
+-- (v is the number of seconds, for "lt" only). What an old key already says
+-- is always stored as that key: the templates, the migrations and the slot
+-- compare c to those strings.
+Rot.EFFECTS = { "rupture", "garrote", "deathmark", "stun", "gs" }   -- the timers of onTimers
+Rot.MAX_CLAUSES = 2
+local OP = { ge = true, le = true, eq = true }
+local SPELL_TEST = { ready = true, cd = true, usable = true }
+local EFFECT_TEST = { on = true, off = true, lt = true }
+local IS_EFFECT = {}
+for _, k in ipairs(Rot.EFFECTS) do IS_EFFECT[k] = true end
+local OLD_CLAUSE = {
+    stealth = { on = "stealth", v = true },
+    cp5 = { on = "cp", op = "ge", v = 5 }, lt5 = { on = "cp", op = "le", v = 4 },
+    cp3 = { on = "cp", op = "ge", v = 3 }, le3 = { on = "cp", op = "le", v = 3 },
+    gswin = { on = "effect", e = "gs", t = "on" }, stun = { on = "effect", e = "stun", t = "on" },
+    norup = { on = "effect", e = "rupture", t = "off" },
+}
+
+local function whole(v, lo, hi) return type(v) == "number" and v >= lo and v <= hi and v == math.floor(v) end
+
+-- A clean copy of a clause, or nil when it is malformed.
+local function validClause(k)
+    if type(k) ~= "table" then return nil end
+    if k.on == "cp" then
+        if OP[k.op] and whole(k.v, 0, 5) then return { on = "cp", op = k.op, v = k.v } end
+    elseif k.on == "stealth" then
+        if type(k.v) == "boolean" then return { on = "stealth", v = k.v } end
+    elseif k.on == "spell" then
+        if Rot.IS_SPELL[k.s] and SPELL_TEST[k.t] then return { on = "spell", s = k.s, t = k.t } end
+    elseif k.on == "effect" then
+        if not (IS_EFFECT[k.e] and EFFECT_TEST[k.t]) then return nil end
+        if k.t ~= "lt" then return { on = "effect", e = k.e, t = k.t } end
+        if whole(k.v, 1, 30) then return { on = "effect", e = k.e, t = "lt", v = k.v } end
+    end
+    return nil
+end
+
+local FIELDS = { "on", "op", "v", "s", "t", "e" }
+local function sameClause(a, b)
+    for _, f in ipairs(FIELDS) do if a[f] ~= b[f] then return false end end
+    return true
+end
+-- The old key that says exactly the same as a clause, or nil.
+local function oldKey(k)
+    for key, old in pairs(OLD_CLAUSE) do if sameClause(k, old) then return key end end
+    return nil
+end
+
+-- The condition as it is stored (an old key, or a fresh list of clauses),
+-- or nil when it is malformed: one bad clause spoils the whole, since the
+-- rest alone would mean something else.
+function Rot.ValidCond(c)
+    if type(c) == "string" then return Rot.COND_TEXT[c] and c or nil end
+    if type(c) ~= "table" then return nil end
+    if next(c) == nil then return "always" end
+    if c[1] == nil or c[Rot.MAX_CLAUSES + 1] ~= nil then return nil end
+    local out = {}
+    for i = 1, Rot.MAX_CLAUSES do
+        if c[i] ~= nil then
+            local k = validClause(c[i])
+            if not k then return nil end
+            if not (out[1] and sameClause(out[1], k)) then out[#out + 1] = k end
+        end
+    end
+    return #out == 1 and oldKey(out[1]) or out
+end
+
+-- The clauses of a condition, as copies the editor may change (none: always).
+function Rot.Clauses(c)
+    if type(c) == "string" then c = OLD_CLAUSE[c] and { OLD_CLAUSE[c] } or {} end
+    local out = {}
+    for _, k in ipairs(type(c) == "table" and c or {}) do out[#out + 1] = validClause(k) end
+    return out
+end
+
+-- Texts. Spell names come from the game, in the client's language.
+function Rot.SpellName(key)
+    local s = ns.SPELLS[key]
+    return s and ns.SpellName(s.known or s.ids[1]) or key
+end
+-- short: for menus and buttons; else as it reads inside a sentence.
+function Rot.EffectName(e, short)
+    if e == "stun" then return short and L["stun"] or L["the stun"] end
+    if e == "gs" then return short and L["Strike window"] or L("the %s window", Rot.SpellName("ghostly")) end
+    return Rot.SpellName(e)
+end
+local function clauseShort(k)
+    if k.on == "cp" then
+        if k.v == 0 and k.op ~= "ge" then return L["no points"] end
+        if k.op == "ge" then return k.v == 1 and L["at least 1 point"] or L("at least %d points", k.v) end
+        if k.op == "le" then return k.v == 1 and L["at most 1 point"] or L("at most %d points", k.v) end
+        return k.v == 1 and L["exactly 1 point"] or L("exactly %d points", k.v)
+    elseif k.on == "stealth" then
+        return k.v and L["in stealth"] or L["out of stealth"]
+    elseif k.on == "spell" then
+        return L(k.t == "ready" and "%s ready" or k.t == "cd" and "%s on cooldown" or "%s usable", Rot.SpellName(k.s))
+    end
+    local name = Rot.EffectName(k.e, true)
+    if k.t == "lt" then return L("%s < %d s", name, k.v) end
+    return L(k.t == "on" and "%s running" or "%s over", name)
+end
+local function clauseText(k)
+    if k.on == "cp" then
+        if k.v == 0 and k.op ~= "ge" then return L["you have no combo points"] end
+        if k.op == "ge" then return k.v == 1 and L["you have at least 1 combo point"] or L("you have at least %d combo points", k.v) end
+        if k.op == "le" then return k.v == 1 and L["you have at most 1 combo point"] or L("you have at most %d combo points", k.v) end
+        return k.v == 1 and L["you have exactly 1 combo point"] or L("you have exactly %d combo points", k.v)
+    elseif k.on == "stealth" then
+        return k.v and L["you are in stealth"] or L["you are out of stealth"]
+    elseif k.on == "spell" then
+        return L(k.t == "ready" and "%s is ready" or k.t == "cd" and "%s is on cooldown" or "%s is usable", Rot.SpellName(k.s))
+    end
+    local name = Rot.EffectName(k.e)
+    if k.t == "lt" then return L("%s ends in less than %d s", name, k.v) end
+    return L(k.t == "on" and "%s is running" or "%s is over", name)
+end
+-- The closed button's text: an old key keeps its own.
+function Rot.CondShort(c)
+    if type(c) == "string" then return Rot.COND_SHORT[c] or "" end
+    local k = Rot.Clauses(c)
+    if not k[1] then return Rot.COND_SHORT.always end
+    if not k[2] then return clauseShort(k[1]) end
+    return L("%s and %s", clauseShort(k[1]), clauseShort(k[2]))
+end
+-- The whole sentence, read back in the rule window.
+function Rot.CondSentence(c)
+    local k = Rot.Clauses(c)
+    if not k[1] then return L["Always shown."] end
+    if not k[2] then return L("Shown when %s.", clauseText(k[1])) end
+    return L("Shown when %s and %s.", clauseText(k[1]), clauseText(k[2]))
+end
+-- Where a clause's answer comes from: "timer" or "live", its label, the note.
+function Rot.ClauseSource(k)
+    if k.on == "effect" then
+        local note
+        if k.e == "rupture" then note = Rot.TIMER_NOTE.norup
+        elseif k.e == "stun" then note = Rot.TIMER_NOTE.stun
+        elseif k.e == "gs" then note = Rot.TIMER_NOTE.gswin
+        else
+            note = L("Timer: %s s since your last %s. Starts over when the target changes.", tostring(Rot.Duration(k.e)), Rot.SpellName(k.e))
+        end
+        return "timer", L["timer"], note
+    end
+    local note
+    if k.on == "cp" then note = Rot.TIMER_NOTE.cp5
+    elseif k.on == "stealth" then note = Rot.TIMER_NOTE.stealth
+    elseif k.t == "usable" then note = L["Read live: the game says whether the spell can be cast now, energy included."]
+    else note = L["Read live: the game says whether a spell is on cooldown, not for how long."] end
+    return "live", L["read live"], note
+end
+
 -- 1.4.0: a loop line may name the pseudo-spell "finisher" instead of a real
 -- spell (never a step): resolved to Rupture, Death Mark or Eviscerate by
 -- Rot.ResolveFinisher before anything is shown or compared.
@@ -149,12 +311,14 @@ Rot.TEMPLATE_HINTS = translated({ fondre = "melee that can neither stun nor flee
 local function validStep(st)
     if type(st) ~= "table" then return nil end
     if st.br then
-        local c = Rot.COND_TEXT[st.c] and st.c or "cp5"
+        -- A branch chooses on something: "always" (an empty rule) is no choice.
+        local c = Rot.ValidCond(st.c)
+        if c == nil or c == "always" then c = "cp5" end
         if not (Rot.IS_SPELL[st.a] and Rot.IS_SPELL[st.b]) then return nil end
         return { br = true, c = c, a = st.a, b = st.b }
     end
     if not Rot.IS_SPELL[st.s] then return nil end
-    return { s = st.s, c = Rot.COND_TEXT[st.c] and st.c or "always", w = st.w == "skip" and "skip" or "wait" }
+    return { s = st.s, c = Rot.ValidCond(st.c) or "always", w = st.w == "skip" and "skip" or "wait" }
 end
 
 local function validRotation(r)
@@ -177,7 +341,7 @@ local function validRotation(r)
     if type(a.loop) == "table" then
         for _, l in ipairs(a.loop) do
             if type(l) == "table" and loopSpell(l.s) then
-                loop[#loop + 1] = { s = l.s, c = Rot.COND_TEXT[l.c] and l.c or "always" }
+                loop[#loop + 1] = { s = l.s, c = Rot.ValidCond(l.c) or "always" }
             else
                 Rot.dropped = (Rot.dropped or 0) + 1
             end
@@ -336,7 +500,39 @@ local function usable(key)
 end
 Rot.Usable = usable
 
+-- One clause of a composed condition (1.7.0). What an old key says goes
+-- through that key, special cases included.
+local function clauseHolds(k, now)
+    local old = oldKey(k)
+    if old then return Rot.Cond(old, now) end
+    if k.on == "cp" then
+        local cp = Rot.CP()
+        if cp == nil then return k.op == "le" end       -- hidden: few points, as above
+        if k.op == "ge" then return cp >= k.v end
+        if k.op == "le" then return cp <= k.v end
+        return cp == k.v
+    end
+    if k.on == "stealth" then return stealthed() == k.v end
+    if k.on == "spell" then
+        if k.t == "usable" then return (usable(k.s)) == true end
+        return (Rot.Cooling(k.s) == true) == (k.t == "cd")
+    end
+    if k.t == "lt" then return timerLeft(k.e, now) < k.v end
+    -- "Is running" and "is over" are opposites, from one answer: Rupture's
+    -- and the Strike window's come from their old keys (the kill model's
+    -- real expiry for the first, the game's usable flag for the second).
+    local running
+    if k.e == "rupture" then running = not Rot.Cond("norup", now)
+    elseif k.e == "gs" then running = Rot.Cond("gswin", now)
+    else running = timerLeft(k.e, now) > 0 end
+    return running == (k.t == "on")
+end
+
 function Rot.Cond(c, now)
+    if type(c) == "table" then
+        for _, k in ipairs(c) do if not clauseHolds(k, now) then return false end end
+        return true
+    end
     if c == "always" then return true end
     if c == "stealth" then return stealthed() end
     if c == "cp5" or c == "lt5" or c == "cp3" or c == "le3" then
@@ -368,6 +564,30 @@ function Rot.Cond(c, now)
         return timerLeft("rupture", now) <= 0
     end
     return true
+end
+
+-- Is the condition false only for its combo points? (They may arrive just
+-- after the cast event: Rot.Evaluate then waits a moment.)
+local function pointsPending(c, now)
+    if type(c) ~= "table" then return c == "cp5" or c == "lt5" or c == "cp3" or c == "le3" end
+    local points = false
+    for _, k in ipairs(c) do
+        if k.on == "cp" then points = true elseif not clauseHolds(k, now) then return false end
+    end
+    return points
+end
+
+-- The deadline a condition puts on its step, for the slot: the old key
+-- "gswin" or "stun" (alone or as a clause) and its timer's name, or nil.
+function Rot.CondDeadline(c)
+    if c == "gswin" then return "gswin", "gs" end
+    if c == "stun" then return "stun", "stun" end
+    if type(c) ~= "table" then return nil end
+    for _, k in ipairs(c) do
+        local old = oldKey(k)
+        if old == "gswin" or old == "stun" then return Rot.CondDeadline(old) end
+    end
+    return nil
 end
 
 -- Cooling (true / false / nil) from the readable flags, as the cooldown row.
@@ -523,7 +743,7 @@ function Rot.Evaluate(now)
             elseif not st.br and not Rot.Cond(st.c, now) then
                 -- Combo points may arrive just after the cast event: a points
                 -- condition is not judged false in the first moment after a cast.
-                if (st.c == "cp5" or st.c == "lt5" or st.c == "cp3" or st.c == "le3") and S.lastCast and now - S.lastCast < Rot.SETTLE then
+                if pointsPending(st.c, now) and S.lastCast and now - S.lastCast < Rot.SETTLE then
                     return { key = key, state = "energy", step = st, idx = S.idx, settling = true }
                 end
                 skip(st, "condition")
@@ -884,7 +1104,7 @@ function Rot.SetLoop(i, n, field, value)
     local r = Rot.db.list[i]
     local line = r and r.after.loop[n]
     if not line then return end
-    if field == "c" and Rot.COND_TEXT[value] then line.c = value end
+    if field == "c" then line.c = Rot.ValidCond(value) or line.c end
     if field == "s" and loopSpell(value) then line.s = value end
     Rot.Edited(i)
 end

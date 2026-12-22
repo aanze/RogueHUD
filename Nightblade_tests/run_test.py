@@ -1476,12 +1476,10 @@ def rotation_runs():
     r.do(f"{E}.pool.branch[9].del.scripts.OnClick(); {E}.pool.step[8].del.scripts.OnClick()")
     r.expect(f"#{RO}.db.list[1].steps == 7", "steps deleted")
     r.do(f"{E}.pool.step[3].wait.buttons[1].scripts.OnClick(); {E}.pool.step[3].name.scripts.OnClick()")
-    r.expect(f"{RO}.db.list[1].steps[3].w == 'wait' and {E}.pool.step[3].edit.shown and {E}.pool.step[3].edit.note.text ~= nil",
-             "Attendre / Passer; row opened with the conditions and timer note")
-    r.do(f"{E}.pool.step[3].edit.radios[6].scripts.OnClick()")
-    r.expect(f"{RO}.CONDS[6] == 'le3' and {RO}.db.list[1].steps[3].c == 'le3'", "1.4.1: « 3 points or fewer » in the radio list")
-    r.do(f"{E}.pool.step[3].edit.radios[7].scripts.OnClick()")
-    r.expect(f"{RO}.db.list[1].steps[3].c == 'gswin'", "condition chosen from the radio list")
+    r.expect(f"{RO}.db.list[1].steps[3].w == 'wait' and NightbladeRuleWindow.shown and {E}.rule.n == 3",
+             "Attendre / Passer; 1.7.0: the step's name opens the rule window")
+    r.do(f"{E}.rule.draft[1] = {{ on = 'effect', e = 'gs', t = 'on' }}; {E}.rule.ok.scripts.OnClick()")
+    r.expect(f"{RO}.db.list[1].steps[3].c == 'gswin'", "condition chosen in the rule window")
     r.do(f"{E}.frame.after[2].scripts.OnClick()")
     r.expect(f"{RO}.db.list[1].after.mode == 'free'", "Ensuite: jeu libre")
     r.do(f"{E}.frame.reset.scripts.OnClick()")
@@ -1535,7 +1533,7 @@ def editor061_runs():
     r.do(LOGIN + 'Slash("")')
     r.lua.globals().RH = r.ns
     # Drop-down: top-level, opaque, sized to its widest item, closed by every route.
-    r.do(f"{E}.pool.branch[7].cond.scripts.OnClick({E}.pool.branch[7].cond)")
+    r.do(f"{E}.frame.afterFrom.scripts.OnClick({E}.frame.afterFrom)")
     pop = "NightbladeMenuPopup"
     r.expect(f"{pop}.shown and {pop}.strata == 'FULLSCREEN_DIALOG' and {pop}._level >= 100 and {pop}.bg.alpha == 1 and NightbladeMenuCatcher.shown",
              "menu: FULLSCREEN_DIALOG, opaque, with an outside-click catcher")
@@ -1548,11 +1546,11 @@ def editor061_runs():
     end)()""", "panel as wide as its widest sentence")
     r.do("NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)")
     r.expect(f"not {pop}.shown", "click outside closes")
-    r.do(f"{E}.pool.branch[7].cond.scripts.OnClick({E}.pool.branch[7].cond); NightbladeOptionsWindow.scroll.scripts.OnMouseWheel(NightbladeOptionsWindow.scroll, -1)")
+    r.do(f"{E}.frame.afterFrom.scripts.OnClick({E}.frame.afterFrom); NightbladeOptionsWindow.scroll.scripts.OnMouseWheel(NightbladeOptionsWindow.scroll, -1)")
     r.expect(f"not {pop}.shown", "scrolling the settings closes")
-    r.do(f"{E}.pool.branch[7].cond.scripts.OnClick({E}.pool.branch[7].cond); NightbladeOptionsWindow:Hide(); if NightbladeOptionsWindow.scripts.OnHide then NightbladeOptionsWindow.scripts.OnHide(NightbladeOptionsWindow) end")
+    r.do(f"{E}.frame.afterFrom.scripts.OnClick({E}.frame.afterFrom); NightbladeOptionsWindow:Hide(); if NightbladeOptionsWindow.scripts.OnHide then NightbladeOptionsWindow.scripts.OnHide(NightbladeOptionsWindow) end")
     r.expect(f"not {pop}.shown", "closing the window closes it")
-    r.do(f"RH.modules.Options.Open(); {E}.pool.branch[7].cond.scripts.OnClick({E}.pool.branch[7].cond); NightbladeOptionsWindow.shown = false; Advance(0.1)")
+    r.do(f"RH.modules.Options.Open(); {E}.frame.afterFrom.scripts.OnClick({E}.frame.afterFrom); NightbladeOptionsWindow.shown = false; Advance(0.1)")
     r.expect(f"not {pop}.shown", "defensive: hidden whenever its owner is not visible")
     r.do("RH.modules.Options.Open()")
     r.expect("(function() for _, n in ipairs(UISpecialFrames) do if n == 'NightbladeMenuPopup' then return true end end end)()", "Escape closes it")
@@ -1618,6 +1616,272 @@ def editor061_runs():
     r2.lua.globals().RH = r2.ns
     r2.expect(f"#{RO}.db.list[1].after.loop == 1 and {RO}.db.list[1].after.loop[1].s == 'shank' and {RO}.db.list[1].after.loop[1].c == 'always'",
               "loop validated")
+
+
+def condition_runs():
+    """1.7.0: composed conditions (Rotation.lua) and the rule window (RotationEditor.lua)."""
+    RO, E = "RH.modules.Rotation", "RH.modules.RotationEditor"
+    r = Run("conditions composées", lang="en")
+    r.do(LOGIN)
+    r.lua.globals().RH = r.ns
+    r.do("""RO = RH.modules.Rotation
+CP = function(op, v) return { on = 'cp', op = op, v = v } end
+SP = function(s, t) return { on = 'spell', s = s, t = t } end
+EF = function(e, t, v) return { on = 'effect', e = e, t = t, v = v } end
+ST = function(v) return { on = 'stealth', v = v } end
+-- A timer with so many seconds left.
+TIMER = function(name, left) RO.timers[name] = { at = GetTime() - 1, ends = GetTime() + left, dur = left + 1 } end
+-- The nine old keys and their clause.
+OLD = { cp5 = CP('ge', 5), lt5 = CP('le', 4), cp3 = CP('ge', 3), le3 = CP('le', 3), stealth = ST(true),
+        gswin = EF('gs', 'on'), stun = EF('stun', 'on'), norup = EF('rupture', 'off') }
+STATE.target = true; Fire("PLAYER_TARGET_CHANGED")""")
+
+    # Canonical storage, and back.
+    r.expect("(function() for key, k in pairs(OLD) do if RO.ValidCond({ k }) ~= key then return false end end return true end)()",
+             "a clause that says what an old key says is stored as that key")
+    r.expect("RO.ValidCond({}) == 'always' and #RO.Clauses('always') == 0 and RO.ValidCond('cp3') == 'cp3'", "no clause: always; old keys kept")
+    r.expect("RO.ValidCond({ OLD.cp5, CP('ge', 5) }) == 'cp5'", "the same clause twice: once")
+    r.expect("""(function() for key in pairs(OLD) do
+        local k = RO.Clauses(key)
+        if #k ~= 1 or RO.ValidCond(k) ~= key then return false end
+        k[1].on = 'x'                                   -- a copy: the original is untouched
+        if RO.ValidCond(RO.Clauses(key)) ~= key then return false end
+    end return true end)()""", "an old key opens as its clause")
+    r.expect("""(function() local c = { CP('ge', 2), EF('garrote', 'lt', 3) } local v = RO.ValidCond(c)
+        return v ~= c and v[1] ~= c[1] and #v == 2 and v[1].op == 'ge' and v[1].v == 2 and v[2].e == 'garrote' and v[2].t == 'lt' and v[2].v == 3 end)()""",
+             "two clauses: a clean copy")
+
+    # Malformed conditions.
+    r.do("""BAD = { 5, true, 'zzz', { 5 }, { 'cp5' }, { on = 'cp', op = 'ge', v = 2 }, { [2] = CP('ge', 2) }, { CP('gt', 2) }, { CP('ge', 6) },
+        { CP('ge', -1) }, { CP('ge', 2.5) }, { CP('ge', '2') }, { CP('ge', 0/0) }, { CP('ge') }, { ST('yes') }, { ST() }, { SP('kick', 'ready') },
+        { SP('finisher', 'ready') }, { SP({}, 'ready') }, { SP('hemo', 'on') }, { SP('hemo') }, { SP() }, { EF('snd', 'on') }, { EF('rupture', 'ready') },
+        { EF('rupture', 'lt') }, { EF('rupture', 'lt', 0) }, { EF('rupture', 'lt', 31) }, { EF('rupture', 'lt', {}) }, { { on = {} } }, { {} },
+        { CP('ge', 2), 'junk' }, { CP('ge', 2), ST(true), CP('le', 4) } }""")
+    r.expect("(function() for i, c in ipairs(BAD) do if RO.ValidCond(c) ~= nil then return false end end return RO.ValidCond(nil) == nil end)()", "malformed: refused")
+    r.do("""RO.db.list = { { name = 'Bad', steps = {}, after = { mode = 'loop', from = 1, loop = {} } } }
+for i, c in ipairs(BAD) do
+    RO.db.list[1].steps[2 * i - 1] = { s = 'hemo', c = c }
+    RO.db.list[1].steps[2 * i] = { br = true, a = 'evis', b = 'hemo', c = c }
+    RO.db.list[1].after.loop[i] = { s = 'hemo', c = c }
+end
+RO.db.list[2] = { name = 'Good', steps = { { s = 'hemo', c = { CP('eq', 2), ST(false), junk = 1 } }, { s = 'hemo', c = { CP('ge', 3) } }, { br = true, a = 'evis', b = 'hemo', c = {} } },
+    after = { mode = 'loop', from = 1, loop = { { s = 'shank', c = { SP('shank', 'usable') } } } } }
+RO.Validate()""")
+    r.expect("""(function() local R = RO.db.list[1]
+        if #R.steps ~= 2 * #BAD or #R.after.loop ~= #BAD then return false end
+        for _, st in ipairs(R.steps) do if st.c ~= (st.br and 'cp5' or 'always') then return false end end
+        for _, l in ipairs(R.after.loop) do if l.c ~= 'always' then return false end end
+        return true end)()""", "saved data: a malformed composed condition is repaired like a malformed key")
+    r.expect("""(function() local R = RO.db.list[2] local c = R.steps[1].c
+        return #c == 2 and c.junk == nil and c[1].op == 'eq' and c[2].v == false and R.steps[2].c == 'cp3' and R.steps[3].c == 'cp5'
+            and R.after.loop[1].c[1].t == 'usable' end)()""", "saved data: good ones kept, stored as the old key when there is one; no empty branch")
+    r.do("DUP = RO.db.list[RO.Duplicate(2)]")
+    r.expect("DUP.steps[1].c ~= RO.db.list[2].steps[1].c and DUP.steps[1].c[1] ~= RO.db.list[2].steps[1].c[1] and DUP.steps[1].c[1].v == 2",
+             "a copied rotation shares no clause with the original")
+    r.do("RO.SetLoop(2, 1, 'c', { SP('nope', 'ready') })")
+    r.expect("RO.db.list[2].after.loop[1].c[1].t == 'usable'", "SetLoop: a malformed condition changes nothing")
+
+    # Evaluation. Raw clauses against the old keys, in every state that matters.
+    same = "(function() for key, k in pairs(OLD) do if RO.Cond({ k }) ~= RO.Cond(key) then return false end end return true end)()"
+    for cp in range(6):
+        r.do(f"STATE.targetCP = {cp}")
+        r.expect(same, f"clauses = old keys at {cp} points")
+        r.expect(f"RO.Cond({{ CP('ge', 2) }}) == {str(cp >= 2).lower()} and RO.Cond({{ CP('le', 1) }}) == {str(cp <= 1).lower()} "
+                 f"and RO.Cond({{ CP('eq', 4) }}) == {str(cp == 4).lower()}", f"at least / at most / exactly, {cp} points")
+    r.do("STATE.targetCP = MakeSecret(5)")
+    r.expect(same + " and RO.Cond('lt5') and RO.Cond({ CP('le', 1) }) and not RO.Cond({ CP('ge', 2) }) and not RO.Cond({ CP('eq', 5) })",
+             "points hidden: few points")
+    r.do("STATE.targetCP = 3; STATE.stealthed = true")
+    r.expect(same + " and RO.Cond({ ST(true) }) and not RO.Cond({ ST(false) })", "in stealth")
+    r.do("STATE.stealthed = false")
+    r.expect(same + " and not RO.Cond({ ST(true) }) and RO.Cond({ ST(false) })", "out of stealth")
+    for name in ("rupture", "garrote", "deathmark", "stun", "gs"):
+        r.do(f"RO.timers.{name} = nil")
+        r.expect(f"{same} and not RO.Cond({{ EF('{name}', 'on') }}) and RO.Cond({{ EF('{name}', 'off') }}) and RO.Cond({{ EF('{name}', 'lt', 3) }})", f"{name}: over")
+        r.do(f"TIMER('{name}', 5)")
+        r.expect(f"{same} and RO.Cond({{ EF('{name}', 'on') }}) and not RO.Cond({{ EF('{name}', 'off') }}) and not RO.Cond({{ EF('{name}', 'lt', 3) }}) "
+                 f"and RO.Cond({{ EF('{name}', 'lt', 6) }})", f"{name}: 5 s left")
+        r.do(f"TIMER('{name}', 2)")
+        r.expect(f"RO.Cond({{ EF('{name}', 'on') }}) and RO.Cond({{ EF('{name}', 'lt', 3) }})", f"{name}: 2 s left")
+    # The old keys' special cases.
+    r.do("TIMER('gs', 5); STATE.blocked = { [11290] = true }")
+    r.expect(same + " and not RO.Cond({ EF('gs', 'on') }) and RO.Cond({ EF('gs', 'off') })", "Strike window closed early by the game's usable flag: not running, so over")
+    r.do("STATE.blocked = nil; RO.timers.rupture = nil; KEPT = RH.modules.Kill.RuptureActive; RH.modules.Kill.RuptureActive = function() return true end")
+    r.expect(same + " and not RO.Cond({ EF('rupture', 'off') }) and RO.Cond({ EF('rupture', 'on') })", "Rupture still listed by the kill model: not over, so running")
+    r.do("RH.modules.Kill.RuptureActive = KEPT")
+    # A spell of mine, in combat (hidden cooldown numbers).
+    r.do('inCombat = true; Fire("PLAYER_REGEN_DISABLED")')
+    r.expect("RO.Cond({ SP('shank', 'ready') }) and not RO.Cond({ SP('shank', 'cd') }) and RO.Cond({ SP('shank', 'usable') })", "ready, usable")
+    r.do("STATE.cooldowns[1329549] = true; Advance(2)")
+    r.expect("not RO.Cond({ SP('shank', 'ready') }) and RO.Cond({ SP('shank', 'cd') })", "on cooldown")
+    r.do("STATE.cooldowns = {}; STATE.unusable = { [1329549] = true }; Advance(2)")
+    r.expect("RO.Cond({ SP('shank', 'ready') }) and not RO.Cond({ SP('shank', 'usable') })", "short of energy: ready but not usable")
+    r.do("STATE.unusable = nil")
+    r.expect("not RO.Cond({ SP('ambush', 'usable') }) and not RO.Cond({ SP('ambush', 'cd') })", "a spell not learned: never usable")
+    r.do("STATE.secretFlags = true")
+    r.expect("RO.Cond({ SP('shank', 'ready') }) and not RO.Cond({ SP('shank', 'cd') })", "hidden flags: nothing raised, taken as ready")
+    r.do("STATE.secretFlags = false")
+    # Two clauses.
+    r.do("RO.timers.rupture = nil; STATE.targetCP = 2; TWO = { EF('rupture', 'off'), CP('ge', 2) }")
+    r.expect("RO.Cond(TWO)", "both true")
+    r.do("STATE.targetCP = 1")
+    r.expect("not RO.Cond(TWO)", "second false")
+    r.do("STATE.targetCP = 2; TIMER('rupture', 5)")
+    r.expect("not RO.Cond(TWO)", "first false")
+
+    # In a sequence: the settling moment after a cast, and the slot's deadline.
+    r.do("""RO.timers.rupture = nil; STATE.targetCP = 1
+RO.db.list = { { name = 'Seq', steps = { { s = 'rupture', c = { EF('rupture', 'off'), CP('ge', 2) }, w = 'wait' }, { s = 'hemo', c = 'always', w = 'wait' } }, after = { mode = 'free', from = 1, loop = {} }, auto = {} } }
+RO.db.active = 1; RO.db.enabled = true; RO.state.lastCast = GetTime(); RO.Restart('test'); EV = RO.Evaluate()""")
+    r.expect("EV.key == 'rupture' and EV.settling", "points may still arrive just after a cast: the step waits")
+    r.do("RO.state.lastCast = GetTime() - 1; EV = RO.Evaluate()")
+    r.expect("EV.key == 'hemo'", "then it is skipped")
+    r.do("TIMER('rupture', 5); STATE.targetCP = 1; RO.state.lastCast = GetTime(); RO.Restart('test'); EV = RO.Evaluate()")
+    r.expect("EV.key == 'hemo'", "false for another reason than the points: skipped at once")
+    r.expect("RO.CondDeadline('gswin') == 'gswin' and select(2, RO.CondDeadline({ CP('ge', 2), EF('gs', 'on') })) == 'gs' and RO.CondDeadline('stun') == 'stun' "
+             "and RO.CondDeadline(TWO) == nil and RO.CondDeadline('cp5') == nil and RO.CondDeadline(nil) == nil", "the deadline of a composed condition")
+    r.do("""TIMER('stun', 3); STATE.targetCP = 3
+RO.db.list[1].steps = { { s = 'kidney', c = { EF('stun', 'on'), CP('ge', 2) }, w = 'wait' } }; RO.Restart('test'); Advance(0.15)""")
+    r.expect("RH.modules.RotationUI.cur.key == 'kidney' and RH.modules.RotationUI.deadline.kind == 'stun'", "played in the slot, with the stun's line")
+
+    # Texts.
+    r.do("STATE.spellNames = { [11275] = 'Rupture', [11290] = 'Garrote', [1329549] = 'Shank', [14278] = 'Ghostly Strike' }; GetLocale = function() return 'enUS' end")
+    def texts(code, short, full):
+        got = r.eval(f"{{ RO.CondShort({code}), RO.CondSentence({code}) }}")
+        if (got[1], got[2]) != (short, full):
+            print("[conditions composées] FAILED text:", code, got[1], "|", got[2])
+            sys.exit(1)
+    texts("'always'", "always", "Always shown.")
+    texts("'cp5'", "at 5 points", "Shown when you have at least 5 combo points.")
+    texts("'norup'", "Rupture over", "Shown when Rupture is over.")
+    texts("{ EF('rupture', 'off'), CP('ge', 2) }", "Rupture over and at least 2 points", "Shown when Rupture is over and you have at least 2 combo points.")
+    texts("{ CP('ge', 1), ST(false) }", "at least 1 point and out of stealth", "Shown when you have at least 1 combo point and you are out of stealth.")
+    texts("{ CP('eq', 0) }", "no points", "Shown when you have no combo points.")
+    texts("{ SP('shank', 'cd'), EF('garrote', 'lt', 3) }", "Shank on cooldown and Garrote < 3 s", "Shown when Shank is on cooldown and Garrote ends in less than 3 s.")
+    texts("{ EF('stun', 'off'), EF('gs', 'lt', 2) }", "stun over and Strike window < 2 s", "Shown when the stun is over and the Ghostly Strike window ends in less than 2 s.")
+    r.expect("""(function()
+        local function src(k) local kind, label, note = RO.ClauseSource(k) return kind .. '|' .. label .. '|' .. note end
+        return src(OLD.norup) == 'timer|timer|' .. RO.TIMER_NOTE.norup and src(OLD.gswin) == 'timer|timer|' .. RO.TIMER_NOTE.gswin
+            and src(OLD.stun) == 'timer|timer|' .. RO.TIMER_NOTE.stun and src(OLD.cp3) == 'live|read live|' .. RO.TIMER_NOTE.cp3
+            and src(ST(false)) == 'live|read live|' .. RO.TIMER_NOTE.stealth
+            and src(EF('garrote', 'on')) == 'timer|timer|Timer: 18 s since your last Garrote. Starts over when the target changes.'
+            and src(SP('shank', 'cd')):find('not for how long') and src(SP('shank', 'usable')):find('energy included') end)()""", "source and note of each clause")
+    r.do("NightbladeDB.lang = 'fr'")
+    texts("{ EF('rupture', 'off'), CP('ge', 2) }", "fin de Rupture et au moins 2 points", "Affiché quand Rupture a pris fin et quand il y a au moins 2 points de combo.")
+    texts("'norup'", "Rupture terminée", "Affiché quand Rupture a pris fin.")
+    # Every text of the conditions and of the rule window has its French.
+    fr = r.eval("RH.LOCALES.fr")
+    rot, ed = (open(os.path.join(ADDON, f), encoding="utf-8").read() for f in ("Rotation.lua", "RotationEditor.lua"))
+    part = rot[rot.index("-- Composed conditions (1.7.0)"):rot.index("-- 1.4.0: a loop line may name")] + ed[ed.index("-- The rule window (1.7.0)"):ed.index("-- Rows\n")]
+    keys = set()
+    for call in re.findall(r"\bL[\[(](.*)", part):
+        keys.update(re.findall(r'"((?:[^"\\]|\\.)*)"', call.split(", Rot.")[0]))
+    keys -= {"ready", "cd", "on", "rupture", "off", "ge", "le", "eq", "lt", "loop", "usable", "gs"}
+    missing = [k for k in keys if fr[k] is None]
+    if len(keys) < 55 or missing:
+        print("[conditions composées] FAILED: French missing:", len(keys), missing)
+        sys.exit(1)
+
+    # The rule window.
+    r = Run("fenêtre de règle", lang="en")
+    r.do(LOGIN + 'Slash("")')
+    r.lua.globals().RH = r.ns
+    r.do("""E = RH.modules.RotationEditor; RO = RH.modules.Rotation; WIN = function() return NightbladeRuleWindow end
+CLICK = function(b) b.scripts.OnClick(b, 'LeftButton') end
+-- Opens one of the window's menus and takes a value, as the player does.
+PICK = function(menu, label)
+    CLICK(menu)
+    for _, it in ipairs(NightbladeMenuPopup.items) do if it.shown and it.label.text == label then CLICK(it) return end end
+    error('no menu item ' .. label)
+end
+RO.SetActive(1, true); RO.db.list[1].after.mode = 'loop'; E.Refresh()""")
+    steps, loop = "RO.db.list[1].steps", "RO.db.list[1].after.loop"
+    r.expect(f"E.pool.step[4].cond.label.text == 'at 5 points' and {steps}[4].c == 'cp5' and NightbladeRuleWindow == nil", "closed button: the old key's text; no window yet")
+    r.do("CLICK(E.pool.step[4].cond); W = WIN()")
+    r.expect("W.shown and W.strata == 'FULLSCREEN' and W.bg.alpha == 1 and W.title.text == 'Sort11275 · when to show it'", "opened, opaque, over the settings and under the menus")
+    r.expect("W.rows[1].subject.label.text == 'combo points' and W.rows[1].detail.label.text == 'at least' and W.rows[1].value.label.text == '5' "
+             "and W.rows[1].word.text == 'if' and W.rows[2].word.text == 'and' and not W.rows[2].shown and W.add.shown", "pre-filled with the old key's clause")
+    r.expect("W.say.text == 'Shown when you have at least 5 combo points.' and W.sources[1].tag.text == 'read live' and W.sources[1].note.text == RO.TIMER_NOTE.cp5 "
+             "and not W.sources[2].tag.shown and W.extra.shown and W.extra.text:find('^Short of energy')", "sentence, source, note, energy")
+    # Compose « an effect I place · Garrote · ends in less than 3 s » and « at least 2 ».
+    r.do("PICK(W.rows[1].subject, 'an effect I place')")
+    r.expect("W.rows[1].detail.label.text == 'Sort11275' and W.rows[1].value.label.text == 'is over' and W.sources[1].tag.text == 'timer'", "another subject: usual values")
+    r.do("PICK(W.rows[1].detail, 'Sort11290'); PICK(W.rows[1].value, 'ends in less than 3 s'); CLICK(W.add)")
+    r.expect("W.rows[1].value.label.text == 'ends in < 3 s' and W.rows[2].shown and not W.add.shown and W.rows[2].detail.label.text == 'at least' and W.rows[2].value.label.text == '2' "
+             "and W.say.text == 'Shown when Sort11290 ends in less than 3 s and you have at least 2 combo points.' and W.sources[2].tag.text == 'read live'", "second clause")
+    r.expect(f"{steps}[4].c == 'cp5' and E.pool.step[4].cond.label.text == 'at 5 points'", "nothing saved before OK")
+    r.do("SPAN = #NightbladeDB.diag.rotation; CLICK(W.ok)")
+    r.expect(f"not W.shown and #{steps}[4].c == 2 and {steps}[4].c[1].e == 'garrote' and {steps}[4].c[1].v == 3 and {steps}[4].c[2].v == 2 "
+             "and E.pool.step[4].cond.label.text == 'Sort11290 < 3 s and at least 2 points'", "OK: saved, the sentence on the button")
+    r.expect("NightbladeDB.diag.rotation[#NightbladeDB.diag.rotation].why == 'rotation edited'", "through the setter: journaled, sequence restarted")
+    r.expect("#E.pool.step[4].cond.label.points == 2 and E.pool.step[4].cond.label.points[2][1] == 'RIGHT'", "a long sentence is cut before the caret")
+    # Cancel; the copy.
+    r.do("CLICK(E.pool.step[4].cond); PICK(W.rows[2].value, '5'); CLICK(W.rows[1].del)")
+    r.expect("W.rows[1].subject.label.text == 'combo points' and W.rows[1].value.label.text == '5' and not W.rows[2].shown", "× on the first clause: the second takes its place")
+    r.do("CLICK(W.cancel)")
+    r.expect(f"not W.shown and #{steps}[4].c == 2 and {steps}[4].c[2].v == 2", "Cancel changes nothing")
+    # × then OK: stored as an old key; × twice: always.
+    r.do("CLICK(E.pool.step[4].name)")
+    r.expect("W.shown and #W.draft == 2", "a click on the step's name opens the window too")
+    r.do("CLICK(W.rows[1].del); PICK(W.rows[1].value, '3'); CLICK(W.ok)")
+    r.expect(f"{steps}[4].c == 'cp3' and E.pool.step[4].cond.label.text == '3 points or more'", "stored as the old key")
+    r.do("CLICK(E.pool.step[4].cond); CLICK(W.rows[1].del)")
+    r.expect("W.rows[1].subject.label.text == 'always' and not W.rows[1].detail.shown and not W.rows[1].del.shown and not W.add.shown "
+             "and W.say.text == 'Always shown.' and W.extra.text:find('as soon as the previous one is done', 1, true)", "no clause: always")
+    r.do("CLICK(W.ok)")
+    r.expect(f"{steps}[4].c == 'always'", "always")
+    # Stealth has no third menu; a spell of mine starts on the line's own spell.
+    r.do("CLICK(E.pool.step[4].cond); PICK(W.rows[1].subject, 'stealth')")
+    r.expect("not W.rows[1].value.shown and W.rows[1].detail.label.text == 'in stealth'", "stealth: two menus")
+    r.do("PICK(W.rows[1].detail, 'out of stealth'); CLICK(W.add); PICK(W.rows[2].subject, 'a spell of mine'); PICK(W.rows[2].value, 'is usable')")
+    r.do("CLICK(W.ok)")
+    r.expect(f"{steps}[4].c[1].v == false and {steps}[4].c[2].s == 'rupture' and {steps}[4].c[2].t == 'usable'", "out of stealth, and this spell usable")
+    r.do("CLICK(E.pool.step[4].cond); PICK(W.rows[2].subject, 'combo points'); PICK(W.rows[2].detail, 'at most'); PICK(W.rows[2].value, '0'); PICK(W.rows[2].detail, 'at least')")
+    r.expect("W.draft[2].op == 'ge' and W.draft[2].v == 1", "« at least 0 » is never composed")
+    r.do("CLICK(W.cancel)")
+    # A branch: at least one clause.
+    r.do("CLICK(E.pool.branch[7].cond); CLICK(W.rows[1].subject)")
+    r.expect("not W.rows[1].del.shown and not W.extra.shown and W.title.text == 'Sort1325758 · when to show it' "
+             "and (function() for _, it in ipairs(NightbladeMenuPopup.items) do if it.shown and it.label.text == 'always' then return false end end return true end)()",
+             "a branch: no « always », nothing to remove")
+    r.do("NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher); PICK(W.rows[1].value, '4'); CLICK(W.ok)")
+    r.expect(f"{steps}[7].br and {steps}[7].c[1].v == 4 and E.pool.branch[7].cond.label.text == 'at least 4 points'", "branch saved")
+    # A loop line; one window at a time.
+    r.do("CLICK(E.pool.step[1].cond); CLICK(E.pool.loop[2].cond)")
+    r.expect("W == NightbladeRuleWindow and W.shown and W.kind == 'loop' and W.n == 2 and not W.extra.shown", "one window: moved to the loop line")
+    r.do("CLICK(W.add); CLICK(W.ok)")
+    r.expect(f"#{loop}[2].c == 2 and {loop}[2].c[2].e == 'rupture' and {loop}[2].c[2].t == 'off' and {steps}[1].c == 'stealth' "
+             "and E.pool.loop[2].cond.label.text == 'at least 5 points and Sort11275 over'", "loop line saved")
+    # Every way it closes.
+    r.do("CLICK(E.pool.loop[2].cond); CLICK(E.pool.loop[2].cond)")
+    r.expect("not W.shown", "the same button closes it")
+    r.do("CLICK(E.pool.loop[2].cond); CLICK(E.pool.rot[2].name)")
+    r.expect("not W.shown and E.sel == 2", "another rotation selected: closed")
+    r.do("CLICK(E.pool.rot[1].name); CLICK(E.pool.loop[2].cond); CLICK(E.pool.loop[2].up)")
+    r.expect("not W.shown", "its line moved: closed")
+    r.do("CLICK(E.pool.step[2].cond); RO.Changed()")
+    r.expect("W.shown", "a plain refresh keeps it open")
+    r.do("E.frame.scripts.OnHide(E.frame)")
+    r.expect("not W.shown", "the editor hidden: closed")
+    r.do("CLICK(E.pool.step[2].cond); CLICK(W.rows[1].subject); NightbladeOptionsWindow.shown = false; Advance(0.1)")
+    r.expect("not W.shown and not NightbladeMenuPopup.shown", "never left floating, nor its menu")
+    r.expect("(function() for _, n in ipairs(UISpecialFrames) do if n == 'NightbladeRuleWindow' then return true end end end)()", "Escape closes it")
+    # In French the texts fit their buttons.
+    r = Run("fenêtre de règle en français")
+    r.do(LOGIN + 'Slash("")')
+    r.lua.globals().RH = r.ns
+    r.do("E = RH.modules.RotationEditor; E.pool.step[4].cond.scripts.OnClick(); W = NightbladeRuleWindow")
+    r.expect("W.rows[1].subject.label.text == 'points de combo' and W.ok.label.text == 'OK' and W.cancel.label.text == 'Annuler' "
+             "and W.say.text == 'Affiché quand il y a au moins 5 points de combo.'", "French window")
+    r.expect("""(function()
+        for _, k in ipairs({ { on = 'cp', op = 'eq', v = 5 }, { on = 'stealth', v = false }, { on = 'spell', s = 'hemo', t = 'cd' },
+                             { on = 'spell', s = 'hemo', t = 'usable' }, { on = 'effect', e = 'gs', t = 'lt', v = 15 }, { on = 'effect', e = 'stun', t = 'on' } }) do
+            W.draft[1] = k
+            for _, m in ipairs({ W.rows[1].subject, W.rows[1].detail, W.rows[1].value }) do
+                m:Refresh()
+                if m.label:GetStringWidth() > m.width - 24 then return false end
+            end
+        end return true end)()""", "French labels fit the three menus")
 
 
 def auto_runs():
@@ -3853,7 +4117,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.6.2" not in read("Nightblade.toc"):
+    if "## Version: 1.7.0" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -3909,7 +4173,7 @@ def options_tabs_runs():
     r.do(f"{O}.tabs.byKey.rotation.scripts.OnClick({O}.tabs.byKey.rotation)")
     r.expect(f"{E}.frame:IsVisible() and {E}.pool.step[1]:IsVisible() and {O}.pages.rotation.child.height > 400",
              "Rotation: the editor in its own page, sized to its steps")
-    r.do(f"{E}.pool.branch[7].cond.scripts.OnClick({E}.pool.branch[7].cond); Advance(0.1)")
+    r.do(f"{E}.pool.branch[7].a.scripts.OnClick({E}.pool.branch[7].a); Advance(0.1)")
     r.expect("NightbladeMenuPopup.shown", "a menu of the open tab stays open")
     r.do(f"{O}.tabs.byKey.general.scripts.OnClick({O}.tabs.byKey.general)")
     r.expect("not NightbladeMenuPopup.shown and NightbladeOptionsWindow.scroll == RH.modules.Options.pages.general",
@@ -4219,6 +4483,7 @@ if __name__ == "__main__":
     rotation_runs()
     readings_runs()
     editor061_runs()
+    condition_runs()
     auto_runs()
     kill_runs()
     spellbook_probe_runs()
