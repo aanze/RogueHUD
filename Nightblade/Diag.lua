@@ -575,7 +575,82 @@ ns.On("ADDON_LOADED", function(_, name)
     NightbladeDB.diag = db
 end)
 
+---------------------------------------------------------------------------
+-- 1.6.2, journal only, for the rotation editor's spell picker to come: what
+-- the client lets an addon read of the spellbook out of combat. Which
+-- functions exist, the tabs, and for each spell its id, name, kind and
+-- passive flag; for the castable ones the start of the description (the
+-- seconds an effect lasts are to be read from it). Both ways of reading the
+-- book are tried: the tables (C_SpellBook) and the older functions.
+---------------------------------------------------------------------------
+D.SPELLBOOK = { lines = 12, spells = 220, old = 6 }
+function D.SnapSpellbook()
+    if not db or inCombat() ~= false then return end
+    local Str, Num, Bool = ns.Str, ns.Num, ns.Bool
+    local B = C_SpellBook
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+    local r = { lines = {}, spells = {}, old = {}, bank = Enc(bank) }
+    r.apis = {
+        skillLines = exists(B and B.GetNumSpellBookSkillLines), lineInfo = exists(B and B.GetSpellBookSkillLineInfo),
+        itemInfo = exists(B and B.GetSpellBookItemInfo), passiveNew = exists(C_Spell and C_Spell.IsSpellPassive),
+        tabs = exists(GetNumSpellTabs), tabInfo = exists(GetSpellTabInfo), oldItemInfo = exists(GetSpellBookItemInfo),
+        oldItemName = exists(GetSpellBookItemName), passiveOld = exists(IsPassiveSpell),
+    }
+    local describe = (C_Spell and C_Spell.GetSpellDescription) or GetSpellDescription
+    if r.apis.skillLines and r.apis.lineInfo then
+        local n = Num(Call(B.GetNumSpellBookSkillLines))
+        r.count = n or Enc(Call(B.GetNumSpellBookSkillLines))
+        for i = 1, math.min(n or 0, D.SPELLBOOK.lines) do
+            local info = Call(B.GetSpellBookSkillLineInfo, i)
+            if typeOf(info) == "table" and not IsSecret(info) then
+                local offset, items = Num(info.itemIndexOffset) or 0, Num(info.numSpellBookItems) or 0
+                r.lines[#r.lines + 1] = { name = Enc(info.name), offset = offset, n = items, offSpec = Enc(info.offSpecID), guild = Enc(info.isGuild) }
+                for j = offset + 1, offset + items do
+                    if #r.spells >= D.SPELLBOOK.spells or not r.apis.itemInfo then break end
+                    local it = Call(B.GetSpellBookItemInfo, j, bank)
+                    if typeOf(it) == "table" and not IsSecret(it) then
+                        local id = Num(it.spellID) or Num(it.actionID)
+                        local passive = Bool(it.isPassive)
+                        local e = { line = i, id = id or Enc(it.spellID), name = Enc(it.name), sub = Enc(it.subName), kind = Enc(it.itemType),
+                                    passive = passive, off = Bool(it.isOffSpec) or nil }
+                        if id and not passive then
+                            local d = Str(Call(describe, id))
+                            e.desc = d and d:sub(1, 200) or Enc(Call(describe, id))
+                        end
+                        r.spells[#r.spells + 1] = e
+                    else
+                        r.spells[#r.spells + 1] = { line = i, index = j, info = Enc(it) }
+                    end
+                end
+            else
+                r.lines[#r.lines + 1] = { index = i, info = Enc(info) }
+            end
+        end
+    end
+    if r.apis.tabs and r.apis.tabInfo then
+        local n = Num(Call(GetNumSpellTabs))
+        r.tabs = n or Enc(Call(GetNumSpellTabs))
+        for i = 1, math.min(n or 0, D.SPELLBOOK.lines) do
+            local name, _, offset, items = Call(GetSpellTabInfo, i)
+            local tab = { name = Enc(name), offset = Enc(offset), n = Enc(items), first = {} }
+            offset, items = Num(offset) or 0, Num(items) or 0
+            for j = offset + 1, math.min(offset + items, offset + D.SPELLBOOK.old) do
+                local kind, id = Call(GetSpellBookItemInfo, j, "spell")
+                local e = { kind = Enc(kind), id = Enc(id), name = Enc(Call(GetSpellBookItemName, j, "spell")) }
+                if r.apis.passiveOld then e.passive = Enc(Call(IsPassiveSpell, j, "spell")) end
+                tab.first[#tab.first + 1] = e
+            end
+            r.old[#r.old + 1] = tab
+        end
+    end
+    db.spellbook = r
+end
+ns.On("SPELLS_CHANGED", function()
+    if db and not db.spellbook then after(2, function() guarded("spellbook snap", D.SnapSpellbook) end) end
+end)
+
 ns.Listen("BUILT", function()
+    after(4, function() guarded("spellbook snap", D.SnapSpellbook) end)
     guarded("build record", D.RecordBuild)
     -- Aura button restrictions are applied at PLAYER_ENTERING_WORLD: look again later.
     after(3, function()

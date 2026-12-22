@@ -2746,6 +2746,39 @@ STATE.desc = { [20577] = "Lorsqu'il est activé, régénère 7% du total des poi
     r.expect(f"select(1, {H}.CannibalNumbers(20577, 10)) == 500 and select(2, {H}.CannibalNumbers(20577, 10)) == 2", "another share is followed (decimal comma: the whole part is kept)")
     r.check()
 
+def spellbook_probe_runs():
+    """1.6.2, journal only: what the spellbook lets an addon read, for the spell picker to come."""
+    r = Run("grimoire, relevé")
+    r.do(LOGIN + "Advance(5)")
+    r.expect("NightbladeDB.diag.spellbook ~= nil and NightbladeDB.diag.spellbook.apis.skillLines == false and #NightbladeDB.diag.spellbook.spells == 0",
+             "no spellbook function on this client: said so, nothing read, no error")
+    r = Run("grimoire, relevé par les tables")
+    r.do("""STATE.desc = { [1752] = 'Frappe la cible.', [5171] = 'Finisseur qui augmente la vitesse pendant 21 s.' }
+Enum.SpellBookSpellBank = { Player = 0 }
+C_SpellBook = {
+    GetNumSpellBookSkillLines = function() return 2 end,
+    GetSpellBookSkillLineInfo = function(i) return ({ { name = 'General', itemIndexOffset = 0, numSpellBookItems = 1 }, { name = 'Combat', itemIndexOffset = 1, numSpellBookItems = 2 } })[i] end,
+    GetSpellBookItemInfo = function(j, bank)
+        return ({ { spellID = 6603, name = 'Attack', itemType = 1, isPassive = false }, { spellID = 1752, name = 'Sinister Strike', subName = 'Rank 8', itemType = 1, isPassive = false },
+                  { spellID = 13750, name = 'Precision', itemType = 1, isPassive = true } })[j]
+    end,
+}
+GetNumSpellTabs = function() return 1 end
+GetSpellTabInfo = function(i) return 'General', 136243, 0, 1 end
+GetSpellBookItemInfo = function(j, book) return 'SPELL', 6603 end
+GetSpellBookItemName = function(j, book) return 'Attack' end
+IsPassiveSpell = function(j, book) return false end
+""" + LOGIN + "Advance(5)")
+    SB = "NightbladeDB.diag.spellbook"
+    r.expect(f"{SB}.count == 2 and #{SB}.lines == 2 and {SB}.lines[2].name == 'Combat' and {SB}.lines[2].offset == 1 and #{SB}.spells == 3", "the tabs and their spells")
+    r.expect(f"{SB}.spells[2].id == 1752 and {SB}.spells[2].sub == 'Rank 8' and {SB}.spells[2].desc == 'Frappe la cible.' and {SB}.spells[2].line == 2",
+             "a castable spell with its id, rank and description")
+    r.expect(f"{SB}.spells[3].passive == true and {SB}.spells[3].desc == nil", "a passive one without its description")
+    r.expect(f"{SB}.tabs == 1 and {SB}.old[1].name == 'General' and {SB}.old[1].first[1].id == 6603 and {SB}.old[1].first[1].passive == false", "the older functions, the first spells of each tab")
+    r.do("inCombat = true; NightbladeDB.diag.spellbook = nil; RH = nil")
+    r.check()
+
+
 def ghostly_runs():
     """0.9.11: Ghostly Strike is a slot suggestion, after Shank."""
     R = "RH.modules.Reminders"
@@ -3820,7 +3853,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.6.1" not in read("Nightblade.toc"):
+    if "## Version: 1.6.2" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -4188,6 +4221,7 @@ if __name__ == "__main__":
     editor061_runs()
     auto_runs()
     kill_runs()
+    spellbook_probe_runs()
     parity_runs()
     heal_shield_runs()
     bagguard_runs()
