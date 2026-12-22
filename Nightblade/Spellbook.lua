@@ -160,7 +160,11 @@ function B.Duration(key)
     return e and e.dur
 end
 -- Is the effect on the target, so forgotten with it? Unknown: yes.
+-- 1.9.1: the game calls Slice and Dice harmful (it spends the target's combo
+-- points; read in game, diag.effects), but its effect is on the rogue.
+local ON_PLAYER = { snd = true }
 function B.OnTarget(key)
+    if ON_PLAYER[key] then return false end
     local e = effect(key)
     return not (e and e.onTarget == false)
 end

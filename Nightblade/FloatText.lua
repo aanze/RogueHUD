@@ -449,12 +449,19 @@ local function strike(now)
     end
 end
 
-function F.OnCombat(action, flag, amount, school)
+-- 1.9.1: a hit the target absorbed, blocked or resisted may come to nothing,
+-- and was drawn as "0" (the journal showed hits flagged ABSORB and
+-- BLOCK_REDUCED in the fights where zeros were seen; the amount is hidden).
+-- Such a hit is drawn behind a gate that opens from 1: a hit of 0 is not
+-- drawn at all.
+F.PLAIN_FLAG = { [""] = true, CRITICAL = true, CRUSHING = true, GLANCING = true }
+local function onCombat(action, flag, amount, school)
     if not on() or IsSecret(action) then return end
     action = Str(action)
     local now = GetTime()
     flag = not IsSecret(flag) and Str(flag) or nil
     school = not IsSecret(school) and Num(school) or nil
+    local some = flag and not F.PLAIN_FLAG[flag] and { min = 1 } or nil
     if F.AVOIDS[action] then
         local id = strike(now)
         if not id and grouped() then return end      -- maybe not ours
@@ -463,7 +470,7 @@ function F.OnCombat(action, flag, amount, school)
     if action ~= "WOUND" then return end
     local crit = flag == "CRITICAL"
     local id = strike(now)
-    if id then return F.Spawn(crit and "crit" or "hit", amount, nil, id) end
+    if id then return F.Spawn(crit and "crit" or "hit", amount, nil, id, nil, some) end
     if school == 1 then
         -- The burst has its own style, crit or not, so that it reads as one
         -- event with the end of the gauge (1.3.0); told by its amount (1.4.2).
@@ -471,21 +478,49 @@ function F.OnCombat(action, flag, amount, school)
         local tick, _, dot, k = F.BleedTick(now)
         if tick then
             F.TakeTick(dot, k)
-            return F.Spawn(crit and "crit" or "tick", amount, nil, tick)
+            return F.Spawn(crit and "crit" or "tick", amount, nil, tick, nil, some)
         end
     end
     local alone = not grouped()
-    if school == 8 and alone then return F.Spawn(crit and "crit" or "poison", amount, nil, nil, F.POISON_ICON) end
+    if school == 8 and alone then return F.Spawn(crit and "crit" or "poison", amount, nil, nil, F.POISON_ICON, some) end
     local kind = alone and (crit and "crit" or "white") or "other"
-    local e = F.Spawn(kind, amount)
+    local e = F.Spawn(kind, amount, nil, nil, nil, some)
     -- The cast event may come just after its hit: it can still claim it.
     if e and alone then lastPlain = { e = e, at = now } end
+    return e
+end
+
+-- 1.9.1, journal only (diag.floatLog): what was drawn for the hits that land
+-- outside a fight or within 4 s of a cast of ours that is no strike (a shot,
+-- a throw: the player saw no number for his ranged weapon, and the fight's
+-- own record starts too late to show the pull).
+F.NOTE = { keep = 60, after = 4 }
+local otherCast
+function F.Note(action, flag, school, e)
+    local now = GetTime()
+    local cast = otherCast and now - otherCast.at <= F.NOTE.after and otherCast.id or nil
+    if ns.InCombat() and not cast then return end
+    local d = ns.Diag and ns.Diag.Root and ns.Diag.Root()
+    if type(d) ~= "table" then return end
+    d.floatLog = d.floatLog or {}
+    if #d.floatLog >= F.NOTE.keep then table.remove(d.floatLog, 1) end
+    local function say(v) if IsSecret(v) then return "secret" end return v end
+    d.floatLog[#d.floatLog + 1] = { t = math.floor(now * 100 + 0.5) / 100, action = say(action), flag = say(flag), school = say(school), cast = cast,
+                                    on = on(), fight = ns.InCombat() or nil, drawn = e and e.kind or "nothing" }
+end
+function F.OnCombat(action, flag, amount, school)
+    local e = onCombat(action, flag, amount, school)
+    F.Note(action, flag, school, e)
+    return e
 end
 
 function F.OnCast(spellID)
     local id = Num(spellID)
     local key = id and ns.SPELL_KEY[id]
-    if not (key and F.STRIKES[key]) then return end
+    if not (key and F.STRIKES[key]) then
+        if id then otherCast = { id = id, at = GetTime() } end
+        return
+    end
     local now = GetTime()
     if lastPlain and now - lastPlain.at <= F.BEFORE and lastPlain.e:IsShown() and lastPlain.e.tex == nil then
         local e = lastPlain.e

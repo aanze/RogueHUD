@@ -1109,7 +1109,7 @@ end
 -- estimates is blended into a ratio that scales every later estimate.
 -- A mark whose mob died or vanished before the burst is not counted.
 ---------------------------------------------------------------------------
-M.DMLEARN = { min = 0.3, max = 3, cap = 10, v = 5, prior = 5 }
+M.DMLEARN = { min = 0.3, max = 3, cap = 10, v = 6, prior = 5, killWithin = 2 }
 local dmTally = { expected = 0, n = 0, list = {} }
 M.dmTally = dmTally
 
@@ -1121,7 +1121,9 @@ function M.DMRatio()
     -- hits (about 1.2); the one learned in 1.5.1 came from an estimate that
     -- lacked its white swings (1.473); those learned up to 1.5.4 made up for
     -- ticks counted under a Hemorrhage cast after them (0.92 to 0.98, where
-    -- the six fights replayed give 1): not used, learned again.
+    -- the six fights replayed give 1); those learned up to 1.9.0 counted the
+    -- bursts that killed their target, of which the meter shows only the
+    -- health that was left (0.85 to 0.95): not used, learned again.
     if type(s) == "table" and s.v ~= M.DMLEARN.v then M.Store().dmRatio = nil return 1 end
     return type(s) == "table" and s.ratio or 1
 end
@@ -1136,6 +1138,9 @@ function M.FinishMark(guid, why)
         dmTally.expected = dmTally.expected + mark.est / M.DMRatio()
         dmTally.n = dmTally.n + 1
         if mark.blind then dmTally.blind = mark.blind end
+        -- 1.9.1: when the burst landed, and whether its plate went with it.
+        dmTally.lastEnd = math.max(dmTally.lastEnd or 0, mark.expiresAt)
+        if why == "plate removed after the burst" then dmTally.killed = why end
         local p = mark.parts or {}
         local seen = mark.seen or {}
         local function whole(v) return v and math.floor(v + 0.5) or nil end
@@ -1169,6 +1174,10 @@ function M.LearnDM(totals, counted)
     -- nothing about the ratio.
     if counted.blind then
         diag("dm learn", { skipped = "estimate without a part: " .. counted.blind, meter = total, expected = math.floor(counted.expected) })
+        return
+    end
+    if counted.killed then
+        diag("dm learn", { skipped = "a burst killed its target: " .. counted.killed, meter = total, expected = math.floor(counted.expected) })
         return
     end
     local ratio = total / counted.expected
@@ -1450,7 +1459,7 @@ function M.LogFight(totals, duration, dm, bleeds, why)
     if not (dm and dm.list and #dm.list > 0) then return end
     local s = M.Store()
     if type(s.dmlog) ~= "table" then s.dmlog = {} end
-    local e = { v = ns.VERSION, secs = duration and math.floor(duration + 0.5) or nil, bursts = dm.list, skipped = why }
+    local e = { v = ns.VERSION, secs = duration and math.floor(duration + 0.5) or nil, bursts = dm.list, skipped = why, killed = dm.killed }
     if type(date) == "function" then e.at = date("%m-%d %H:%M:%S") end
     -- In a group the hits seen on the target are everybody's (1.4.7: a
     -- dungeon evening showed 18 non-Physical hits in one mark).
@@ -1533,6 +1542,14 @@ ns.On("PLAYER_REGEN_ENABLED", function()
         if nowEnd >= mark.expiresAt then M.FinishMark(guid) else M.marks[guid] = nil end
     end
     local dm = { expected = dmTally.expected, n = dmTally.n, list = dmTally.list, blind = dmTally.blind, rec = M.TakeRecord() }
+    -- 1.9.1: a burst that killed its target shows on the meter as the health
+    -- that was left, not as what it would have dealt. 113 fights (2026-12-22):
+    -- the meter is 0.97 to 0.99 of the plain estimate when the target lives
+    -- on, 0.83 to 0.88 when the plate goes with the burst or the fight ends
+    -- within 2 s of it; learned all the same, those had brought the ratio
+    -- down to 0.85-0.95. Such a fight teaches nothing.
+    dm.killed = dmTally.killed
+    if not dm.killed and dmTally.lastEnd and nowEnd - dmTally.lastEnd <= M.DMLEARN.killWithin then dm.killed = "fight over right after the burst" end
     -- 1.6.0: what each ability's casts came to in plain hits; the hits kept go.
     local units = {}
     for guid in pairs(M.hitlog) do M.Settle(guid, nowEnd, true) end
@@ -1547,6 +1564,7 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     end
     fightStrikes, M.hitlog = {}, {}
     dmTally.expected, dmTally.n, dmTally.list, dmTally.blind = 0, 0, {}, nil
+    dmTally.lastEnd, dmTally.killed = nil, nil
     local bleeds = {}
     for id, t in pairs(bleedTally) do bleeds[id] = t bleedTally[id] = nil end
     if next(counted) == nil and dm.n == 0 and next(bleeds) == nil and not (duration and duration >= M.WHITE.minFight) then return end
