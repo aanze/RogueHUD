@@ -172,9 +172,11 @@ Since 1.5.3 each fight kept in `dmlog` holds every hit the target took
   29 ticks: -99 to +92 ms). One tick of 30 left no hit at all.
 - A tick in the frame of a Hemorrhage cast takes the Hemorrhage bonus.
 - Told by their time, the ticks' critical flags give back the meter's total
-  of each bleed in 10 cases of 12. The two misses are two hits in one
-  window, one of them critical (a Garrote and a Rupture tick together; a
-  tick and a swing): then the time cannot tell.
+  of a bleed in 8 cases of 11. Two misses are one event: a Garrote tick and
+  a Rupture tick in the same frame, one of them critical (the time cannot
+  tell which). The third is the tick that left no hit. A swing in a tick's
+  window, one of the two critical, happened once more without changing a
+  total.
 - A burst rebuilt from the hits (strikes and swings at their meter average,
   doubled when critical; ticks doubled for the mark) is off by 4.5 % on
   average (-8 to +16 %), where the estimate of 1.5.3 was off by 14 %
