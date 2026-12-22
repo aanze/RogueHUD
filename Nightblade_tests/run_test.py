@@ -2159,7 +2159,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.9'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.10.0'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -4210,11 +4210,11 @@ def mark_gauge_runs():
     r.do("NightbladeDB.lang = 'en'")
     # The burst at the mark's end: the real number in its own style, the gauge flashes and fades.
     r.do(f"Advance(({M}.marks[UnitGUID('target')].expiresAt - GetTime()) + 0.02)")
-    r.do("Fire('UNIT_COMBAT', 'target', 'WOUND', 'CRITICAL', MakeSecret(1480), 1); Fire('UNIT_HEALTH', 'target')")
+    r.do("Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(1480), 1); Fire('UNIT_HEALTH', 'target')")
     r.expect(f"{ST}.phase == 'end' and {ST}.why == 'landed'", "burst seen: the end animation starts")
     r.expect(f"{FT}.live[#{FT}.live].kind == 'burst' and {FT}.live[#{FT}.live].life == {FT}.STYLE.burst[4]"
              f" and {FT}.STYLE.burst[1] > {FT}.STYLE.crit[1] + 10 and {FT}.STYLE.burst[4] > {FT}.STYLE.crit[4]",
-             "FloatText: the burst in its own bigger, longer style (crit or not)")
+             "FloatText: the burst in its own bigger, longer style")
     r.do("Advance(0.1)")
     r.expect(f"{FR}.shown and {FR}.burst.alpha > 0 and {FR}.alpha == 1", "end: flash")
     r.do("Advance(0.3)")
@@ -4336,28 +4336,39 @@ function At(t) Advance(t - GetTime()) end
     r.expect(f"Kinds('burst') == 0 and {FT}.live[#{FT}.live].gate == nil", "a hit 0.5 s before the end: outside the window, drawn once")
     r.do("At(T0 + 6); Hit(nil, 110)")
     r.expect(f"Kinds('burst') == 0 and {FT}.live[#{FT}.live].kind == 'tick' and {FT}.live[#{FT}.live].gate == nil", "Rupture's tick 0.15 s before the end: a tick, drawn once")
-    r.expect(f"math.abs({MARK}.est - 337.5) < 0.01 and {FT}.BurstGate({MARK}, GetTime()) == 281", "threshold: half the estimate, at least 1.25 x the biggest crit tick")
+    r.expect(f"math.abs({MARK}.est - 337.5) < 0.01 and {FT}.BurstGate({MARK}, GetTime()) == 169", "threshold: half the estimate, at least 1.25 x the biggest plain tick (1.10.0: critical hits are told by their flag)")
     # 1.9.4, from a real fight: a critical swing 15 ms before the end, over half the estimate, was a second Death Mark on screen.
     r.do(f"local s = {M}.Store(); s.hitAvg = s.hitAvg or {{}}; s.hitAvg[16511] = {{ unit = 272, uw = 10, avg = 333, weight = 10 }}")
-    r.expect(f"{FT}.BurstGate({MARK}, GetTime()) == 680", "threshold: at least 1.25 x a critical hit of our biggest strike learned (272 x 2 x 1.25)")
+    r.expect(f"{FT}.BurstGate({MARK}, GetTime()) == 340", "threshold: at least 1.25 x a plain hit of our biggest strike learned (272 x 1.25)")
     r.do(f"GoTo({MARK}.expiresAt - 0.015); Hit('CRITICAL', 600)")
-    r.expect("Kinds('burst') == 1 and Seen('burst') == 0 and Seen('crit') == 1 and Note('dm float', 'off', -15) ~= nil",
-             "a critical swing of 600, 15 ms before the end: in the window, under the threshold, seen as the critical hit it is")
+    r.expect("Kinds('burst') == 0 and Seen('crit') == 1 and Note('dm float', 'off', -15) ~= nil and Note('dm float', 'set', 'critical: not the burst') ~= nil",
+             "1.10.0 a critical swing of 600, 15 ms before the end, over the threshold: a critical hit is never the burst, it is drawn once, as itself")
     r.do(f"GoTo({MARK}.expiresAt); Hit(nil, 43)")
-    r.expect("Kinds('burst') == 2 and Seen('burst') == 0", "a swing of 43 at the very end: drawn as a burst too, not seen as one")
+    r.expect("Kinds('burst') == 1 and Seen('burst') == 0", "a swing of 43 at the very end: drawn as a burst too, not seen as one")
     r.expect(f"{FT}.live[#{FT}.live - 1].gate ~= nil and GateShows({FT}.live[#{FT}.live - 1].gate) and {FT}.live[#{FT}.live - 1].kind ~= 'burst'", "it is seen as what it is")
     r.expect(f"issecretvalue({FT}.live[#{FT}.live].gate.bar.value) and issecretvalue({FT}.live[#{FT}.live - 1].gate.bar.max)", "the amount only goes to the bars")
-    r.do("MarkEnd(0.1); Hit('CRITICAL', 2000)")
-    r.expect("Kinds('burst') == 3 and Seen('burst') == 1 and Seen('crit') == 1",
+    r.do("MarkEnd(0.1); Hit(nil, 2000)")
+    r.expect("Kinds('burst') == 2 and Seen('burst') == 1 and Seen('crit') == 1",
              "the real burst right after: seen as the burst, its other drawing hidden (the one critical hit seen is the swing before the end)")
     r.expect(f"{FT}.live[#{FT}.live].kind == 'burst' and GateShows({FT}.live[#{FT}.live].gate) and {FT}.live[#{FT}.live].tex == RH.SpellTexture(1325758)",
              "with the mark's icon")
-    r.expect("Note('dm float', 'off', 0) ~= nil and Note('dm float', 'off', 100) ~= nil and Note('dm float', 'gate', 680) ~= nil and Note('dm float', 'set', 'yes') ~= nil"
+    r.expect("Note('dm float', 'off', 0) ~= nil and Note('dm float', 'off', 100) ~= nil and Note('dm float', 'gate', 340) ~= nil and Note('dm float', 'set', 'yes') ~= nil"
              " and Note('dm float', 'off', -500) == nil", "journal: the hits in the window, their offset and the threshold")
     r.do("MarkEnd(0.3); Hit(nil, 2000)")
-    r.expect("Kinds('burst') == 3 and Note('dm float', 'off', 300) == nil", "1.9.3 a big hit 0.3 s after the end: too late to be the burst")
+    r.expect("Kinds('burst') == 2 and Note('dm float', 'off', 300) == nil", "1.9.3 a big hit 0.3 s after the end: too late to be the burst")
     r.do("Advance(4)")
     r.expect(f"#{FT}.gpool == {FT}.GATED and #{FT}.live == 0", "the gated entries go back to their own pool")
+    # 1.10.0, from a real fight: a one-point mark's burst (under a critical strike of ours) in the frame of a critical Hemorrhage,
+    # and bursts that came 62 to 91 ms before the computed end.
+    r = run("small burst beside a critical strike, early burst")
+    r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11275); T0 = GetTime(); Advance(0.15)')
+    r.do('STATE.targetCP = 5; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
+    r.do("At(T0 + 2); Hit(nil, 110); At(T0 + 4); Hit(nil, 110)")
+    r.do(f"local s = {M}.Store(); s.hitAvg = s.hitAvg or {{}}; s.hitAvg[16511] = {{ unit = 200, uw = 10, avg = 260, weight = 10 }}")
+    r.expect(f"{FT}.BurstGate({MARK}, GetTime()) == 250 and {MARK}.est < 400", "the threshold (250) stays under the small burst, though a critical strike (400) is over it")
+    r.do(f"GoTo({MARK}.expiresAt - 0.08); Hit(nil, 320); Hit('CRITICAL', 400)")
+    r.expect("Kinds('burst') == 1 and Seen('burst') == 1 and Seen('crit') == 1 and Note('dm float', 'off', -80) ~= nil",
+             "80 ms before the end: the plain hit of 320 is seen as the burst, the critical strike beside it as a critical hit")
     # The real case: the burst in the same frame as a bleed tick, 50 ms after the end.
     r = run("burst beside a tick")
     r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11275); T0 = GetTime(); Advance(1.95)')
@@ -4696,7 +4707,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.9.9" not in read("Nightblade.toc"):
+    if "## Version: 1.10.0" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

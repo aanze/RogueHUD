@@ -56,7 +56,12 @@ F.TICK_WINDOW = 0.1
 -- the target's health fell) and 276 ms after: that burst would have been
 -- drawn as a plain hit. Time cannot tell (1.4.2 was right); the 50 ms
 -- before the end are back, and the threshold does the work (F.BurstGate).
-F.DM_WINDOW = { before = 0.05, after = 0.25 }
+-- 1.10.0, from 44 marks recorded with every hit around their end: the burst
+-- is never flagged critical (the 13 marks with one hit only near their end
+-- all had a plain one, at a crit rate of 32 %), and it comes from 91 ms
+-- before the computed end to 96 ms after. So a critical hit is never the
+-- burst, whatever its amount, and the window opens 100 ms before the end.
+F.DM_WINDOW = { before = 0.1, after = 0.25 }
 -- Threshold: that share of the model's estimate (real bursts ran 1.3 to 2
 -- times over it), and at least `over` times the biggest crit tick of our
 -- bleeds on the target, so a tick or a swing cannot pass.
@@ -65,6 +70,11 @@ F.DM_WINDOW = { before = 0.05, after = 0.25 }
 -- of the biggest of our strikes the model has learned (a weapon strike: no
 -- swing of ours goes over it). A burst smaller than that is drawn as a
 -- plain hit: its amount cannot tell it from one.
+-- 1.10.0: that floor hid the burst of a one-point mark (estimate 531,
+-- threshold 571) beside a critical Hemorrhage: the player read the burst
+-- under Hemorrhage's name. Critical hits are now told by their flag, so the
+-- floor only has to clear plain hits: `over` times a plain tick, a plain
+-- strike.
 F.DM_GATE = { share = 0.5, over = 1.25 }
 F.GATED = 8                             -- entries with a gate (two per hit in the window)
 F.GATE = { w = 1000, h = 240, len = 60000 }
@@ -424,7 +434,7 @@ function F.BurstGate(mark, now)
     if not (M and id and type(est) == "number" and est >= 1) then return nil end
     local top = 0
     for _, dot in pairs(M.dots[id] or {}) do
-        local v = M.Tick(dot) * M.Factor(id, dot.key, now) * (M.LEARN.critMult or 2)
+        local v = M.Tick(dot) * M.Factor(id, dot.key, now)
         if v > top then top = v end
     end
     local strike = 0
@@ -433,7 +443,7 @@ function F.BurstGate(mark, now)
         local unit = M.HitUnit(spell)
         if type(unit) == "number" and unit > strike then strike = unit end
     end
-    top = math.max(top, strike * (M.LEARN.critMult or 2))
+    top = math.max(top, strike)
     return math.floor(math.max(est * F.DM_GATE.share, top * F.DM_GATE.over) + 0.5)
 end
 
@@ -447,7 +457,7 @@ function F.MarkHit(now, amount, crit)
     local gate = F.BurstGate(mark, now)
     local tick, dTick = F.BleedTick(now)
     local plain, burst
-    if gate then
+    if gate and not crit then
         local kind = tick and (crit and "crit" or "tick") or (grouped() and "other" or (crit and "crit" or "white"))
         plain = F.Spawn(kind, amount, nil, tick, nil, { max = gate * (1 - F.GATE.w / F.GATE.len) })
         burst = F.Spawn("burst", amount, nil, id, nil, { min = gate }, plain)
@@ -458,7 +468,7 @@ function F.MarkHit(now, amount, crit)
         if K and K.Diag then
             K.Diag("dm float", { off = math.floor(off * 1000 + 0.5), gate = gate or "no estimate", crit = crit or nil,
                 tick = dTick and math.floor(dTick * 1000 + 0.5) or nil,
-                set = gate and ((burst and burst.gateSet and plain and plain.gateSet) and "yes" or "refused") or nil })
+                set = crit and "critical: not the burst" or gate and ((burst and burst.gateSet and plain and plain.gateSet) and "yes" or "refused") or nil })
         end
     end
     return plain or burst
