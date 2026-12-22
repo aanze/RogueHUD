@@ -705,6 +705,14 @@ end
 -- holds be read back after a fight (GetNumMessages / GetMessageInfo), and
 -- do the functions the game's own log is refilled with exist
 -- (CombatLogGetNumEntries, C_CombatLog).
+-- 1.9.5 read in game: the lines of a fight do come through AddMessage (373
+-- in a session), but their text is a token the game alone can draw
+-- ("|Ky3140|k"), in the fight and read back after it; C_CombatLog has
+-- filters and limits, nothing that returns an entry. The text is closed.
+-- 1.9.6, the one thing a line still tells is when it came: a trace of the
+-- first fights (L: a line, T: a hit on the target, P: a hit on the player,
+-- C: a cast of ours, in ms), to see whether the lines fall on our own hits
+-- (the window's filter chooses which lines there are).
 -- Nothing reads it back.
 ---------------------------------------------------------------------------
 D.COMBATLOG = { samples = 8, perEvent = 3, events = {
@@ -721,6 +729,37 @@ local function logRoot()
                                      fn = exists(CombatLogGetCurrentEventInfo) }
     return db.combatLog
 end
+D.COMBATLOG.trace = 600
+local traceFrom
+local function trace(code, ...)
+    if inCombat() ~= true then return end
+    local r = logRoot()
+    if not r then return end
+    r.trace = r.trace or {}
+    if #r.trace >= D.COMBATLOG.trace then return end
+    local now = GetTime()
+    traceFrom = traceFrom or now
+    local parts = { code, tostring(math.floor((now - traceFrom) * 1000 + 0.5)) }
+    for i = 1, select("#", ...) do
+        local v = select(i, ...)
+        parts[#parts + 1] = IsSecret(v) and "s" or (typeOf(v) == "number" and tostring(math.floor(v * 100 + 0.5) / 100) or tostring(v))
+    end
+    r.trace[#r.trace + 1] = table.concat(parts, " ")
+end
+D.CombatTrace = trace
+ns.On("UNIT_COMBAT", function(_, unit, action, flag, _, school)
+    if unit ~= nil and not IsSecret(unit) and unit ~= "target" then return end
+    trace("T", action, flag == "" and "-" or flag, school)
+end, "target")
+ns.On("UNIT_COMBAT", function(_, unit, action)
+    if unit ~= nil and not IsSecret(unit) and unit ~= "player" then return end
+    trace("P", action)
+end, "player")
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+    if unit ~= nil and not IsSecret(unit) and unit ~= "player" then return end
+    trace("C", spellID)
+end, "player")
+ns.On("PLAYER_REGEN_ENABLED", function() trace("E") end)
 local logFrame = CreateFrame("Frame")
 logFrame:SetScript("OnEvent", function(_, event, a1, a2)
     local r = logRoot()
@@ -755,9 +794,12 @@ ns.Listen("BUILT", function()
         r.chatHook = "no combat log window"
         return
     end
-    local ok = pcall(hooksecurefunc, frame, "AddMessage", function(_, text)
+    if exists(C_CombatLog and C_CombatLog.IsCombatLogRestricted) then r.restricted = Field(Call(C_CombatLog.IsCombatLogRestricted)) end
+    if exists(C_CombatLog and C_CombatLog.AreFilteredEventsEnabled) then r.filtered = Field(Call(C_CombatLog.AreFilteredEventsEnabled)) end
+    local ok = pcall(hooksecurefunc, frame, "AddMessage", function(_, text, red, green, blue)
         local c = logRoot()
         if not c then return end
+        trace("L", red, green, blue)
         c.chat = c.chat + 1
         local fight, hidden = inCombat(), IsSecret(text)
         if hidden then c.chatHidden = c.chatHidden + 1 end

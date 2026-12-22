@@ -2159,7 +2159,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.5'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.6'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -2870,9 +2870,9 @@ def parity_runs():
     # (the stats only show once the fight is over here: this scenario's ticks stay the description's)
     r.do("STATE.ap = 850; STATE.apBuff = 50; STATE.crit = 21.5")
     r.do("METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Fire('PLAYER_LOGOUT')")
-    r.expect(f"{M}.DMRatio() == 0.967", "reload right after the fight: the meter is read a last time, the burst is learned")
+    r.expect(f"{M}.DMRatio() == 0.994", "reload right after the fight: the meter is read a last time, the burst is learned")
     r.expect(f"(function() local l = {M}.Store().dmlog local e = l and l[1] local b = e and e.bursts[1] "
-             "return #l == 1 and e.meter == 270 and e.after == 0.967 and e.rows == '1325758:270' and #e.bursts == 1 and b.cp == 5 and b.raw == 338 "
+             "return #l == 1 and e.meter == 270 and e.after == 0.994 and e.rows == '1325758:270' and #e.bursts == 1 and b.cp == 5 and b.raw == 338 "
              "and b.ratio == 1 and b.hits == 1 and b.crits == 0 and b.phys == 1 and e.v == RH.VERSION end)()",
              "1.4.6 the fight is kept: the burst, its estimate, what was seen during the mark, the meter's total")
     r.expect(f"type({M}.Store().dmText) == 'string'", "the spell's own text is kept")
@@ -2881,9 +2881,9 @@ def parity_runs():
              "1.4.8 the five caps read at the cast are kept with the burst, attack power and crit with the fight "
              "(read after it: secret during it in the bench, kept on the burst too where the game lets them be read)")
     r.do("Advance(1.2)")
-    r.expect(f"{M}.DMRatio() == 0.967 and {M}.Store().dmRatio.weight == 6", "the reading waiting on its timer does not count the fight twice")
+    r.expect(f"{M}.DMRatio() == 0.994 and {M}.Store().dmRatio.weight == 31", "the reading waiting on its timer does not count the fight twice")
     r.do("Fire('PLAYER_LOGOUT')")
-    r.expect(f"{M}.Store().dmRatio.weight == 6", "leaving later: nothing left to read")
+    r.expect(f"{M}.Store().dmRatio.weight == 31", "leaving later: nothing left to read")
     # 1.9.1, from 113 real fights: a burst that kills its target shows on the meter as the health that was left.
     r = run("explosion qui tue : rien d'appris")
     r.do(f"{M}.Store().dmRatio = {{ ratio = 0.9, weight = 10, v = 5 }}")
@@ -2941,15 +2941,15 @@ def parity_runs():
     r.expect(f"{M}.marks[UnitGUID('target')] == nil and {M}.dmTally.n == 1 and math.abs({M}.dmTally.expected - 337.5) < 0.01",
              "E-dm2 the burst passed: its last estimate kept for learning")
     r.do("METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
-    r.expect(f"{M}.DMRatio() == 0.967 and {M}.Store().dmRatio.weight == 6 and {M}.Store().dmRatio.v == 7",
-             "E-dm3 the meter's Death Mark total / the estimates: 270 / 337.5 = 0.8, blended with 1 seen five times (1.5.2): 0.967")
+    r.expect(f"{M}.DMRatio() == 0.994 and {M}.Store().dmRatio.weight == 31 and {M}.Store().dmRatio.v == 8",
+             "E-dm3 the meter's Death Mark total / the estimates: 270 / 337.5 = 0.8, blended with 1 seen thirty times (1.9.6): 0.994")
     r.do(FIGHT)
     cast(r, 11275)
     r.do("Advance(0.1)")
     cast(r, 1325758, cp=5)
-    r.expect(near(DMV, 337.5 * 0.967), "E-dm4 later bursts scaled by the learned ratio")
+    r.expect(near(DMV, 337.5 * 0.994), "E-dm4 later bursts scaled by the learned ratio")
     r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1.2)")
-    r.expect(f"{M}.marks[UnitGUID('target')] == nil and {M}.dmTally.n == 0 and {M}.DMRatio() == 0.967",
+    r.expect(f"{M}.marks[UnitGUID('target')] == nil and {M}.dmTally.n == 0 and {M}.DMRatio() == 0.994",
              "E-dm5 fight over before the burst (the mob died): dropped, not counted")
     # 1.0.2: the burst leaves the estimate in the frame the target's health changes at the mark's end.
     r = run("parité marque explosion vue")
@@ -3035,9 +3035,9 @@ def parity_runs():
     cast(r, 1325758, cp=5)
     r.do("Fire('PLAYER_ENTER_COMBAT'); Advance(2.2); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(11)")
     r.do("METER.spells = { [1325758] = 2294, [6603] = 1260, [11275] = 1029, [11290] = 677 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
-    r.expect(f"{LAST}.bursts[1].blind == nil and {LAST}.bursts[1].white > 300 and {M}.Store().dmRatio.weight == 6 "
-             f"and math.abs({M}.DMRatio() - (5 + 2294 / {LAST}.bursts[1].raw) / 6) < 0.002",
-             "the next burst has its swings: it is learned, and one fight moves the ratio by a sixth of its gap")
+    r.expect(f"{LAST}.bursts[1].blind == nil and {LAST}.bursts[1].white > 300 and {M}.Store().dmRatio.weight == 31 "
+             f"and math.abs({M}.DMRatio() - (30 + 2294 / {LAST}.bursts[1].raw) / 31) < 0.002",
+             "the next burst has its swings: it is learned, and one fight moves the ratio by a thirty-first of its gap (1.9.6)")
     # 4 points, and a rogue whose stats were never read: the talents' part only.
     r = real("ticks réels à 4 points")
     cast(r, 11275, cp=4)
@@ -3077,7 +3077,7 @@ def parity_runs():
     WANT = (RT * 2 * (2 + 1.5 * 1.4 + 1.1875 * 1.4) + 500) * 0.72
     r.expect(f"math.abs({LAST}.bursts[1].est - {WANT}) < 1 and {LAST}.bursts[1].told == 'ticks 2 crit 1.5; strikes 0 crit 1 miss 1 unseen 0'",
              "two hits in a tick's window, one critical: half a critical tick; a missed strike stores nothing; the burst is not a tick's hit (the last tick keeps the average)")
-    r.expect(f"{M}.DMRatio() ~= 1 and {M}.Store().dmRatio.v == 7", "the burst teaches the ratio (model 7)")
+    r.expect(f"{M}.DMRatio() ~= 1 and {M}.Store().dmRatio.v == 8", "the burst teaches the ratio (model 8)")
     r.expect(near(f"{M}.Store().hitAvg[16511].unit", round((250 * 4 + 520) / 6 * 10) / 10) + f" and {M}.Store().hitAvg[16511].uw == 6",
              "the plain hit is learned on the hits seen: 520 for one critical hit and one miss is 260 a hit")
     r.do(FIGHT)
@@ -3534,6 +3534,10 @@ def combat_log_probe_runs():
     r.expect(f"{CL}.chat == 4 and {CL}.chatFight == 3 and {CL}.chatHidden == 1 and #{CL}.fight == 3 and {CL}.fight[2].text == 'string secret'",
              "the lines of a fight: counted, the first ones kept, a hidden one said so")
     r.expect(f"#{CL}.numbers == 1 and {CL}.numbers[1].text == 'string=Votre Rupture inflige 131 points.'", "the readable lines with a number are kept apart")
+    r.do("Advance(0.25); Fire('UNIT_COMBAT', 'target', 'WOUND', 'CRITICAL', MakeSecret(300), 1); Fire('UNIT_COMBAT', 'player', 'WOUND', '', MakeSecret(50), 1)")
+    r.do("Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 16511); ChatFrame2:AddMessage('|Ky1|k', 1, 0.5, 0.25)")
+    r.expect(f"(function() local t = {CL}.trace return #t == 7 and t[1] == 'L 0 nil nil nil' and t[4] == 'T 250 WOUND CRITICAL 1' and t[5] == 'P 250 WOUND' "
+             "and t[6] == 'C 250 16511' and t[7] == 'L 250 1 0.5 0.25' end)()", "1.9.6 the trace of a fight: lines, hits and casts with their time")
     r.do("for i = 1, 5 do Fire('CHAT_MSG_SPELL_SELF_DAMAGE', 'Votre Hémorragie touche pour 300.', MakeSecret('x')) end")
     r.expect(f"(function() local e = {CL}.events.CHAT_MSG_SPELL_SELF_DAMAGE return e.n == 5 and #e.first == 3 and e.first[1].combat == true "
              "and e.first[1].a1 == 'string=Votre Hémorragie touche pour 300.' and e.first[1].a2 == 'string secret' end)()",
@@ -4709,7 +4713,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.9.5" not in read("Nightblade.toc"):
+    if "## Version: 1.9.6" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

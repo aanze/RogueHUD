@@ -1110,7 +1110,16 @@ end
 -- estimates is blended into a ratio that scales every later estimate.
 -- A mark whose mob died or vanished before the burst is not counted.
 ---------------------------------------------------------------------------
-M.DMLEARN = { min = 0.3, max = 3, cap = 10, v = 7, prior = 5, killWithin = 2 }
+-- 1.9.6: the ratio followed the noise. 108 fights whose burst did not kill
+-- (2026-12-22): the meter is 0.98 of the plain estimate (median), but one
+-- fight is off by 16 % on average, and two at 1.55 and 1.59 took the ratio
+-- from 1.04 to 1.145 in a minute; the estimates of the eight fights after
+-- the last restart were no closer with the ratio than without (15 % and
+-- 15 % off). A ratio never learned now counts as 1 seen 30 times (5 before)
+-- and keeps the weight of 60 bursts (10 before): one fight moves it by 2 %
+-- at most, a real change of the game is still followed within some thirty
+-- bursts.
+M.DMLEARN = { min = 0.3, max = 3, cap = 60, v = 8, prior = 30, killWithin = 2 }
 local dmTally = { expected = 0, n = 0, list = {} }
 M.dmTally = dmTally
 
@@ -1125,7 +1134,8 @@ function M.DMRatio()
     -- the six fights replayed give 1); those learned up to 1.9.0 counted the
     -- bursts that killed their target, of which the meter shows only the
     -- health that was left (0.85 to 0.95); the one learned on 1.9.2 came
-    -- from a fight of six marks for five bursts counted (1.147): not used,
+    -- from a fight of six marks for five bursts counted (1.147), the one of
+    -- 1.9.4 and 1.9.5 from two fights at 1.55 and 1.59 (1.126): not used,
     -- learned again.
     if type(s) == "table" and s.v ~= M.DMLEARN.v then M.Store().dmRatio = nil return 1 end
     return type(s) == "table" and s.ratio or 1
