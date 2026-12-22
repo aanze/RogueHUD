@@ -2577,6 +2577,9 @@ def parity_runs():
     r.do(f"inCombat = true; for _, f in ipairs({{ 'ABSORB', 'BLOCK', 'RESIST', 'GLANCING', 'CRUSHING', 'CRITICAL', 'ODD', '' }}) do {M}.RecordEvent('WOUND', f, 1) end; "
          f"R = {M}.TakeRecord(); inCombat = false")
     r.expect("table.concat(R.events, ' ') == '0W1a 0W1b 0W1r 0W1g 0W1c 0W1! 0W1~ 0W1'", "1.8.3: every flag of a hit is noted, to tell what the hits of 0 are")
+    r.do(f"inCombat = true; {M}.RecordEvent('ENERGIZE', '', 1); {M}.RecordEvent('WOUND', 'ODD', 1); {M}.TakeRecord(); inCombat = false")
+    r.expect("NightbladeDB.diag.hitNames['WOUND/ODD'] == 2 and NightbladeDB.diag.hitNames['ENERGIZE/'] == 1 and NightbladeDB.diag.hitNames['WOUND/CRITICAL'] == nil",
+             "1.8.4: the names of the actions and flags the list does not know, counted in the journal")
     r.do(f"inCombat = true; for i = 1, 300 do {M}.RecordEvent('WOUND', '', 1) end; R = {M}.TakeRecord(); inCombat = false")
     r.expect(f"#R.events == {M}.REC.lines", "a fight's lines are capped")
 
@@ -4325,7 +4328,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.8.3" not in read("Nightblade.toc"):
+    if "## Version: 1.8.4" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

@@ -748,13 +748,30 @@ end
 function M.RecordEvent(action, indicator, school)
     if IsSecret(action) or #rec.events >= M.REC.lines then return end
     if not (ns.InCombat() or rec.t0) then return end
+    local act = Str(action) or ""
     local flag = "?"
     if not IsSecret(indicator) then
         local name = Str(indicator) or ""
         flag = REC_FLAG[name] or (name ~= "" and "~" or "")
-    end
+        -- 1.8.4: 19 fights showed actions and flags this list does not know
+        -- ("X", "~", about one a fight): their names, counted, in the journal.
+        if flag == "~" or not REC_ACT[act] then M.NoteName(act .. "/" .. name) end
+    elseif not REC_ACT[act] then M.NoteName(act .. "/?") end
     local sch = IsSecret(school) and "s" or tostring(Num(school) or 0)
-    rec.events[#rec.events + 1] = recMs() .. (REC_ACT[Str(action) or ""] or "X") .. sch .. flag
+    rec.events[#rec.events + 1] = recMs() .. (REC_ACT[act] or "X") .. sch .. flag
+end
+-- diag.hitNames: "<action>/<flag>" -> how many times (at most 30 names).
+function M.NoteName(key)
+    local d = ns.Diag and ns.Diag.Root and ns.Diag.Root()
+    if type(d) ~= "table" then return end
+    d.hitNames = d.hitNames or {}
+    local n = d.hitNames[key]
+    if not n then
+        local count = 0
+        for _ in pairs(d.hitNames) do count = count + 1 end
+        if count >= 30 then return end
+    end
+    d.hitNames[key] = (n or 0) + 1
 end
 function M.RecordCast(id, cp)
     if #rec.casts >= M.REC.lines then return end
