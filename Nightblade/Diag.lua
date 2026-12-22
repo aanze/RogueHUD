@@ -688,36 +688,61 @@ function D.Summary()
 end
 
 ---------------------------------------------------------------------------
--- 1.9.2 probe, journal only (diag.combatLog): does the game give addons its
+-- Probe, journal only (diag.combatLog): does the game give addons its
 -- combat log? The first reading of this client (RogueProbe) got no event at
 -- all, which is why the hits are told by their time. The player asked why,
--- when the game's own log names each spell: counted again here, with a few
--- events as they come, and the lines the game writes in its combat log
--- window (ChatFrame2). Nothing reads it back.
+-- when the game's own log names each spell.
+-- 1.9.2 read in game: COMBAT_LOG_EVENT_UNFILTERED never fires,
+-- CombatLogGetCurrentEventInfo does not exist, and the combat log window
+-- (ChatFrame2) got 1282 lines an addon can hook, readable outside a fight
+-- (the six kept were crafts). 1.9.4 asks the rest: are the lines of a fight
+-- readable, which carry a number, which chat events of the first clients
+-- (CHAT_MSG_COMBAT_*, CHAT_MSG_SPELL_*) exist here and what they carry.
+-- Nothing reads it back.
 ---------------------------------------------------------------------------
-D.COMBATLOG = { samples = 6, chat = 6, fields = 16 }
+D.COMBATLOG = { samples = 8, perEvent = 3, events = {
+    "CHAT_MSG_COMBAT_SELF_HITS", "CHAT_MSG_COMBAT_SELF_MISSES", "CHAT_MSG_SPELL_SELF_DAMAGE",
+    "CHAT_MSG_SPELL_PERIODIC_CREATURE_DAMAGE", "CHAT_MSG_SPELL_PERIODIC_HOSTILEPLAYER_DAMAGE",
+    "CHAT_MSG_COMBAT_PARTY_HITS", "CHAT_MSG_SPELL_PARTY_DAMAGE", "CHAT_MSG_COMBAT_FRIENDLYPLAYER_HITS",
+    "CHAT_MSG_SPELL_FRIENDLYPLAYER_DAMAGE", "CHAT_MSG_COMBAT_CREATURE_VS_SELF_HITS", "CHAT_MSG_COMBAT_HOSTILE_DEATH",
+    "CHAT_MSG_SPELL_AURA_GONE_OTHER", "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_TRADESKILLS",
+    "COMBAT_TEXT_UPDATE", "COMBAT_LOG_EVENT", "COMBAT_LOG_EVENT_UNFILTERED",
+} }
 local function logRoot()
     if not db then return nil end
-    db.combatLog = db.combatLog or { events = 0, samples = {}, chat = 0, chatSamples = {}, fn = exists(CombatLogGetCurrentEventInfo) }
+    db.combatLog = db.combatLog or { chat = 0, chatFight = 0, chatHidden = 0, fight = {}, numbers = {}, events = {}, windows = {},
+                                     fn = exists(CombatLogGetCurrentEventInfo) }
     return db.combatLog
 end
-local function packed(...) return { n = select("#", ...), ... } end
-ns.On("COMBAT_LOG_EVENT_UNFILTERED", function(_, ...)
+local logFrame = CreateFrame("Frame")
+logFrame:SetScript("OnEvent", function(_, event, a1, a2)
     local r = logRoot()
-    if not r then return end
-    r.events = r.events + 1
-    if #r.samples >= D.COMBATLOG.samples then return end
-    local s = { t = since(), combat = inCombat(), args = select("#", ...) }
-    if exists(CombatLogGetCurrentEventInfo) then
-        local v = packed(pcall(CombatLogGetCurrentEventInfo))
-        s.ok, s.n = v[1] == true, v.n - 1
-        for i = 2, math.min(v.n, D.COMBATLOG.fields + 1) do s["f" .. (i - 1)] = Field(v[i]) end
-    end
-    r.samples[#r.samples + 1] = s
+    local e = r and r.events[event]
+    if typeOf(e) ~= "table" then return end
+    e.n = e.n + 1
+    if #e.first < D.COMBATLOG.perEvent then e.first[#e.first + 1] = { t = since(), combat = inCombat(), a1 = Field(a1), a2 = Field(a2) } end
 end)
 ns.Listen("BUILT", function()
     local r = logRoot()
     if not r then return end
+    for _, event in ipairs(D.COMBATLOG.events) do
+        if r.events[event] == nil then
+            r.events[event] = pcall(logFrame.RegisterEvent, logFrame, event) and { n = 0, first = {} } or "refused"
+        end
+    end
+    -- the chat windows by name, and what the combat log window listens to
+    for i = 1, 10 do
+        local name = exists(GetChatWindowInfo) and Call(GetChatWindowInfo, i) or nil
+        if typeOf(name) == "string" and not IsSecret(name) and name ~= "" then r.windows[#r.windows + 1] = i .. "=" .. tostring(name) end
+    end
+    if exists(GetChatWindowMessages) then
+        local ok, list = pcall(function() return { GetChatWindowMessages(2) } end)
+        if ok and typeOf(list) == "table" then
+            local out = {}
+            for i = 1, math.min(#list, 60) do out[i] = IsSecret(list[i]) and "secret" or tostring(list[i]) end
+            r.groups = table.concat(out, " ")
+        end
+    end
     local frame = ChatFrame2
     if not (typeOf(frame) == "table" and typeOf(frame.AddMessage) == "function" and hooksecurefunc) then
         r.chatHook = "no combat log window"
@@ -727,8 +752,13 @@ ns.Listen("BUILT", function()
         local c = logRoot()
         if not c then return end
         c.chat = c.chat + 1
-        if #c.chatSamples < D.COMBATLOG.chat then
-            c.chatSamples[#c.chatSamples + 1] = { t = since(), combat = inCombat(), text = Field(text) }
+        local fight, hidden = inCombat(), IsSecret(text)
+        if hidden then c.chatHidden = c.chatHidden + 1 end
+        if not fight then return end
+        c.chatFight = c.chatFight + 1
+        if #c.fight < D.COMBATLOG.samples then c.fight[#c.fight + 1] = { t = since(), text = Field(text) } end
+        if not hidden and typeOf(text) == "string" and #c.numbers < D.COMBATLOG.samples and text:find("%d") then
+            c.numbers[#c.numbers + 1] = { t = since(), text = Field(text) }
         end
     end)
     r.chatHook = ok and "hooked" or "refused"

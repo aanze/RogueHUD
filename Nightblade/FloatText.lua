@@ -50,12 +50,21 @@ F.TICK_WINDOW = 0.1
 -- 15 ms before the end (a swing, well over 383) was drawn as a burst, then
 -- the real one 10 ms after the end: two Death Marks on screen for one.
 -- Every burst on record came 9 to 96 ms after the end (9, 10, 10 in that
--- journal): nothing before the end is a burst, nor anything 250 ms after
--- (5 ms before are let in: the end is a sum of times, not an exact one).
-F.DM_WINDOW = { before = 0.005, after = 0.25 }
+-- journal): nothing 250 ms after the end is a burst.
+-- 1.9.4: 1.9.3 also shut the window 5 ms before the end. The next journal
+-- had a mark whose only hits near its end came 9 ms before it (in the frame
+-- the target's health fell) and 276 ms after: that burst would have been
+-- drawn as a plain hit. Time cannot tell (1.4.2 was right); the 50 ms
+-- before the end are back, and the threshold does the work (F.BurstGate).
+F.DM_WINDOW = { before = 0.05, after = 0.25 }
 -- Threshold: that share of the model's estimate (real bursts ran 1.3 to 2
 -- times over it), and at least `over` times the biggest crit tick of our
 -- bleeds on the target, so a tick or a swing cannot pass.
+-- 1.9.4: a critical swing could pass (estimate 766, threshold 383, see
+-- F.DM_WINDOW). The threshold is also at least `over` times a critical hit
+-- of the biggest of our strikes the model has learned (a weapon strike: no
+-- swing of ours goes over it). A burst smaller than that is drawn as a
+-- plain hit: its amount cannot tell it from one.
 F.DM_GATE = { share = 0.5, over = 1.25 }
 F.GATED = 8                             -- entries with a gate (two per hit in the window)
 F.GATE = { w = 1000, h = 240, len = 60000 }
@@ -418,6 +427,13 @@ function F.BurstGate(mark, now)
         local v = M.Tick(dot) * M.Factor(id, dot.key, now) * (M.LEARN.critMult or 2)
         if v > top then top = v end
     end
+    local strike = 0
+    local store = M.Store and M.Store()
+    for spell in pairs(store and type(store.hitAvg) == "table" and store.hitAvg or {}) do
+        local unit = M.HitUnit(spell)
+        if type(unit) == "number" and unit > strike then strike = unit end
+    end
+    top = math.max(top, strike * (M.LEARN.critMult or 2))
     return math.floor(math.max(est * F.DM_GATE.share, top * F.DM_GATE.over) + 0.5)
 end
 
@@ -525,7 +541,9 @@ function F.OnCast(spellID)
     local id = Num(spellID)
     local key = id and ns.SPELL_KEY[id]
     if not (key and F.STRIKES[key]) then
-        if id then otherCast = { id = id, at = GetTime() } end
+        -- (1.9.4: only a spell the addon does not know: Garrote, Rupture
+        -- and the mark had filled the journal in one fight)
+        if id and not key then otherCast = { id = id, at = GetTime() } end
         return
     end
     local now = GetTime()

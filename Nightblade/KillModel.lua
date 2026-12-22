@@ -488,6 +488,7 @@ function M.OnCast(key, spellID, cp)
         mark.caps = table.concat(caps, "/")
         mark.ap, mark.crit = M.Stats()
         M.marks[guid] = mark
+        if M.dmTally then M.dmTally.cast = (M.dmTally.cast or 0) + 1 end     -- 1.9.4, see M.LearnDM
         markCheck = nil
         -- An avoid just before: kept, unsure until the points tell (the gauge
         -- waits); with the points spent unread, kept as it is.
@@ -1109,7 +1110,7 @@ end
 -- estimates is blended into a ratio that scales every later estimate.
 -- A mark whose mob died or vanished before the burst is not counted.
 ---------------------------------------------------------------------------
-M.DMLEARN = { min = 0.3, max = 3, cap = 10, v = 6, prior = 5, killWithin = 2 }
+M.DMLEARN = { min = 0.3, max = 3, cap = 10, v = 7, prior = 5, killWithin = 2 }
 local dmTally = { expected = 0, n = 0, list = {} }
 M.dmTally = dmTally
 
@@ -1123,7 +1124,9 @@ function M.DMRatio()
     -- ticks counted under a Hemorrhage cast after them (0.92 to 0.98, where
     -- the six fights replayed give 1); those learned up to 1.9.0 counted the
     -- bursts that killed their target, of which the meter shows only the
-    -- health that was left (0.85 to 0.95): not used, learned again.
+    -- health that was left (0.85 to 0.95); the one learned on 1.9.2 came
+    -- from a fight of six marks for five bursts counted (1.147): not used,
+    -- learned again.
     if type(s) == "table" and s.v ~= M.DMLEARN.v then M.Store().dmRatio = nil return 1 end
     return type(s) == "table" and s.ratio or 1
 end
@@ -1178,6 +1181,15 @@ function M.LearnDM(totals, counted)
     end
     if counted.killed then
         diag("dm learn", { skipped = "a burst killed its target: " .. counted.killed, meter = total, expected = math.floor(counted.expected) })
+        return
+    end
+    -- 1.9.4, from a real fight: six marks cast, five bursts counted (the
+    -- sixth ended with the fight), the meter holding all six: 10666 for
+    -- 8240 expected, and the ratio went from 1 to 1.147 in one fight; the
+    -- next estimates came out high (3776 shown for 3062 dealt). The meter's
+    -- total is compared only when every mark cast in the fight was counted.
+    if counted.cast ~= counted.n then
+        diag("dm learn", { skipped = string.format("%d marks cast, %d bursts counted", counted.cast or 0, counted.n), meter = total, expected = math.floor(counted.expected) })
         return
     end
     local ratio = total / counted.expected
@@ -1459,7 +1471,7 @@ function M.LogFight(totals, duration, dm, bleeds, why)
     if not (dm and dm.list and #dm.list > 0) then return end
     local s = M.Store()
     if type(s.dmlog) ~= "table" then s.dmlog = {} end
-    local e = { v = ns.VERSION, secs = duration and math.floor(duration + 0.5) or nil, bursts = dm.list, skipped = why, killed = dm.killed }
+    local e = { v = ns.VERSION, secs = duration and math.floor(duration + 0.5) or nil, bursts = dm.list, skipped = why, killed = dm.killed, cast = dm.cast }
     if type(date) == "function" then e.at = date("%m-%d %H:%M:%S") end
     -- In a group the hits seen on the target are everybody's (1.4.7: a
     -- dungeon evening showed 18 non-Physical hits in one mark).
@@ -1549,6 +1561,7 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     -- within 2 s of it; learned all the same, those had brought the ratio
     -- down to 0.85-0.95. Such a fight teaches nothing.
     dm.killed = dmTally.killed
+    dm.cast = dmTally.cast
     if not dm.killed and dmTally.lastEnd and nowEnd - dmTally.lastEnd <= M.DMLEARN.killWithin then dm.killed = "fight over right after the burst" end
     -- 1.6.0: what each ability's casts came to in plain hits; the hits kept go.
     local units = {}
@@ -1564,7 +1577,7 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     end
     fightStrikes, M.hitlog = {}, {}
     dmTally.expected, dmTally.n, dmTally.list, dmTally.blind = 0, 0, {}, nil
-    dmTally.lastEnd, dmTally.killed = nil, nil
+    dmTally.lastEnd, dmTally.killed, dmTally.cast = nil, nil, nil
     local bleeds = {}
     for id, t in pairs(bleedTally) do bleeds[id] = t bleedTally[id] = nil end
     if next(counted) == nil and dm.n == 0 and next(bleeds) == nil and not (duration and duration >= M.WHITE.minFight) then return end
