@@ -162,7 +162,7 @@ function D.SnapCooldown(key, phase)
     local id = s and s.known
     if not id then return end
     local st = ns.cd and ns.cd[key] or {}
-    local name = ns.SpellName(id)
+    local name = ns.GameSpellName(id)
     push(db.cd, CAP_CD, {
         t = since(), ev = "cd", key = key, id = id, phase = phase, combat = inCombat(),
         byId = describeInfo(id),

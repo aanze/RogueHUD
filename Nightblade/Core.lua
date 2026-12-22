@@ -1,6 +1,6 @@
 -- Nightblade core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "1.9.6"
+ns.VERSION = "1.9.7"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 -- Written once the saved language is known (ADDON_LOADED, see below): the
@@ -310,23 +310,17 @@ function ns.ForeignClient()
     return loc:sub(1, 2) ~= ns.Lang()
 end
 
--- English names of the spells we show, by key (French in Locales\fr_misc.lua).
-ns.SPELL_LABELS = {
-    kick = "Kick", kidney = "Kidney Shot", shank = "Shank", ghostly = "Ghostly Strike",
-    garrote = "Garrote", gouge = "Gouge", evasion = "Evasion", sprint = "Sprint",
-    vanish = "Vanish", blind = "Blind", snd = "Slice and Dice", cheap = "Cheap Shot",
-    hemo = "Hemorrhage", rupture = "Rupture", deathmark = "Death Mark", evis = "Eviscerate",
-    sinister = "Sinister Strike", backstab = "Backstab", ambush = "Ambush",
-}
-
--- The spell's name for display: the game's, or ours in the addon's language
--- when the client speaks another one.
+-- The spell's name for display, in the addon's language (1.9.7): the game's
+-- when the client speaks it, else ours from SpellNames.lua (every rogue,
+-- weapon, racial and profession spell, in English and French). A spell that
+-- list does not hold keeps the game's name.
 function ns.SpellName(id)
     local name = ns.GameSpellName(id)
     if id and ns.ForeignClient() then
-        local key = ns.SPELL_KEY and ns.SPELL_KEY[id]
-        local label = key and ns.SPELL_LABELS[key]
-        if label then return ns.L[label] end
+        local t = ns.SPELL_NAMES
+        local row = t and t.id[id]
+        local own = row and t[ns.Lang()]
+        if own and own[row] then return own[row] end
     end
     return name
 end
@@ -354,7 +348,7 @@ function ns.CooldownInfo(id)
     local info = Call(C_Spell.GetSpellCooldown, id)
     if IsSecret(info) then return nil end
     if type(info) == "table" then return info, "id" end
-    local name = ns.SpellName(id)
+    local name = ns.GameSpellName(id)      -- the game's own name: it is the one it resolves
     if name then
         info = Call(C_Spell.GetSpellCooldown, name)
         if not IsSecret(info) and type(info) == "table" then return info, "name" end

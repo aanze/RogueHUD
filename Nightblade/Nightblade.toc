@@ -2,13 +2,14 @@
 ## Title: Nightblade
 ## Notes: Single player / target block for rogues (WoW Forever)
 ## Notes-frFR: Bloc unique joueur / cible pour voleur (WoW Forever)
-## Version: 1.9.6
+## Version: 1.9.7
 ## X-License: GPL-3.0-or-later
 ## SavedVariables: NightbladeDB, Nightblade_BackhandDB
 ## SavedVariablesPerCharacter: NightbladeCharDB, Nightblade_BackhandCharDB
 ## OptionalDeps: UsefulPlatesAndTooltips, Backhand, RogueHUD
 
 Locale.lua
+SpellNames.lua
 Locales\fr_options.lua
 Locales\fr_hud.lua
 Locales\fr_kill.lua

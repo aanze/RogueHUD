@@ -2159,7 +2159,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.6'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.7'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -4713,7 +4713,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.9.6" not in read("Nightblade.toc"):
+    if "## Version: 1.9.7" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -4862,6 +4862,17 @@ def language_runs():
     r.lua.globals().RH = r.ns
     r.expect("RH.SpellName(1766) == 'Kick' and RH.SpellName(1325758) == 'Death Mark' and RH.GameSpellName(1766) == 'Sort1766'",
              "French client, addon in English: our English spell names; the game's name kept for comparisons")
+    r.expect("RH.SpellName(1784) == 'Stealth' and RH.SpellName(7919) == 'Shoot Crossbow' and RH.SpellName(6603) == 'Attack' "
+             "and RH.SpellName(20577) == 'Cannibalize' and RH.SpellName(7744) == 'Will of the Forsaken' and RH.SpellName(1804) == 'Pick Lock'",
+             "1.9.7 the spells the addon gives no role to are in English too: the rogue's others, weapons, racials")
+    r.expect("RH.modules.Spellbook.Name('#1784') == 'Stealth' and RH.modules.Spellbook.Name('garrote') == 'Garrote' "
+             "and RH.modules.Rotation.SpellName('#2480') == 'Shoot Bow'", "1.9.7 the rule editor's spell menu: one language")
+    r.expect("RH.SpellName(746) == 'Sort746' and RH.SpellName(nil) == nil", "a spell outside our list keeps the game's name")
+    r.expect("(function() for key, s in pairs(RH.SPELLS) do local n = 0 for _, id in ipairs(s.ids) do "
+             "local row = RH.SPELL_NAMES.id[id] if row and RH.SPELL_NAMES.en[row] and RH.SPELL_NAMES.fr[row] then n = n + 1 end end "
+             "if n == 0 or (n < #s.ids and key ~= 'hemo') then return key end end return true end)() == true",
+             "1.9.7 every spell the addon follows has its two names, for every rank (Hemorrhage's old ranks are not in this client)")
+    r.expect("#RH.SPELL_NAMES.en == #RH.SPELL_NAMES.fr and #RH.SPELL_NAMES.en > 150", "as many French names as English ones")
     r.expect("RH.modules.RotationAuto.KindName('WARRIOR') == 'warrior'", "class name in English, not the client's")
     r.expect("RH.modules.Poisons.ItemName(8928) == 'Instant Poison VI' and RH.modules.Poisons.ItemName(6947) == 'Instant Poison'",
              "poison name: family and rank in English")
@@ -4869,6 +4880,8 @@ def language_runs():
     r.expect("RH.SpellName(1766) == 'Sort1766' and RH.modules.RotationAuto.KindName('WARRIOR') == 'guerrier'",
              "French client, addon in French: the game's own names")
     r.do("GetLocale = function() return 'enUS' end")
+    r.expect("RH.SpellName(1784) == 'Camouflage' and RH.SpellName(1856) == 'Disparition' and RH.SpellName(2480) == \"Tir à l'arc\"",
+             "1.9.7 English client, addon in French: the French client's own names for the other spells")
     r.expect("RH.SpellName(1766) == 'Coup de pied' and RH.modules.Poisons.ItemName(8928) == 'Poison instantané VI'",
              "English client, addon in French: our French names")
 
