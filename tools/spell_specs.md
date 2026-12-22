@@ -209,6 +209,20 @@ is about three times an off hand one, and which hand a swing came from is
 not known). Counting the swings seen instead does no better on these
 fights (6.9 % for 5.6 %).
 
+Where it stops (30 recorded fights, 2026-12-22). With 17 fights of 1.6.0
+the estimate is off by 5.7 % on average (+1.9 % in the mean), 13 within
+10 %, two beyond 15 %: -18 % (above) and +21 % (2766 for 2281). In that
+last one two critical white swings fell in the windows of two Garrote ticks
+(one in the tick's own frame), and the ticks took their share: the meter
+says Garrote had no critical tick in the fight. Tried against the meter's
+bleed totals of the 30 fights, per bleed and per fight: no recognition at
+all (the average) is off by 0.85 tick, the share rule in place by 0.50;
+taking the closest hit, or the closest to the offset the bleed's earlier
+ticks showed, does no better (0.52 to 0.54), and neither does a narrower
+or wider window (ticks land from -108 to +100 ms of their schedule, and a
+bleed's own ticks do not keep one offset). A critical swing in a tick's
+window cannot be told from a critical tick with what the client gives.
+
 How to measure: Nightblade keeps every fight with a Death Mark in
 `NightbladeDB.killModel.dmlog` (saved variables, written at logout or
 `/reload`). Each fight has the attack power and crit read after it (`ap`,
