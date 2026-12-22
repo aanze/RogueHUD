@@ -2219,7 +2219,7 @@ def parity_runs():
         r.do(TALENTS)
         return r
     GT = 1177 / 9 + 1.2 * 0.0355 * 714                                         # 161.19
-    RT = 81.2 + 0.3 * (81.2 - 681 / 9) * 5 + 1.3 * 0.00708 * 5 * 714           # 122.36
+    RT = 81.2 + 0.3 * (81.2 - 681 / 9) * 5 + 1.3 * 0.0354 * 714                # 122.36
     DOT = f"{M}.dots[UnitGUID('target')]"
     r = real("ticks réels des saignements")
     r.expect(f"{M}.Store().stats.ap == 714 and {M}.Store().stats.crit == 18.75 and RH.Num(UnitAttackPower('player')) == nil",
@@ -2270,8 +2270,9 @@ def parity_runs():
     # 4 points, and a rogue whose stats were never read: the talents' part only.
     r = real("ticks réels à 4 points")
     cast(r, 11275, cp=4)
-    r.expect(near(f"{DOT}.rupture.tick", 681 / 9 + 0.3 * (681 / 9 - 70) * 4 + 1.3 * 0.00708 * 4 * 714) + f" and math.abs({DOT}.rupture.tick - 108.6) < 0.3",
-             "Rupture at 4 points: 108.6 a tick (152 under Hemorrhage, the 760 = 5 ticks of that evening)")
+    r.expect(near(f"{DOT}.rupture.tick", 681 / 9 + 0.3 * (681 / 9 - 70) * 4 + 1.3 * 0.0354 * 714) + f" and math.abs({DOT}.rupture.tick - 115.2) < 0.3",
+             "Rupture at 4 points: 115.2 a tick, the attack power part the same as at 5 points (1.5.4; 599 = one tick alone + three x 1.4)")
+    r.expect(f"math.abs({DOT}.rupture.tick * (1 + 3 * 1.4) - 599) < 2", "the 599 of a recorded fight, to the point")
     r = real("ticks réels sans stats lues", ap="")
     r.do(f"{M}.Store().stats = nil; {M}.Stats = function() return nil, nil end")
     cast(r, 11290)
@@ -3690,7 +3691,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.5.3" not in read("Nightblade.toc"):
+    if "## Version: 1.5.4" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

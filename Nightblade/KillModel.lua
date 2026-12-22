@@ -587,22 +587,27 @@ end
 -- both x1.4 under Hemorrhage, critical ticks at twice that. With the
 -- client's base values (tools/spell_specs.md):
 --   Garrote tick           = (109 + 0.0355 AP) x Opportunity
---   Rupture tick, n points = (41 + 5.58 n + 0.00708 n AP) x Serrated Blades
+--   Rupture tick, n points = (41 + 5.58 n + 0.0354 AP) x Serrated Blades
 -- The descriptions already hold the talents, Garrote's on the whole tick
 -- and Rupture's on its base value only (812 = (41 x 1.3 + 5 x 5.58) x 10
 -- ticks), so the real tick is the description's own plus what it leaves out:
 --   Garrote: + talent x 0.0355 AP
---   Rupture: + (talent - 1) x per point x n + talent x 0.00708 n AP
+--   Rupture: + (talent - 1) x per point x n + talent x 0.0354 AP
 -- "per point" is read off the description (the tick at n points less the
 -- tick at n - 1), so the other ranks follow. One attack power only was
 -- measured for Rupture; Garrote has a second (a group, about 831: 0.0352).
+-- 1.5.4: Rupture's attack power part is the same at every number of points
+-- (1.5.0 scaled it with the points, from one 4-point fight read wrong).
+-- Fights recorded hit by hit (2026-12-22) give a 4-point tick of 115.2,
+-- not 108.6: 599 = one tick alone and three under Hemorrhage, to the
+-- point, and 828, 829, 877 and 760 fit the same way.
 -- Until 1.4.9 the ticks were the description's, and the one ratio learned
 -- on the bursts made up for it: bursts fed by bleeds came out 8 to 25 %
 -- low, bursts without a bleed 10 to 50 % high.
 ---------------------------------------------------------------------------
 M.BLEED = {
     garrote = { ap = 0.0355, talent = { ids = { 14057 }, perRank = 0.04, maxRank = 5 } },          -- Opportunity
-    rupture = { apPerPoint = 0.00708, talent = { ids = { 14171 }, perRank = 0.10, maxRank = 3 } },  -- Serrated Blades
+    rupture = { ap = 0.0354, talent = { ids = { 14171 }, perRank = 0.10, maxRank = 3 } },  -- Serrated Blades
 }
 
 -- Attack power and crit are hidden in combat: the last ones read are kept,
@@ -670,7 +675,7 @@ function M.RealTick(key, described, cp)
     local tick = described
     if key == "rupture" then
         local n = math.max(1, math.min(cp or 1, M.COMBO_CAP))
-        tick = tick + (talent - 1) * M.RupturePerPoint(n) * n + talent * spec.apPerPoint * n * (ap or 0)
+        tick = tick + (talent - 1) * M.RupturePerPoint(n) * n + talent * spec.ap * (ap or 0)
     else
         tick = tick + talent * spec.ap * (ap or 0)
     end

@@ -132,23 +132,25 @@ whole number of ticks, a critical tick counting for two.
 |---|---|---|---|---|
 | Garrote | 450, 451, 451, 452, 452 (2 ticks), 678 (3), 903 (4), 387 (one with, one without) | 225.75 | 161.25 | 130.8 |
 | Rupture, 5 points | 684, 685, 686 (4 ticks), 856 (5), 1029 three times (6), 1201 (7) | 171.4 | 122.4 | 81.2 |
-| Rupture, 4 points | 760 (5 ticks) | 152 | 108.6 | 75.6 |
+| Rupture, 4 points | 599 (one alone, three under Hemorrhage), 760, 828, 829, 877 | 161.3 | 115.2 | 75.6 |
 
 Read with the client's values, both bleeds take the same attack power part,
 and the talents multiply the whole tick:
 
 ```
 Garrote tick           = (109 + 0.0355 * AP) * Opportunity          -- 1.2 at 5/5
-Rupture tick, n points = (41 + 5.58*n + 0.0071 * n * AP) * Serrated Blades   -- 1.3 at 3/3
+Rupture tick, n points = (41 + 5.58*n + 0.0354 * AP) * Serrated Blades      -- 1.3 at 3/3
 ```
 
-That is 3.55 % of attack power per tick for Garrote and for a 5-point Rupture.
+That is 3.55 % of attack power per tick for both, whatever Rupture's points
+(corrected on 2026-12-22 from fights recorded hit by hit: the 4-point tick is
+115.2, not the 108.6 a part scaling with the points would give).
 Hemorrhage multiplies both by 1.4 (confirmed: 387 = 225.75 + 161.25).
 
 Limits: one attack power value only in solo. Garrote has a second point from
 a dungeon group on 2026-12-21 (tick 232 under Hemorrhage, attack power about
-831 deduced from the cap: coefficient 0.0352). Rupture has none: its
-per-point form rests on one 4-point fight. The Rupture figures of the group
+831 deduced from the cap: coefficient 0.0352). Rupture has none, and was
+measured at 4 and 5 points only. The Rupture figures of the group
 evening (about 144 per tick) were a rough fit and are withdrawn. Critical
 ticks at twice the damage fit every total.
 
@@ -159,6 +161,25 @@ elite hit the cap to the point (3257).
 Stored share: bursts with no bleed running return about 0.92 of what the
 model expects with the share at 12 % x points x Coup de Grace (three fights,
 0.81 to 1.10), so Coup de Grace does raise the storage.
+
+### Hits recorded one by one (2026-12-22, six solo fights)
+
+Since 1.5.3 each fight kept in `dmlog` holds every hit the target took
+(`events`) and every cast (`casts`), with their times. What they show:
+
+- A strike's hit is in the frame of its cast. Its critical flag is its own.
+- A bleed's tick lands within 100 ms of its schedule (cast + k x interval;
+  29 ticks: -99 to +92 ms). One tick of 30 left no hit at all.
+- A tick in the frame of a Hemorrhage cast takes the Hemorrhage bonus.
+- Told by their time, the ticks' critical flags give back the meter's total
+  of each bleed in 10 cases of 12. The two misses are two hits in one
+  window, one of them critical (a Garrote and a Rupture tick together; a
+  tick and a swing): then the time cannot tell.
+- A burst rebuilt from the hits (strikes and swings at their meter average,
+  doubled when critical; ticks doubled for the mark) is off by 4.5 % on
+  average (-8 to +16 %), where the estimate of 1.5.3 was off by 14 %
+  (-39 to +15 %). The largest gap of that estimate was a critical
+  Eviscerate in the window. Not built into the addon yet.
 
 How to measure: Nightblade keeps every fight with a Death Mark in
 `NightbladeDB.killModel.dmlog` (saved variables, written at logout or
