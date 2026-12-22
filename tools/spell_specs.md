@@ -149,8 +149,11 @@ Hemorrhage multiplies both by 1.4 (confirmed: 387 = 225.75 + 161.25).
 
 Limits: one attack power value only in solo. Garrote has a second point from
 a dungeon group on 2026-12-21 (tick 232 under Hemorrhage, attack power about
-831 deduced from the cap: coefficient 0.0352). Rupture has none, and was
-measured at 4 and 5 points only. The Rupture figures of the group
+831 deduced from the cap: coefficient 0.0352). Both have a second solo point
+since 2026-12-22 (13 fights at attack power 742): Rupture at 5 points 173.2
+a tick under Hemorrhage (1038 = 6, 1213 = 7, 1560 = 9, 1731 = 10, 1906 = 11,
+2079 = 12 ticks), Garrote 227.3 (909 = 4, 1364 = 6, 1591 = 7), as the formulas
+give. Rupture was measured at 4 and 5 points only. The Rupture figures of the group
 evening (about 144 per tick) were a rough fit and are withdrawn. Critical
 ticks at twice the damage fit every total.
 
@@ -196,6 +199,15 @@ been -5, +1, -19, +5, -39, +15 % (14 %). The +9 % of the fourth is the
 replay's own (the auto attack stopped for a while in game, which the record
 does not hold); the -21 % of the fifth is an Eviscerate ratio learned too low
 before, which that fight sets right.
+
+In game with 1.6.0 (13 solo fights of 2026-12-22, attack power 742): the
+final estimate is off by 5.3 % on average, +0.7 % in the mean; 11 of 13
+within 10 %, one at +12 %, one at -18 % (2925 dealt for 2409). In that one
+every tick and strike of the window was told and fits the meter; what is
+left is the white swings, kept at their damage per second (a main hand hit
+is about three times an off hand one, and which hand a swing came from is
+not known). Counting the swings seen instead does no better on these
+fights (6.9 % for 5.6 %).
 
 How to measure: Nightblade keeps every fight with a Death Mark in
 `NightbladeDB.killModel.dmlog` (saved variables, written at logout or
