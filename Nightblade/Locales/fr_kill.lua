@@ -110,8 +110,6 @@ ns.AddLocale("fr", {
 
     -- Rotation: templates, names, toasts, key bindings
     ["Melt down"] = "Faire fondre",
-    ["melee that can neither stun nor flee"] = "mêlée qui ne peut ni étourdir ni fuir",
-    ["chain the stuns, then move away"] = "enchaîner les étourdissements puis s'éloigner",
     ["New rotation"] = "Nouvelle rotation",
     ["%s (copy)"] = "%s (copie)",
     ["Rotation: %s"] = "Rotation : %s",
@@ -146,7 +144,6 @@ ns.AddLocale("fr", {
 
     -- Instinct (Rotation.lua, RotationUI.lua, 1.4.0)
     ["Instinct"] = "Instinct",
-    ["no script: the best strike at every moment"] = "sans script : la meilleure attaque à chaque instant",
     ["Rupture if missing, Death Mark on a bleed, else Eviscerate"] = "Rupture si elle manque, Marque de mort sur un saignement, sinon Éviscération",
     ["%s: Instinct takes over"] = "%s : Instinct prend le relais",
 })

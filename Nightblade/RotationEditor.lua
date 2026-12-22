@@ -173,8 +173,6 @@ function E.Build(parent, x, y, width)
         local b = W.Button(frame, L[Rot().TEMPLATE_NAMES[key]], 120, 22, function()
             E.sel = Rot().FromTemplate(key) E.Refresh()
         end)
-        b.hint = W.Label(frame, L[Rot().TEMPLATE_HINTS[key]], 11, COL.mute)
-        b.hint:SetPoint("LEFT", b, "RIGHT", 8, 0)
         frame.tpl[i] = b
     end
     -- Selected rotation: name, play it.
@@ -899,12 +897,12 @@ function E.Refresh()
     frame.tplTitle:ClearAllPoints()
     frame.tplTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
     y = y + 18
-    for _, b in ipairs(frame.tpl) do
+    -- 1.8.2: side by side on one row (each had its own row, with a sentence).
+    for i, b in ipairs(frame.tpl) do
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
-        y = y + 26
+        b:SetPoint("TOPLEFT", frame, "TOPLEFT", (i - 1) * 126, -y)
     end
-    y = y + 10
+    y = y + 26 + 10
     -- Selected rotation.
     frame.name:SetText(r.name)
     frame.name:ClearAllPoints()

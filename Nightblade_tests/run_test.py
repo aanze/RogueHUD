@@ -4045,7 +4045,7 @@ def instinct_runs():
         local l = {RO}.db.list[3].after.loop
         for i, k in ipairs(want) do if l[i].s ~= k then return false end end
         return #l == 7 and l[1].c == 'stealth' and l[2].c == 'gswin' and l[4].c == 'cp5' and l[5].c == 'le3' end)()""", "priority list in order")
-    r.expect(f"{RO}.TEMPLATE_NAMES.smart == 'Instinct' and {RO}.TEMPLATE_HINTS.smart == 'no script: the best strike at every moment'", "template name and hint")
+    r.expect(f"{RO}.TEMPLATE_NAMES.smart == 'Instinct' and {RO}.TEMPLATE_HINTS == nil", "template name; no fixed sentence beside it (1.8.2)")
     r.do(f"{RO}.Validate()")
     r.expect(f"#{RO}.db.list == 3 and #{RO}.db.list[3].steps == 0 and {RO}.db.list[3].after.loop[4].s == 'finisher'", "validated: zero steps and the finisher line kept")
     r.do('STATE.stealthed = true; STATE.target = true; STATE.targetCP = 0; Fire("PLAYER_TARGET_CHANGED"); Advance(0.2)')
@@ -4248,7 +4248,7 @@ def instinct_runs():
     r.expect(f"(function() for _, b in pairs({E}.pool.pick) do if b.shown and b.key == 'finisher' then return false end end return true end)()", "steps: no finisher")
     r.do(f"{E}.frame.loopAdd.scripts.OnClick(); (function() for _, b in pairs({E}.pool.loopPick) do if b.shown and b.key == 'finisher' then b.scripts.OnClick() end end end)()")
     r.expect(f"{RO}.db.list[3].after.loop[8].s == 'finisher'", "loop lines: the finisher can be added")
-    r.expect(f"{E}.frame.tpl[3] ~= nil and {E}.frame.tpl[3].label.text == 'Instinct'", "template button")
+    r.expect(f"{E}.frame.tpl[3] ~= nil and {E}.frame.tpl[3].label.text == 'Instinct' and {E}.frame.tpl[3].hint == nil", "template button, without a sentence beside it")
     r.do(f"{E}.frame.caution.plus.scripts.OnClick()")
     r.expect(f"{RO}.db.caution == 4 and {E}.frame.caution.value.text == '×4'", "caution stepper")
     r.do(f"{E}.frame.takeover.scripts.OnClick()")
@@ -4258,7 +4258,7 @@ def instinct_runs():
 
     # French.
     r.do("NightbladeDB.lang = 'fr'")
-    r.expect(f"{RO}.TEMPLATE_NAMES.smart == 'Instinct' and {RO}.TEMPLATE_HINTS.smart == 'sans script : la meilleure attaque à chaque instant'"
+    r.expect(f"{RO}.TEMPLATE_NAMES.smart == 'Instinct'"
              f" and {RO}.HINT_PSEUDO.finisher == 'Rupture si elle manque, Marque de mort sur un saignement, sinon Éviscération'"
              " and RH.L('%s: Instinct takes over', 'Faire fondre') == 'Faire fondre : Instinct prend le relais'"
              " and RH.L['Finisher (auto)'] == 'Coup de grâce (auto)'", "French texts")
@@ -4271,7 +4271,7 @@ def instinct_runs():
     missing = [f"{f}.lua: {m.group(1)}" for f in ["Rotation", "RotationUI", "RotationEditor", "RotationAuto", "Kill", "KillModel"]
                for m in re.finditer(r'\b(?:L|Tr)[\[(]"((?:[^"\\]|\\.)*)"', open(os.path.join(ADDON, f + ".lua"), encoding="utf-8").read())
                if m.group(1) not in fr_keys and m.group(1) not in same]
-    for en in ("no script: the best strike at every moment", "Rupture if missing, Death Mark on a bleed, else Eviscerate", "Instinct"):
+    for en in ("Rupture if missing, Death Mark on a bleed, else Eviscerate", "Instinct"):
         if en not in fr_keys:
             missing.append("Rotation.lua table: " + en)
     if missing:
@@ -4311,7 +4311,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.8.1" not in read("Nightblade.toc"):
+    if "## Version: 1.8.2" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -4517,7 +4517,7 @@ def kill_rotation_english_runs():
     r.do(f"{RO}.Toggle()")
     r.expect(f"{U}.toastText == 'Rotation off' and {U}.toast.caption.text == ''", "toast: rotation off")
     r.expect(f"{RO}.COND_TEXT.cp5 == 'at 5 combo points' and {RO}.COND_SHORT.norup == 'Rupture over' and {RO}.HINT.kidney == 'finisher, stuns' "
-             f"and {RO}.KIND_TEXT.caster == 'spellcaster' and {RO}.TEMPLATE_HINTS.stun == 'chain the stuns, then move away' "
+             f"and {RO}.KIND_TEXT.caster == 'spellcaster' "
              f"and {RO}.TIMER_NOTE.cp3 == 'Read live: combo points.' and {RO}.COND_TEXT.nope == nil", "editor texts in English")
     r.expect("BINDING_NAME_NIGHTBLADE_ROTATION_TOGGLE == 'Toggle the rotation' and BINDING_NAME_NIGHTBLADE_ROTATION_NEXT == 'Next rotation' "
              "and BINDING_NAME_NIGHTBLADE_ROTATION_AUTO == 'Automatic rotation choice'", "key binding names")

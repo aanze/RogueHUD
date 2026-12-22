@@ -309,8 +309,8 @@ Rot.TEMPLATES = {
 }
 Rot.TEMPLATE_ORDER = { "fondre", "stun", "smart" }
 Rot.TEMPLATE_NAMES = translated({ fondre = "Melt down", stun = "Stun lock", smart = "Instinct" })
-Rot.TEMPLATE_HINTS = translated({ fondre = "melee that can neither stun nor flee", stun = "chain the stuns, then move away",
-                                  smart = "no script: the best strike at every moment" })
+-- (1.8.2: no fixed sentence beside a template's button any more: what a
+-- rotation is for is the user's own business, and its name says it.)
 
 ---------------------------------------------------------------------------
 -- Saved data and validation
