@@ -273,6 +273,7 @@ end
 -- or scrolling the settings.
 local popup, catcher
 W.POPUP_MAX = 360
+W.POPUP_ROWS = 24           -- 1.8.0: a longer list (every castable spell) goes on in another column
 local function closePopup()
     if popup then popup:Hide() popup.owner = nil end
     if catcher then catcher:Hide() end
@@ -340,10 +341,10 @@ function W.Menu(parent, options, width, get, set)
             local it = popup.items[i]
             it:SetWidth(widest)
             it:ClearAllPoints()
-            it:SetPoint("TOPLEFT", popup, "TOPLEFT", 1, -1 - (i - 1) * 20)
+            it:SetPoint("TOPLEFT", popup, "TOPLEFT", 1 + math.floor((i - 1) / W.POPUP_ROWS) * widest, -1 - ((i - 1) % W.POPUP_ROWS) * 20)
         end
         for i = #opts + 1, #popup.items do popup.items[i]:Hide() end
-        popup:SetSize(widest + 2, #opts * 20 + 2)
+        popup:SetSize(math.max(1, math.ceil(#opts / W.POPUP_ROWS)) * widest + 2, math.min(#opts, W.POPUP_ROWS) * 20 + 2)
         popup:ClearAllPoints()
         popup:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -2)
         catcher:Show()

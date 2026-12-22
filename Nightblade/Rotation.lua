@@ -14,6 +14,8 @@
 -- instinctAdded, shankCap, caution, takeover }. Validated on load.
 -- c: a key of Rot.CONDS, or since 1.7.0 a list of clauses (see "Composed
 -- conditions").
+-- s, a, b: a key of ns.SPELLS, or since 1.8.0 "#<spell id>" for any other
+-- spell of the spellbook (Spellbook.lua says what a key stands for).
 --
 -- 1.4.0, « Instinct »: a rotation with no steps whose loop plays from the
 -- start (pure priorities); the pseudo-spell "finisher" in loop lines; and
@@ -26,6 +28,7 @@ ns.modules.Rotation = Rot
 
 local Call, IsSecret, Num, Bool = ns.Call, ns.IsSecret, ns.Num, ns.Bool
 local L = ns.L
+local Book = ns.modules.Spellbook
 
 -- A table of English texts that answers through L when it is read: the
 -- display code gets the text in the player's language at the moment it asks
@@ -42,11 +45,18 @@ Rot.Translated = translated
 ---------------------------------------------------------------------------
 -- Vocabulary
 ---------------------------------------------------------------------------
--- Spells a step may use (keys of ns.SPELLS), in the picker's order.
+-- The rogue's rotation spells (keys of ns.SPELLS), in the order of the
+-- picker's first tab. A line may name others: see Spellbook.lua (1.8.0).
 Rot.SPELLS = { "cheap", "ambush", "garrote", "hemo", "ghostly", "sinister", "backstab", "shank", "rupture", "deathmark",
                "kidney", "evis", "snd", "gouge", "blind", "sprint", "vanish", "evasion" }
-Rot.IS_SPELL = {}
-for _, k in ipairs(Rot.SPELLS) do Rot.IS_SPELL[k] = true end
+Rot.IsSpell = Book.ValidKey
+-- The key as it is saved: a "#" key whose spell has a new rank follows it.
+local rewritten = 0             -- keys changed, counted for Rot.FollowBook
+local function spellKey(k)
+    local now = Book.CurrentKey(k)
+    if now ~= k then rewritten = rewritten + 1 end
+    return now
+end
 -- Short hint under the name in the editor.
 Rot.HINT = translated({ cheap = "from stealth", ambush = "from stealth", garrote = "bleed",
              hemo = "+1 point", ghostly = "+1 point, cooldown", sinister = "+1 point", backstab = "+1 point",
@@ -89,7 +99,7 @@ Rot.TIMER_NOTE = translated({
 -- clauses that must all hold:
 --   { on = "cp", op = "ge" | "le" | "eq", v = 0..5 }          combo points
 --   { on = "stealth", v = true | false }                      in / out of it
---   { on = "spell", s = <Rot.SPELLS>, t = "ready" | "cd" | "usable" }
+--   { on = "spell", s = <spell key>, t = "ready" | "cd" | "usable" }
 --   { on = "effect", e = <Rot.EFFECTS>, t = "on" | "off" | "lt", v = 1..30 }
 -- (v is the number of seconds, for "lt" only). What an old key already says
 -- is always stored as that key: the templates, the migrations and the slot
@@ -119,7 +129,7 @@ local function validClause(k)
     elseif k.on == "stealth" then
         if type(k.v) == "boolean" then return { on = "stealth", v = k.v } end
     elseif k.on == "spell" then
-        if Rot.IS_SPELL[k.s] and SPELL_TEST[k.t] then return { on = "spell", s = k.s, t = k.t } end
+        if Rot.IsSpell(k.s) and SPELL_TEST[k.t] then return { on = "spell", s = spellKey(k.s), t = k.t } end
     elseif k.on == "effect" then
         if not (IS_EFFECT[k.e] and EFFECT_TEST[k.t]) then return nil end
         if k.t ~= "lt" then return { on = "effect", e = k.e, t = k.t } end
@@ -167,10 +177,7 @@ function Rot.Clauses(c)
 end
 
 -- Texts. Spell names come from the game, in the client's language.
-function Rot.SpellName(key)
-    local s = ns.SPELLS[key]
-    return s and ns.SpellName(s.known or s.ids[1]) or key
-end
+Rot.SpellName = Book.Name
 -- short: for menus and buttons; else as it reads inside a sentence.
 function Rot.EffectName(e, short)
     if e == "stun" then return short and L["stun"] or L["the stun"] end
@@ -247,7 +254,7 @@ end
 -- Rot.ResolveFinisher before anything is shown or compared.
 Rot.PSEUDO = { finisher = true }
 Rot.HINT_PSEUDO = translated({ finisher = "Rupture if missing, Death Mark on a bleed, else Eviscerate" })
-local function loopSpell(k) return Rot.IS_SPELL[k] or Rot.PSEUDO[k] or false end
+local function loopSpell(k) return Rot.IsSpell(k) or Rot.PSEUDO[k] or false end
 Rot.IsLoopSpell = loopSpell
 -- 1.4.0, takeover: the spells that count as playing off the script when
 -- the sequence did not expect them. Utility (Kick, Gouge, Kidney Shot,
@@ -314,11 +321,11 @@ local function validStep(st)
         -- A branch chooses on something: "always" (an empty rule) is no choice.
         local c = Rot.ValidCond(st.c)
         if c == nil or c == "always" then c = "cp5" end
-        if not (Rot.IS_SPELL[st.a] and Rot.IS_SPELL[st.b]) then return nil end
-        return { br = true, c = c, a = st.a, b = st.b }
+        if not (Rot.IsSpell(st.a) and Rot.IsSpell(st.b)) then return nil end
+        return { br = true, c = c, a = spellKey(st.a), b = spellKey(st.b) }
     end
-    if not Rot.IS_SPELL[st.s] then return nil end
-    return { s = st.s, c = Rot.ValidCond(st.c) or "always", w = st.w == "skip" and "skip" or "wait" }
+    if not Rot.IsSpell(st.s) then return nil end
+    return { s = spellKey(st.s), c = Rot.ValidCond(st.c) or "always", w = st.w == "skip" and "skip" or "wait" }
 end
 
 local function validRotation(r)
@@ -341,7 +348,7 @@ local function validRotation(r)
     if type(a.loop) == "table" then
         for _, l in ipairs(a.loop) do
             if type(l) == "table" and loopSpell(l.s) then
-                loop[#loop + 1] = { s = l.s, c = Rot.ValidCond(l.c) or "always" }
+                loop[#loop + 1] = { s = spellKey(l.s), c = Rot.ValidCond(l.c) or "always" }
             else
                 Rot.dropped = (Rot.dropped or 0) + 1
             end
@@ -492,7 +499,7 @@ local function inCombat() return ns.InCombat() or Bool(Call(UnitAffectingCombat,
 -- Conditions and readiness
 ---------------------------------------------------------------------------
 local function usable(key)
-    local id = ns.SPELLS[key] and ns.SPELLS[key].known
+    local id = Book.Known(key)
     if not id then return nil, nil end
     local fn = (C_Spell and C_Spell.IsSpellUsable) or IsUsableSpell
     local u, noMana = Call(fn, id)
@@ -593,7 +600,7 @@ end
 -- Cooling (true / false / nil) from the readable flags, as the cooldown row.
 local tmp = {}
 function Rot.Cooling(key)
-    local id = ns.SPELLS[key] and ns.SPELLS[key].known
+    local id = Book.Known(key)
     if not id then return nil end
     local s = ns.ReadCooldown(id, tmp)
     if s.enabled == false then return true end
@@ -639,7 +646,7 @@ function Rot.InstinctLoop()
     return out
 end
 
-local function knownKey(k) return ns.SPELLS[k] ~= nil and ns.SPELLS[k].known ~= nil end
+local function knownKey(k) return Book.Known(k) ~= nil end
 
 -- The pseudo-spell "finisher", by plain logic only (the target's health is
 -- for the display, Kill.lua): Rupture when it is not on the target; else
@@ -738,7 +745,7 @@ function Rot.Evaluate(now)
         else
             local st = R.steps[S.idx]
             local key = st.br and (Rot.Cond(st.c, now) and st.a or st.b) or st.s
-            if not (ns.SPELLS[key] and ns.SPELLS[key].known) then
+            if not knownKey(key) then
                 skip(st, "unknown spell")
             elseif not st.br and not Rot.Cond(st.c, now) then
                 -- Combo points may arrive just after the cast event: a points
@@ -919,11 +926,24 @@ function Rot.Changed()
     if E and E.Refresh then E.Refresh() end
 end
 
+-- 1.8.0: a spellbook spell advances its step too. It is recognised by name as
+-- well (other ranks), and one cast may be announced under several ids of the
+-- same name (a strike of both weapons): within half a second, less than the
+-- global cooldown, the same "#" spell counts once.
+local lastBookKey, lastBookAt
+local function castKey(id)
+    local key = Book.CastKey(id)
+    if not Book.Id(key) then return key end
+    local now = GetTime()
+    if key == lastBookKey and now - lastBookAt < 0.5 then return nil end
+    lastBookKey, lastBookAt = key, now
+    return key
+end
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     local id = Num(spellID)
     if not id then return end
     watchCP()
-    Rot.OnCast(ns.SPELL_KEY[id])
+    Rot.OnCast(castKey(id))
     Rot.Changed()
 end, "player")
 ns.On("PLAYER_REGEN_ENABLED", function()
@@ -1066,7 +1086,7 @@ function Rot.AddStep(i, key)
     local r = Rot.db.list[i]
     if not r then return end
     if key == "branch" then r.steps[#r.steps + 1] = { br = true, c = "cp5", a = "deathmark", b = "hemo" }
-    elseif Rot.IS_SPELL[key] then r.steps[#r.steps + 1] = { s = key, c = "always", w = "wait" } end
+    elseif Rot.IsSpell(key) then r.steps[#r.steps + 1] = { s = spellKey(key), c = "always", w = "wait" } end
     Rot.Edited(i)
 end
 function Rot.DeleteStep(i, n)
@@ -1086,7 +1106,7 @@ function Rot.SetStep(i, n, field, value)
 end
 function Rot.AddLoop(i, key)
     local r = Rot.db.list[i]
-    if r and loopSpell(key) then r.after.loop[#r.after.loop + 1] = { s = key, c = "always" } Rot.Edited(i) end
+    if r and loopSpell(key) then r.after.loop[#r.after.loop + 1] = { s = spellKey(key), c = "always" } Rot.Edited(i) end
 end
 function Rot.DeleteLoop(i, n)
     local r = Rot.db.list[i]
@@ -1105,7 +1125,7 @@ function Rot.SetLoop(i, n, field, value)
     local line = r and r.after.loop[n]
     if not line then return end
     if field == "c" then line.c = Rot.ValidCond(value) or line.c end
-    if field == "s" and loopSpell(value) then line.s = value end
+    if field == "s" and loopSpell(value) then line.s = spellKey(value) end
     Rot.Edited(i)
 end
 -- Settings of the mode (1.4.0).
@@ -1125,6 +1145,31 @@ function Rot.SetAfter(i, mode, from)
     if from then r.after.from = math.max(1, math.min(from, #r.steps)) end
     Rot.Edited(i)
 end
+
+-- 1.8.0, after each reading of the spellbook: the saved "#" keys whose spell
+-- has another rank now (or a key of its own in ns.SPELLS) are written again,
+-- through the validation. The lines stay the same tables: the editor's rule
+-- window holds on to them.
+function Rot.FollowBook()
+    if not Rot.db then return end
+    local total = 0
+    for i, r in ipairs(Rot.db.list) do
+        rewritten = 0
+        for _, st in ipairs(r.steps) do
+            for k, v in pairs(validStep(st) or {}) do st[k] = v end
+        end
+        for _, l in ipairs(r.after.loop) do l.s, l.c = spellKey(l.s), Rot.ValidCond(l.c) or l.c end
+        if rewritten > 0 then
+            total = total + rewritten
+            Rot.Edited(i)
+        end
+    end
+    if total > 0 then journal("spell keys", { rewritten = total }) end
+end
+ns.Listen("SPELLBOOK_READ", function(_, changed)
+    if changed then journal("spellbook", { tabs = #Book.lines, spells = Book.count }) end
+    Rot.FollowBook()
+end)
 
 ---------------------------------------------------------------------------
 ns.On("ADDON_LOADED", function(_, name)

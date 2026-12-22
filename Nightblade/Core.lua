@@ -1,6 +1,6 @@
 -- Nightblade core: namespace, secret-value helpers, saved settings, events, chat output.
 local ADDON, ns = ...
-ns.VERSION = "1.7.0"
+ns.VERSION = "1.8.0"
 
 -- Key bindings (Bindings.xml): names shown in the game's key binding list.
 -- Written once the saved language is known (ADDON_LOADED, see below): the

@@ -1,7 +1,8 @@
 -- Settings › Rotation tab: the list of rotations (active dot, select, new,
 -- duplicate, rename, delete, from a template), the selected rotation's
 -- steps (grip to drag, ▲▼, number, icon, name + hint, condition, Wait /
--- Skip, delete), branch rows, the add-step picker (known spells only), the
+-- Skip, delete), branch rows, the spell picker (any castable spell of the
+-- spellbook since 1.8.0), the
 -- rule window where a line's condition is composed (1.7.0),
 -- the « Then » block, « Play this one », « Reset the template ». Every
 -- change goes through Rotation.lua and is saved at once. Texts go through
@@ -23,6 +24,7 @@ local pool = { rot = {}, step = {}, branch = {}, pick = {}, loop = {}, loopPick 
 E.pool = pool
 
 local function Rot() return ns.modules.Rotation end
+local function Book() return ns.modules.Spellbook end
 local function sel()
     local R = Rot().db
     if not E.sel or not R.list[E.sel] then E.sel = R.active end
@@ -37,16 +39,18 @@ local function spellName(key)
 end
 local function spellIcon(key)
     if key == "finisher" then key = "evis" end
-    local s = ns.SPELLS[key]
-    return s and ns.SpellTexture(s.known or s.ids[1]) or 134400
+    return Book().Texture(key)
 end
 local function known(key)
     if key == "finisher" then
         for _, k in ipairs({ "rupture", "deathmark", "evis" }) do if ns.SPELLS[k].known then return true end end
         return false
     end
-    return ns.SPELLS[key] and ns.SPELLS[key].known ~= nil
+    return Book().Known(key) ~= nil
 end
+-- The small text under a spell's name: what the rotation spells do, the rank
+-- of the others.
+local function hintText(key) return Rot().HINT[key] or Book().Rank(key) or "" end
 
 -- 1.4.9: a line's icon, or for the pseudo-spell "finisher" the spells it
 -- chooses between, in the order it tries them (those the rogue knows).
@@ -83,11 +87,21 @@ local function layIcons(o, key, x, size)
     return x + #keys * (size + 2) - 2
 end
 
-local function spellOptions()
-    local out = {}
-    for _, k in ipairs(Rot().SPELLS) do
-        if known(k) then out[#out + 1] = { k, spellName(k) } end
+-- The spells of a menu: the known rotation spells, then the spellbook's
+-- others (1.8.0). saved: the line's own spell, listed even when it is no
+-- longer known.
+local function spellOptions(saved)
+    local out, seen = {}, {}
+    local function add(k)
+        if seen[k] then return end
+        seen[k] = true
+        out[#out + 1] = { k, spellName(k) }
     end
+    for _, k in ipairs(Rot().SPELLS) do if known(k) then add(k) end end
+    for _, line in ipairs(Book().lines) do
+        for _, sp in ipairs(line.spells) do add(sp.key) end
+    end
+    if saved then add(saved) end
     return out
 end
 
@@ -231,6 +245,7 @@ function E.Build(parent, x, y, width)
     Call(frame.loopNote.SetWordWrap, frame.loopNote, true)
     frame.reset = W.Button(frame, L["Reset the template"], 170, 22, function() Rot().ResetTemplate(sel()) E.Refresh() end)
     frame.note = W.Label(frame, L["Changes apply at once; the active sequence starts over."], 11, COL.mute)
+    frame.stepPicker, frame.linePicker = E.BuildPicker("step"), E.BuildPicker("loop")
     return frame
 end
 
@@ -256,7 +271,7 @@ local function freshClause(on)
     if on == "effect" then return { on = "effect", e = "rupture", t = "off" } end
     if on == "spell" then
         local s = rule.line.s
-        if not Rot().IS_SPELL[s] then s = rule.line.a end       -- a branch, or "finisher"
+        if not Rot().IsSpell(s) then s = rule.line.a end       -- a branch, or "finisher"
         local list = spellOptions()
         return { on = "spell", s = s or (list[1] and list[1][1]) or Rot().SPELLS[1], t = "ready" }
     end
@@ -280,9 +295,7 @@ local function detailOptions(k)
         for _, e in ipairs(Rot().EFFECTS) do out[#out + 1] = { e, Rot().EffectName(e, true) } end
         return out
     end
-    out = spellOptions()
-    if not known(k.s) then out[#out + 1] = { k.s, spellName(k.s) } end      -- saved, no longer known
-    return out
+    return spellOptions(k.s)
 end
 -- Numbers of a menu, plus the saved one when it is not among them.
 local function numbers(list, v)
@@ -566,6 +579,8 @@ local function stepRow(n)
     row.name.label:ClearAllPoints()
     row.name.label:SetPoint("TOPLEFT", 4, -2)
     row.name.label:SetJustifyH("LEFT")
+    Call(row.name.label.SetWidth, row.name.label, 102)           -- 1.8.0: any spell's name, cut at the button's edge
+    Call(row.name.label.SetWordWrap, row.name.label, false)
     row.hint = W.Label(row.name, "", 9, COL.mute)
     row.hint:SetPoint("BOTTOMLEFT", 4, 2)
     row.cond = condButton(row, "step", 300)
@@ -596,7 +611,8 @@ local function branchRow(n)
     row.iconA = row:CreateTexture(nil, "ARTWORK")
     row.iconA:SetSize(18, 18)
     row.iconA:SetPoint("LEFT", row, "LEFT", 322, 0)
-    row.a = W.Menu(row, spellOptions, 104, function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].a end,
+    local function spell(field) local _, r = sel() return r.steps[row.n] and r.steps[row.n][field] end
+    row.a = W.Menu(row, function() return spellOptions(spell("a")) end, 104, function() return spell("a") end,
         function(v) Rot().SetStep(sel(), row.n, "a", v) E.Refresh() end)
     row.a:SetPoint("LEFT", row, "LEFT", 344, 0)
     row.sinon = W.Label(row, L["else"], 12, COL.gold)
@@ -604,7 +620,7 @@ local function branchRow(n)
     row.iconB = row:CreateTexture(nil, "ARTWORK")
     row.iconB:SetSize(18, 18)
     row.iconB:SetPoint("LEFT", row, "LEFT", 488, 0)
-    row.b = W.Menu(row, spellOptions, 104, function() local _, r = sel() return r.steps[row.n] and r.steps[row.n].b end,
+    row.b = W.Menu(row, function() return spellOptions(spell("b")) end, 104, function() return spell("b") end,
         function(v) Rot().SetStep(sel(), row.n, "b", v) E.Refresh() end)
     row.b:SetPoint("LEFT", row, "LEFT", 510, 0)
     row.del = W.Button(row, "×", 20, 20, function() Rot().DeleteStep(sel(), row.n) E.Refresh() end)
@@ -613,18 +629,192 @@ local function branchRow(n)
     return row
 end
 
-local function pickButton(i)
-    local b = pool.pick[i]
+---------------------------------------------------------------------------
+-- The spell picker (1.8.0), under "+ Add a step" and "+ Add a line": the
+-- rogue's rotation spells first, then one tab per tab of the spellbook, and a
+-- search field over all of them. Its height never changes; a longer list
+-- scrolls inside it.
+---------------------------------------------------------------------------
+local PICK_W, PICK_PAD, PICK_TOP, PICK_ROW, PICK_ROWS = 522, 12, 70, 26, 9
+local PICK_LIST = PICK_ROW * PICK_ROWS
+local PICK_H = PICK_TOP + PICK_LIST + 30
+local PICK_COL = 246
+
+-- What the picker lists: spell keys, plus "branch" (steps) or "finisher"
+-- (loop lines).
+local function pickName(key)
+    if key == "branch" then return L["Branch \"if... else...\""] end
+    return spellName(key)
+end
+-- The search ignores case and accents: "cec" finds « Cécité », "evi"
+-- « Éviscération » (string.lower leaves UTF-8 bytes alone).
+local FOLD = { ["à"] = "a", ["â"] = "a", ["ä"] = "a", ["ç"] = "c", ["è"] = "e", ["é"] = "e", ["ê"] = "e", ["ë"] = "e",
+               ["î"] = "i", ["ï"] = "i", ["ô"] = "o", ["ö"] = "o", ["ù"] = "u", ["û"] = "u", ["ü"] = "u", ["œ"] = "oe",
+               ["À"] = "a", ["Â"] = "a", ["Ä"] = "a", ["Ç"] = "c", ["È"] = "e", ["É"] = "e", ["Ê"] = "e", ["Ë"] = "e",
+               ["Î"] = "i", ["Ï"] = "i", ["Ô"] = "o", ["Ö"] = "o", ["Ù"] = "u", ["Û"] = "u", ["Ü"] = "u", ["Œ"] = "oe" }
+local function fold(s)
+    s = tostring(s or ""):gsub("[\195\197][\128-\191]", FOLD):gsub("\226\128\153", "'")
+    return string.lower(s)
+end
+E.Fold = fold
+local function pickKeys(p)
+    local out, seen, lines = {}, {}, Book().lines
+    local query = fold(p.query)
+    local function add(key)
+        if seen[key] or (query ~= "" and not fold(pickName(key)):find(query, 1, true)) then return end
+        seen[key] = true
+        out[#out + 1] = key
+    end
+    if query ~= "" or not lines[p.tab] then
+        for _, k in ipairs(Rot().SPELLS) do if known(k) then add(k) end end
+        if p.kind == "step" then add("branch") elseif known("finisher") then add("finisher") end
+    end
+    for i, line in ipairs(lines) do
+        if query ~= "" or i == p.tab then
+            for _, sp in ipairs(line.spells) do add(sp.key) end
+        end
+    end
+    return out
+end
+
+local function pickScroll(p, to)
+    p.offset = math.max(0, math.min(p.range, to))
+    Call(p.view.SetVerticalScroll, p.view, p.offset)
+    p.thumb:SetShown(p.range > 0)
+    if p.range > 0 then
+        local h = PICK_LIST * PICK_LIST / (PICK_LIST + p.range)
+        p.thumb:SetHeight(h)
+        p.thumb:ClearAllPoints()
+        p.thumb:SetPoint("TOPRIGHT", p, "TOPRIGHT", -4, -(PICK_TOP + (PICK_LIST - h) * p.offset / p.range))
+    end
+end
+
+local function pickButton(p, i)
+    local b = p.pool[i]
     if b then return b end
-    b = W.Button(frame, "", 168, 24)
+    b = W.Button(p.child, "", PICK_COL, 24)
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetSize(18, 18)
-    b.icon:SetPoint("LEFT", 4, 0)
-    b.label:ClearAllPoints()
-    b.label:SetPoint("LEFT", 26, 0)
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     b.label:SetJustifyH("LEFT")
-    pool.pick[i] = b
+    b.hint = W.Label(b, "", 9, COL.mute)
+    for _, fs in ipairs({ b.label, b.hint }) do Call(fs.SetWordWrap, fs, false) end     -- one line, cut when too long
+    b:SetPoint("TOPLEFT", p.child, "TOPLEFT", ((i - 1) % 2) * (PICK_COL + 6), -math.floor((i - 1) / 2) * PICK_ROW)
+    b:SetScript("OnClick", function()
+        if p.kind == "loop" then
+            E.loopPicker = false
+            Rot().AddLoop(sel(), b.key)
+        else
+            E.picker = false
+            Rot().AddStep(sel(), b.key)
+        end
+        E.Refresh()
+    end)
+    p.pool[i] = b
     return b
+end
+
+-- The tabs follow the spellbook: made again when its lines change.
+local function pickTabs(p)
+    local items, names = { { "rotation", L["Rotation"] } }, {}
+    for i, line in ipairs(Book().lines) do items[i + 1] = { i, line.name } names[i] = line.name end
+    names = table.concat(names, "|")
+    if names ~= p.tabNames then
+        p.tabNames = names
+        if p.tabs then p.tabs:Hide() end
+        p.tabs = W.Tabs(p, items, 26, function(key)
+            p.tab, p.query, p.offset = key, "", 0
+            p.search:SetText("")
+            E.RefreshPicker(p)
+        end)
+        p.tabs:SetPoint("TOPLEFT", p, "TOPLEFT", PICK_PAD, -38)
+        p:SetWidth(math.max(PICK_W, p.tabs:GetWidth() + PICK_PAD * 2))
+    end
+    if not p.tabs.byKey[p.tab] then p.tab = "rotation" end
+    p.tabs:Select(p.query == "" and p.tab or nil)       -- a search looks in all of them
+end
+
+function E.RefreshPicker(p)
+    pickTabs(p)
+    p.ghost:SetShown((p.search:GetText() or "") == "")
+    local keys = pickKeys(p)
+    for i = 1, math.max(#keys, #p.pool) do
+        local key = keys[i]
+        local b = key and pickButton(p, i) or p.pool[i]
+        if key then
+            b.key = key
+            local x = layIcons(b, key == "branch" and "deathmark" or key, 4, 18) + 6
+            local hint = hintText(key)
+            b.label:SetText(pickName(key))
+            b.hint:SetText(hint)
+            b.label:ClearAllPoints()
+            if hint ~= "" then b.label:SetPoint("TOPLEFT", x, -2) else b.label:SetPoint("LEFT", x, 0) end
+            b.hint:ClearAllPoints()
+            b.hint:SetPoint("BOTTOMLEFT", x, 2)
+            b.label:SetWidth(PICK_COL - x - 4)
+            b.hint:SetWidth(PICK_COL - x - 4)
+        end
+        b:SetShown(key ~= nil)
+    end
+    p.none:SetText(p.query ~= "" and L["No spell of yours matches."] or L["Nothing to cast here."])
+    p.none:SetShown(#keys == 0)
+    local h = math.ceil(#keys / 2) * PICK_ROW
+    p.child:SetHeight(math.max(1, h))
+    p.range = math.max(0, h - PICK_LIST)
+    -- Nothing to scroll: the wheel stays the settings page's.
+    Call(p.view.EnableMouseWheel, p.view, p.range > 0)
+    pickScroll(p, p.offset)
+end
+
+function E.BuildPicker(kind)
+    local p = W.Panel(frame)
+    p.kind, p.pool = kind, kind == "loop" and pool.loopPick or pool.pick
+    p.tab, p.query, p.offset, p.range = "rotation", "", 0, 0
+    p:SetSize(PICK_W, PICK_H)
+    p.search = W.EditBox(p, PICK_W - PICK_PAD * 2, function() end)
+    p.search:SetPoint("TOPLEFT", p, "TOPLEFT", PICK_PAD, -10)
+    p.ghost = W.Label(p.search, L["Search the spellbook"], 12, COL.mute)
+    p.ghost:SetPoint("LEFT", 7, 0)
+    p.search:SetScript("OnTextChanged", function(self)
+        local text = (self:GetText() or ""):match("^ *(.-) *$")
+        if text ~= p.query then p.query, p.offset = text, 0 end
+        E.RefreshPicker(p)
+    end)
+    p.view = CreateFrame("ScrollFrame", nil, p)
+    p.view:SetPoint("TOPLEFT", p, "TOPLEFT", PICK_PAD, -PICK_TOP)
+    p.view:SetSize(PICK_W - PICK_PAD * 2, PICK_LIST)
+    p.child = CreateFrame("Frame", nil, p.view)
+    p.child:SetSize(PICK_W - PICK_PAD * 2, PICK_LIST)
+    Call(p.view.SetScrollChild, p.view, p.child)
+    p.view:SetScript("OnMouseWheel", function(_, delta) pickScroll(p, p.offset - delta * PICK_ROW * 2) end)
+    p.thumb = p:CreateTexture(nil, "ARTWORK")
+    p.thumb:SetTexture(C.WHITE)
+    p.thumb:SetWidth(3)
+    p.thumb:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3], 0.6)
+    p.none = W.Label(p, "", 12, COL.mute)
+    p.none:SetPoint("TOPLEFT", p, "TOPLEFT", PICK_PAD + 4, -(PICK_TOP + 6))
+    p.note = W.Label(p, L["Only the spells you know, at their highest rank; passive ones are left out."], 11, COL.mute)
+    p.note:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", PICK_PAD, 9)
+    p:Hide()
+    return p
+end
+
+-- Places an open picker at y and returns where the rest goes on; closing it
+-- forgets the search, not the tab.
+local function placePicker(p, open, y)
+    if not open then
+        if p:IsShown() then
+            p.query, p.offset = "", 0
+            p.search:SetText("")
+            Call(p.search.ClearFocus, p.search)
+            p:Hide()
+        end
+        return y
+    end
+    p:ClearAllPoints()
+    p:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
+    E.RefreshPicker(p)
+    p:Show()
+    return y + PICK_H + 8
 end
 
 -- ▲▼ of a row: both stacked, or a lone one centred on the row.
@@ -664,20 +854,6 @@ local function loopRow(n)
     row.del:SetPoint("LEFT", row, "LEFT", 488, 0)
     pool.loop[n] = row
     return row
-end
-
-local function loopPickButton(k)
-    local b = pool.loopPick[k]
-    if b then return b end
-    b = W.Button(frame, "", 168, 24)
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetSize(18, 18)
-    b.icon:SetPoint("LEFT", 4, 0)
-    b.label:ClearAllPoints()
-    b.label:SetPoint("LEFT", 26, 0)
-    b.label:SetJustifyH("LEFT")
-    pool.loopPick[k] = b
-    return b
 end
 
 function E.MoveStep(from, to)
@@ -783,7 +959,7 @@ function E.Refresh()
             row.n = n
             row.icon:SetTexture(spellIcon(st.s))
             row.name.label:SetText(spellName(st.s))
-            row.hint:SetText(known(st.s) and L[Rot().HINT[st.s] or ""] or L["unknown: skipped"])
+            row.hint:SetText(known(st.s) and hintText(st.s) or L["unknown: skipped"])
             if known(st.s) then row.hint:SetTextColor(COL.mute[1], COL.mute[2], COL.mute[3], 1)
             else row.hint:SetTextColor(COL.red[1], COL.red[2], COL.red[3], 1) end
             row.cond:Refresh() row.wait:Refresh()
@@ -811,33 +987,7 @@ function E.Refresh()
     frame.add:ClearAllPoints()
     frame.add:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
     y = y + 28
-    local list = {}
-    if E.picker then
-        for _, k in ipairs(Rot().SPELLS) do if known(k) then list[#list + 1] = k end end
-        list[#list + 1] = "branch"
-    end
-    for k = 1, math.max(#list, #pool.pick) do
-        local b = pool.pick[k]
-        if k <= #list then
-            b = pickButton(k)
-            local key = list[k]
-            b.key = key
-            if key == "branch" then
-                b.icon:SetTexture(spellIcon("deathmark"))
-                b.label:SetText(L["Branch \"if... else...\""])
-            else
-                b.icon:SetTexture(spellIcon(key))
-                b.label:SetText(spellName(key))
-            end
-            b:SetScript("OnClick", function() Rot().AddStep(sel(), key) E.picker = false E.Refresh() end)
-            b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", frame, "TOPLEFT", ((k - 1) % 3) * 174, -(y + math.floor((k - 1) / 3) * 28))
-            b:Show()
-        elseif b then
-            b:Hide()
-        end
-    end
-    if #list > 0 then y = y + math.ceil(#list / 3) * 28 + 6 end
+    y = placePicker(frame.stepPicker, E.picker, y)
     -- Then: three choices with their explanation; the loop's lines.
     frame.afterTitle:ClearAllPoints()
     frame.afterTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
@@ -862,7 +1012,6 @@ function E.Refresh()
     frame.loopAdd:SetShown(showLoop)
     if not showLoop then frame.loopNote:Hide() end
     for _, row in pairs(pool.loop) do row:Hide() end
-    local lp = {}
     if showLoop then
         frame.loopBox:ClearAllPoints()
         frame.loopBox:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
@@ -898,30 +1047,8 @@ function E.Refresh()
             frame.loopNote:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
             y = y + 30
         end
-        if E.loopPicker then
-            for _, k in ipairs(Rot().SPELLS) do if known(k) then lp[#lp + 1] = k end end
-            if known("finisher") then lp[#lp + 1] = "finisher" end
-        end
     end
-    for k = 1, math.max(#lp, #pool.loopPick) do
-        local b = pool.loopPick[k]
-        if k <= #lp then
-            b = loopPickButton(k)
-            local key = lp[k]
-            b.key = key
-            local right = layIcons(b, key, 4, 18)
-            b.label:ClearAllPoints()
-            b.label:SetPoint("LEFT", right + 4, 0)
-            b.label:SetText(spellName(key))
-            b:SetScript("OnClick", function() Rot().AddLoop(sel(), key) E.loopPicker = false E.Refresh() end)
-            b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", frame, "TOPLEFT", ((k - 1) % 3) * 174, -(y + math.floor((k - 1) / 3) * 28))
-            b:Show()
-        elseif b then
-            b:Hide()
-        end
-    end
-    if #lp > 0 then y = y + math.ceil(#lp / 3) * 28 + 6 end
+    y = placePicker(frame.linePicker, showLoop and E.loopPicker, y)
     y = y + 4
     frame.reset:ClearAllPoints()
     frame.reset:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
@@ -934,3 +1061,5 @@ function E.Refresh()
     E.height = y
     if E.onResize then E.onResize(y) end
 end
+-- A spell learned while the settings are open.
+ns.Listen("SPELLBOOK_READ", function(_, changed) if changed then E.Refresh() end end)

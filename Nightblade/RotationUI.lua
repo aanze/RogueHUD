@@ -283,11 +283,12 @@ function U.Show(cur, nameShown)
         return false
     end
     local Rot = ns.modules.Rotation
-    local id = ns.SPELLS[cur.key].known
+    local Book = ns.modules.Spellbook           -- 1.8.0: any spell of the spellbook
+    local id = Book.Known(cur.key)
     local key = cur.key .. ":" .. tostring(cur.idx) .. ":" .. tostring(Rot.state.pass)
     if key ~= shownKey then
         L.icon:SetTexture(ns.SpellTexture(id) or 134400)
-        L.name:SetText(ns.SpellName(id) or cur.key)
+        L.name:SetText(Book.Name(cur.key))
         if shownKey then U.state.slideAt = GetTime() end
         shownKey = key
         U.state.cdShown = nil

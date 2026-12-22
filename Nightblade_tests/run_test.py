@@ -1653,7 +1653,7 @@ STATE.target = true; Fire("PLAYER_TARGET_CHANGED")""")
 
     # Malformed conditions.
     r.do("""BAD = { 5, true, 'zzz', { 5 }, { 'cp5' }, { on = 'cp', op = 'ge', v = 2 }, { [2] = CP('ge', 2) }, { CP('gt', 2) }, { CP('ge', 6) },
-        { CP('ge', -1) }, { CP('ge', 2.5) }, { CP('ge', '2') }, { CP('ge', 0/0) }, { CP('ge') }, { ST('yes') }, { ST() }, { SP('kick', 'ready') },
+        { CP('ge', -1) }, { CP('ge', 2.5) }, { CP('ge', '2') }, { CP('ge', 0/0) }, { CP('ge') }, { ST('yes') }, { ST() }, { SP('nope', 'ready') },
         { SP('finisher', 'ready') }, { SP({}, 'ready') }, { SP('hemo', 'on') }, { SP('hemo') }, { SP() }, { EF('snd', 'on') }, { EF('rupture', 'ready') },
         { EF('rupture', 'lt') }, { EF('rupture', 'lt', 0) }, { EF('rupture', 'lt', 31) }, { EF('rupture', 'lt', {}) }, { { on = {} } }, { {} },
         { CP('ge', 2), 'junk' }, { CP('ge', 2), ST(true), CP('le', 4) } }""")
@@ -1882,6 +1882,200 @@ RO.SetActive(1, true); RO.db.list[1].after.mode = 'loop'; E.Refresh()""")
                 if m.label:GetStringWidth() > m.width - 24 then return false end
             end
         end return true end)()""", "French labels fit the three menus")
+
+
+def spell_picker_runs():
+    """1.8.0: the spellbook read and kept (Spellbook.lua), any of its spells in a rotation, the picker."""
+    # Four lines, a gap in the offsets (item 17 belongs to none), passives, an
+    # item that is no spell, one with hidden fields. Reading in combat fails the run.
+    BOOK = """
+BOOK = {
+    [1] = { spellID = 6603, name = 'Attaque auto', subName = '', itemType = 1, isPassive = false },
+    [2] = { spellID = 20577, name = 'Cannibalisme', subName = 'Raciale', itemType = 1, isPassive = false },
+    [3] = { spellID = 20579, name = 'Résistance', subName = 'Passif', itemType = 1, isPassive = true },
+    [4] = { spellID = 999, name = 'Menu', subName = '', itemType = 4, isPassive = false },
+    [5] = { spellID = MakeSecret(998), name = MakeSecret('Caché'), itemType = 1, isPassive = false },
+    [6] = { spellID = 997, name = 'Douteux', itemType = 1, isPassive = MakeSecret(false) },
+    [17] = { spellID = 996, name = 'Hors onglet', subName = '', itemType = 1, isPassive = false },
+    [18] = { spellID = 11294, name = 'Attaque pernicieuse', subName = 'Rang 8', itemType = 1, isPassive = false },
+    [19] = { spellID = 1769, name = 'Coup de pied', subName = 'Rang 4', itemType = 1, isPassive = false },
+    [20] = { spellID = 14251, name = 'Riposte', subName = '', itemType = 1, isPassive = false },
+    [21] = { spellID = 13750, name = "Poussée d'adrénaline", subName = '', itemType = 1, isPassive = false },
+    [22] = { spellID = 13863, name = 'Spécialisation', subName = 'Passif', itemType = 1, isPassive = true },
+    [23] = { spellID = 1787, name = 'Camouflage', subName = 'Rang 4', itemType = 1, isPassive = false },
+    [24] = { spellID = 14177, name = 'Sang froid', subName = '', itemType = 1, isPassive = false },
+    [25] = { spellID = 26679, name = 'Évasion totale', subName = 'Rang 1', itemType = 1, isPassive = false },
+}
+LINES = { { 'Général', 0, 6 }, { 'Combat', 17, 5 }, { 'Finesse', 22, 1 }, { 'Assassinat', 23, 2 } }
+READS = 0
+Enum.SpellBookSpellBank = { Player = 0 }
+C_SpellBook = {
+    GetNumSpellBookSkillLines = function() if inCombat then error('SPELLBOOK READ IN COMBAT') end READS = READS + 1 return #LINES end,
+    GetSpellBookSkillLineInfo = function(i) local l = LINES[i] return { name = l[1], itemIndexOffset = l[2], numSpellBookItems = l[3] } end,
+    GetSpellBookItemInfo = function(j, bank) assert(bank == 0, 'bank') return BOOK[j] end,
+}
+STATE.spellNames = { [14250] = 'Riposte' }
+for _, it in pairs(BOOK) do if not issecretvalue(it.name) then STATE.spellNames[it.spellID] = it.name end end
+JOURNAL = function(ev) local n, last = 0, nil for _, e in ipairs(NightbladeDB.diag.rotation or {}) do if e.ev == ev then n, last = n + 1, e end end return n, last end
+"""
+    SETUP = """RO, B, E, U = RH.modules.Rotation, RH.modules.Spellbook, RH.modules.RotationEditor, RH.modules.RotationUI
+KEYS = function(list) local t = {} for i, s in ipairs(list) do t[i] = s.key end return table.concat(t, ' ') end"""
+    def start(name, pre="", book=BOOK, lang="fr"):
+        r = Run(name, lang=lang)
+        r.lua.globals().RH = r.ns
+        r.do(book + pre + LOGIN + SETUP)
+        return r
+
+    r = start("grimoire lu")
+    r.expect("#B.lines == 4 and B.lines[1].name == 'Général' and B.lines[4].name == 'Assassinat' and B.count == 9", "the tabs, castable spells only")
+    r.expect("KEYS(B.lines[1].spells) == '#6603 #20577' and KEYS(B.lines[2].spells) == 'sinister kick #14251 #13750' and KEYS(B.lines[3].spells) == '#1787'",
+             "each line read from its own offset; passives, other items and hidden values left out; ns.SPELLS' keys kept")
+    r.expect("B.lines[2].spells[1].rank == 'Rang 8' and B.lines[2].spells[3].rank == nil", "rank text")
+    r.expect("JOURNAL('spellbook') == 1 and select(2, JOURNAL('spellbook')).tabs == 4 and select(2, JOURNAL('spellbook')).spells == 9 and READS >= 2",
+             "journal: one entry, counts only, though it was read twice")
+    r.expect("RH.SPELLS['#14251'] == nil", "ns.SPELLS untouched")
+    # The resolver.
+    r.expect("B.Entry('hemo') == RH.SPELLS.hemo and B.Entry('#14251').known == 14251 and B.Name('#14251') == 'Riposte' and B.Texture('#14251') == 114251", "fixed and # keys")
+    r.expect("B.Entry('#14250').known == 14251 and B.CurrentKey('#14250') == '#14251' and B.CurrentKey('#1766') == 'kick' and B.CurrentKey('hemo') == 'hemo'",
+             "another rank, by name; a spell that has a key of its own")
+    r.expect("B.Entry('#424242').known == nil and B.Name('#424242') == 'Sort424242' and B.CurrentKey('#424242') == '#424242'", "matches nothing: unknown, kept")
+    r.expect("""(function() for _, k in ipairs({ '#', '#0', '#12x', '# 12', '#1.5', '12', 'nope', 'finisher', '#99999999999' }) do
+        if B.ValidKey(k) or B.Entry(k) ~= nil then return false end end return not B.ValidKey(nil) and not B.ValidKey({}) and not B.ValidKey(12) and B.Entry(nil) == nil end)()""",
+             "malformed keys refused")
+    r.expect("B.CastKey(17348) == 'hemo' and B.CastKey(14251) == '#14251' and B.CastKey(14250) == '#14251' and B.CastKey(424242) == nil", "the key of a cast")
+    # In combat nothing is read; a change waits for its end. An empty answer keeps what was read.
+    r.do("""N = READS; inCombat = true; Fire('PLAYER_REGEN_DISABLED')
+BOOK[26] = { spellID = 5938, name = 'Kriss', subName = '', itemType = 1, isPassive = false }; LINES[4][3] = 3; Fire('SPELLS_CHANGED'); Advance(0.2)""")
+    r.expect("READS == N and B.count == 9 and B.Known('#14251') == 14251", "combat: not read, the kept book answers")
+    r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED')")
+    r.expect("READS == N + 1 and B.count == 10 and JOURNAL('spellbook') == 2", "read once combat ends")
+    r.do("KEEP = LINES; LINES = {}; Fire('SPELLS_CHANGED')")
+    r.expect("B.count == 10 and #B.lines == 4", "an empty answer changes nothing")
+    r.do("LINES = KEEP; C_SpellBook.GetSpellBookItemInfo = function() error('refused') end; Fire('SPELLS_CHANGED')")
+    r.expect("B.count == 10", "nor does a refusal")
+
+    # Saved data: # keys kept, malformed ones dropped, an old rank rewritten once the book is read.
+    SAVED = """NightbladeDB = { rotations = { enabled = true, active = 1, instinctAdded = true, shankCap = true, list = { { name = 'Combat', steps = {
+    { s = '#14250', c = 'always', w = 'wait' }, { s = '#424242', w = 'skip' }, { s = '#12x' }, { s = 'kick', w = 'skip' },
+    { br = true, a = '#14250', b = 'sinister', c = { { on = 'spell', s = '#14250', t = 'ready' } } }, { br = true, a = '#x', b = 'sinister' } },
+    after = { mode = 'loop', loop = { { s = '#13750' }, { s = '#14250', c = { { on = 'spell', s = '#14250', t = 'usable' }, { on = 'cp', op = 'ge', v = 2 } } }, { s = '#' } } } } } } }
+"""
+    r = start("sorts du grimoire enregistrés", SAVED)
+    ST, LO = "RO.db.list[1].steps", "RO.db.list[1].after.loop"
+    r.expect(f"#{ST} == 4 and #{LO} == 2 and {ST}[2].s == '#424242' and {ST}[3].s == 'kick'", "well-formed keys kept, known or not")
+    r.expect(f"{ST}[1].s == '#14251' and {ST}[4].a == '#14251' and {ST}[4].c[1].s == '#14251' and {LO}[1].s == '#13750' and {LO}[2].s == '#14251' and {LO}[2].c[1].s == '#14251' and {LO}[2].c[2].v == 2",
+             "the new rank written everywhere")
+    r.expect("JOURNAL('spell keys') == 1 and select(2, JOURNAL('spell keys')).rewritten == 5", "journaled once")
+    r.do("LINE = RO.db.list[1].steps[1]; BOOK[20].spellID = 14252; STATE.spellNames[14252] = 'Riposte'; Fire('SPELLS_CHANGED'); Fire('SPELLS_CHANGED')")
+    r.expect(f"{ST}[1] == LINE and {ST}[1].s == '#14252' and {ST}[4].c[1].s == '#14252' and JOURNAL('spell keys') == 2", "a rank learned while playing: the same line, followed once")
+    r.do("RO.SetStep(1, 2, 's', '#14251'); RO.SetLoop(1, 1, 's', '#13750'); RO.SetLoop(1, 1, 's', '#bad'); D = RO.db.list[RO.Duplicate(1)]")
+    r.expect(f"{ST}[2].s == '#14252' and {LO}[1].s == '#13750' and D.steps[1].s == '#14252' and D.steps[1] ~= {ST}[1]", "setters and copies")
+
+    # Played: readiness, advance, no takeover, no timer.
+    r = start("sort du grimoire joué", """NightbladeDB = { rotations = { enabled = true, active = 1, instinctAdded = true, shankCap = true, list = { { name = 'Combat', steps = {
+    { s = '#14251', w = 'wait' }, { s = 'sinister', w = 'wait' }, { s = '#13750', w = 'skip' }, { s = '#424242' }, { s = '#14251', w = 'wait' }, { br = true, a = '#1787', b = '#14177', c = 'cp5' } }, after = { mode = 'free' } } } } }
+""")
+    r.do("STATE.target = true; Fire('PLAYER_TARGET_CHANGED'); inCombat = true; Fire('PLAYER_REGEN_DISABLED'); Advance(0.3)")
+    r.expect("U.cur.key == '#14251' and U.cur.state == 'ready' and NightbladeRotationLabel.shown", "the slot shows the spellbook spell")
+    r.expect("""(function() for _, f in ipairs(FRAMES) do for _, c in ipairs(f.children) do if c.text == 'Riposte' and c:IsVisible() then return true end end end end)()""", "with its name")
+    r.do("STATE.blocked = { [14251] = true }")
+    r.expect("RO.Readiness('#14251') == 'unusable'", "not usable (no parry)")
+    r.do("STATE.blocked = nil; STATE.unusable = { [14251] = true }")
+    r.expect("RO.Readiness('#14251') == 'energy' and not RO.Cond({ { on = 'spell', s = '#14251', t = 'usable' } }) and RO.Cond({ { on = 'spell', s = '#14251', t = 'ready' } })",
+             "short of energy; a composed condition on it")
+    r.do("STATE.unusable = nil; STATE.cooldowns[14251] = true; Advance(0.2)")
+    r.expect("RO.Readiness('#14251') == 'cd' and U.cur.state == 'cd' and RO.Cond({ { on = 'spell', s = '#14251', t = 'cd' } }) and RO.CondShort({ { on = 'spell', s = '#14251', t = 'cd' } }):find('Riposte')",
+             "on cooldown, in combat")
+    r.do("STATE.cooldowns = {}; T = next(RO.timers); Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 14251); Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 14250); Advance(0.6)")
+    r.expect("RO.state.idx == 2 and U.cur.key == 'sinister' and next(RO.timers) == T", "its cast advances, once even when announced under two ids; no timer")
+    r.do("Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 14177); Advance(0.6); Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 20577); Advance(0.6)")
+    r.expect("RO.state.idx == 2 and not RO.state.takeover and RO.state.offKeys == nil", "spellbook spells off the script: never the takeover")
+    r.do("Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 11294); Advance(0.6)")
+    r.expect("RO.state.idx == 3 and U.cur.key == '#13750'", "a fixed one advances as before")
+    r.do("Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 14250); Advance(0.6)")
+    r.expect("RO.state.idx == 6 and U.cur.key == '#14177'", "another rank's id, a jump over the unknown spell; the branch plays its « else »")
+    r.do("STATE.targetCP = 5; Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', 1787); Advance(0.2)")
+    r.expect("RO.state.idx == 7 or RO.state.free", "the branch's first spell ends it")
+
+    # The picker.
+    r = start("choix d'un sort")
+    r.do("""Slash('')
+CLICK = function(b) b.scripts.OnClick(b, 'LeftButton') end
+SHOWN = function(p) local t = {} for _, b in ipairs(p.pool) do if b.shown then t[#t + 1] = b.key end end return table.concat(t, ' ') end
+FIND = function(p, key) for _, b in ipairs(p.pool) do if b.shown and b.key == key then return b end end end
+TYPE = function(p, t) p.search:SetText(t) p.search.scripts.OnTextChanged(p.search, true) end
+RO.SetActive(1, true); RO.db.list[1].after.mode = 'loop'; E.Refresh(); P, Q = E.frame.stepPicker, E.frame.linePicker; H0 = E.height; CLICK(E.frame.add)""")
+    known = "cheap garrote hemo ghostly sinister shank rupture deathmark kidney evis snd gouge blind sprint vanish evasion"
+    r.expect(f"P.shown and not Q.shown and SHOWN(P) == '{known} branch'", "« Rotation » first: today's list")
+    r.expect("#P.tabs.buttons == 5 and P.tabs.selected == 'rotation' and P.tabs.buttons[2].label.text == 'GÉNÉRAL' and P.tabs.buttons[5].label.text == 'ASSASSINAT'", "one tab per line, the game's names")
+    r.expect("P.view.objectType == 'ScrollFrame' and P.child.parent == P.view and P.view.height == 234 and P.range == 0 and E.height == H0 + P.height + 8 and P.height < 340 and P.width <= 728",
+             "the list scrolls in a panel of fixed height")
+    r.do("CLICK(P.tabs.buttons[3])")
+    r.expect("P.tabs.selected == 2 and SHOWN(P) == 'sinister kick #14251 #13750'", "the Combat tab, in the spellbook's order")
+    r.expect("FIND(P, 'sinister').hint.text == '+1 point' and FIND(P, 'kick').hint.text == 'Rang 4' and FIND(P, '#14251').hint.text == '' and FIND(P, '#14251').label.text == 'Riposte' and FIND(P, '#14251').icon.texture == 114251",
+             "icon, name, hint: ours, else the rank")
+    r.do("CLICK(FIND(P, '#14251'))")
+    r.expect("not P.shown and not E.picker and RO.db.list[1].steps[8].s == '#14251' and RO.db.list[1].steps[8].c == 'always' and E.height == H0 + 30", "a click adds the step and closes")
+    r.expect("E.pool.step[8].name.label.text == 'Riposte' and E.pool.step[8].hint.text == '' and E.pool.step[8].icon.texture == 114251", "its row")
+    # The search, over every tab, accents and case.
+    r.do("CLICK(E.frame.add); TYPE(P, 'éVASION')")
+    r.expect("SHOWN(P) == '#26679' and P.tabs.selected == nil and not P.ghost.shown", "search: any case, accents too, all tabs")
+    r.do("TYPE(P, 'evasi')")
+    r.expect("SHOWN(P) == '#26679'", "search: typed without the accent, the accented name is found")
+    r.expect("E.Fold('Cécité') == 'cecite' and E.Fold('ÉVISCÉRATION') == 'evisceration' and E.Fold('Tir à l’arbalète') == \"tir a l'arbalete\" and E.Fold('Cœur') == 'coeur'", "accents folded")
+    r.do("TYPE(P, 'sort11')")
+    r.expect("SHOWN(P) == 'garrote rupture evis gouge sprint'", "our spells by their names")
+    r.do("TYPE(P, 'p')")
+    r.expect("SHOWN(P):find('sinister') and select(2, SHOWN(P):gsub('sinister', '')) == 1 and FIND(P, '#13750')", "a spell of two tabs listed once")
+    r.do("TYPE(P, 'zzz')")
+    r.expect("SHOWN(P) == '' and P.none.shown and P.none.text == 'Aucun de vos sorts ne correspond.'", "nothing found: said")
+    r.do("E.Refresh()")
+    r.expect("P.query == 'zzz' and P.search.text == 'zzz'", "a refresh of the editor keeps the search")
+    r.do("CLICK(P.tabs.buttons[4])")
+    r.expect("P.query == '' and P.search.text == '' and SHOWN(P) == '#1787' and P.ghost.shown", "a tab clears the search")
+    r.do("TYPE(P, 'sang'); CLICK(E.frame.add); CLICK(E.frame.add)")
+    r.expect("P.shown and P.query == '' and SHOWN(P) == '#1787'", "closed and opened again: no search, the same tab")
+    # A loop line.
+    r.do("CLICK(E.frame.add); CLICK(E.frame.loopAdd)")
+    r.expect(f"Q.shown and SHOWN(Q) == '{known} finisher'", "loop picker: Finisher (auto), no branch")
+    r.do("CLICK(Q.tabs.buttons[5]); CLICK(FIND(Q, '#14177'))")
+    r.expect("not Q.shown and RO.db.list[1].after.loop[5].s == '#14177' and E.pool.loop[5].name.text == 'Sang froid'", "loop line added")
+    # Menus: known rotation spells, then the book's others, no duplicates; a saved unknown one by its name.
+    r.do("""RO.db.list[1].steps[7].b = '#424242'; E.Refresh(); CLICK(E.pool.branch[7].b)
+MENU = {} for _, it in ipairs(NightbladeMenuPopup.items) do if it.shown then MENU[#MENU + 1] = it.label.text end end""")
+    r.expect("E.pool.branch[7].b.label.text == 'Sort424242' and #MENU == 16 + 8 + 1 and MENU[17] == 'Attaque auto' and MENU[19] == 'Coup de pied' and MENU[25] == 'Sort424242'", "branch menu")
+    r.expect("NightbladeMenuPopup.height == 24 * 20 + 2 and NightbladeMenuPopup.items[25].points[1][4] > 100 and NightbladeMenuPopup.items[25].points[1][5] == -1", "a long menu goes on in a second column")
+    r.do("""NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher); CLICK(E.pool.step[8].cond); W = NightbladeRuleWindow; CLICK(W.rows[1].subject)
+for _, it in ipairs(NightbladeMenuPopup.items) do if it.shown and it.label.text == 'un de mes sorts' then CLICK(it) break end end""")
+    r.expect("W.draft[1].on == 'spell' and W.draft[1].s == '#14251' and W.rows[1].detail.label.text == 'Riposte'", "rule window: starts on the line's own spell")
+    r.do("CLICK(W.ok); RO.AddStep(1, '#424242')")
+    r.expect("RO.db.list[1].steps[8].c[1].s == '#14251' and E.pool.step[9].hint.text == 'inconnu : passée' and E.pool.step[9].name.label.text == 'Sort424242'", "saved; an unknown one says so")
+    # A long tab scrolls.
+    r.do("""LINES[4][3] = 42 for j = 26, 65 do BOOK[j] = { spellID = 50000 + j, name = 'Long' .. j, subName = '', itemType = 1, isPassive = false } end
+LINES[5] = { 'Vide', 100, 0 }; CLICK(E.frame.add); Fire('SPELLS_CHANGED'); CLICK(P.tabs.buttons[5])""")
+    r.expect("#P.tabs.buttons == 6 and P.range == 21 * 26 - 234 and P.thumb.shown and P.height < 340", "book changed while open: its new tab; a list longer than the panel")
+    r.do("P.view.scripts.OnMouseWheel(P.view, -100)")
+    r.expect("P.offset == P.range", "wheel down, bounded")
+    r.do("P.view.scripts.OnMouseWheel(P.view, 100)")
+    r.expect("P.offset == 0", "and up")
+    r.do("CLICK(P.tabs.buttons[6])")
+    r.expect("SHOWN(P) == '' and P.none.shown and P.none.text == 'Rien à lancer ici.' and not P.thumb.shown", "an empty tab says so")
+
+    # No C_SpellBook: the fixed spells, one tab, nothing journaled.
+    r = start("sans grimoire", book="JOURNAL = function(ev) for _, e in ipairs(NightbladeDB.diag.rotation or {}) do if e.ev == ev then return true end end return false end\n")
+    r.do("Slash(''); CLICK = function(b) b.scripts.OnClick(b, 'LeftButton') end; P = E.frame.stepPicker; CLICK(E.frame.add)")
+    r.expect("#B.lines == 0 and #P.tabs.buttons == 1 and P.tabs.buttons[1].key == 'rotation' and not JOURNAL('spellbook') and not JOURNAL('spell keys')", "the « Rotation » tab only")
+    r.expect("(function() local t = {} for _, b in ipairs(P.pool) do if b.shown then t[#t + 1] = b.key end end return table.concat(t, ' ') end)() == "
+             f"'{known} branch' and B.CastKey(14251) == nil and B.CastKey(11294) == 'sinister' and B.Entry('#14251').known == nil", "today's list; other casts say nothing")
+
+    # Every text of the picker has its French.
+    ed = open(os.path.join(ADDON, "RotationEditor.lua"), encoding="utf-8").read()
+    part = ed[ed.index("-- The spell picker (1.8.0)"):ed.index("-- ▲▼ of a row")]
+    keys = set(re.findall(r'L\["((?:[^"\\]|\\.)*)"\]', part))
+    missing = [k for k in keys if r.eval("RH.LOCALES.fr")[k.replace('\\"', '"')] is None]
+    if len(keys) < 6 or missing:
+        print("[choix d'un sort] FAILED: French missing:", len(keys), missing)
+        sys.exit(1)
 
 
 def auto_runs():
@@ -4117,7 +4311,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.7.0" not in read("Nightblade.toc"):
+    if "## Version: 1.8.0" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -4484,6 +4678,7 @@ if __name__ == "__main__":
     readings_runs()
     editor061_runs()
     condition_runs()
+    spell_picker_runs()
     auto_runs()
     kill_runs()
     spellbook_probe_runs()
