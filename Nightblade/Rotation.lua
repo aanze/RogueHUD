@@ -6,12 +6,15 @@
 --
 -- Nothing about the target, nor the player's own auras, is readable in
 -- combat: durations (Ghostly Strike window, stuns, Rupture, Garrote, Death
--- Mark) are our own timers started on the player's casts.
+-- Mark, and since 1.9.0 any spell a condition follows) are our own timers
+-- started on the player's casts.
 --
 -- Saved in NightbladeDB.rotations = { enabled, active, list = { { name,
 -- template, steps = { { s, c, w } | { br = true, c, a, b } }, after = {
 -- mode = "repeat" | "free" | "loop", from, loop = { { s, c } } } } },
--- instinctAdded, shankCap, caution, takeover }. Validated on load.
+-- instinctAdded, shankCap, caution, takeover, effects }. Validated on load.
+-- effects (1.9.0): the durations the user corrected, { [effect] = seconds, or
+-- { five } for 1 to 5 points }.
 -- c: a key of Rot.CONDS, or since 1.7.0 a list of clauses (see "Composed
 -- conditions").
 -- s, a, b: a key of ns.SPELLS, or since 1.8.0 "#<spell id>" for any other
@@ -81,7 +84,6 @@ Rot.COND_SHORT = translated({ always = "always", stealth = "in stealth", cp5 = "
 Rot.TIMER_NOTE = translated({
     gswin = "Timer: window after your last successful Ghostly Strike (setting, 7 s). The game also says whether Garrote is usable.",
     stun = "Timer: 4 s after your Cheap Shot, or 1 s + 1 s per point after your Kidney Shot. A resisted or broken stun cannot be seen.",
-    norup = "Timer: Rupture's duration since your last cast (8 to 16 s depending on the points). Starts over when the target changes.",
     stealth = "Read live: the addon knows whether you are in stealth.",
     cp5 = "Read live: combo points.", lt5 = "Read live: combo points.", cp3 = "Read live: combo points.",
     le3 = "Read live: combo points.",
@@ -96,17 +98,20 @@ Rot.TIMER_NOTE = translated({
 --   { on = "cp", op = "ge" | "le" | "eq", v = 0..5 }          combo points
 --   { on = "stealth", v = true | false }                      in / out of it
 --   { on = "spell", s = <spell key>, t = "ready" | "cd" | "usable" }
---   { on = "effect", e = <Rot.EFFECTS>, t = "on" | "off" | "lt", v = 1..30 }
--- (v is the number of seconds, for "lt" only). What an old key already says
+--   { on = "effect", e = <Rot.EFFECTS or a spell key>, t = "on" | "off" | "lt", v = 1..30 }
+-- (v is the number of seconds, for "lt" only). 1.9.0: the effect may be any
+-- spell's whose duration is known, see Rot.EffectDuration. What an old key already says
 -- is always stored as that key: the templates, the migrations and the slot
 -- compare c to those strings.
-Rot.EFFECTS = { "rupture", "garrote", "deathmark", "stun", "gs" }   -- the timers of onTimers
+Rot.EFFECTS = { "rupture", "garrote", "deathmark", "stun", "gs" }   -- the timers that always run (onTimers)
 Rot.MAX_CLAUSES = 2
 local OP = { ge = true, le = true, eq = true }
 local SPELL_TEST = { ready = true, cd = true, usable = true }
 local EFFECT_TEST = { on = true, off = true, lt = true }
 local IS_EFFECT = {}
 for _, k in ipairs(Rot.EFFECTS) do IS_EFFECT[k] = true end
+-- Made of several spells, or of a setting: no duration of their own.
+local COMPOSITE = { stun = true, gs = true }
 local OLD_CLAUSE = {
     stealth = { on = "stealth", v = true },
     cp5 = { on = "cp", op = "ge", v = 5 }, lt5 = { on = "cp", op = "le", v = 4 },
@@ -127,9 +132,9 @@ local function validClause(k)
     elseif k.on == "spell" then
         if Rot.IsSpell(k.s) and SPELL_TEST[k.t] then return { on = "spell", s = spellKey(k.s), t = k.t } end
     elseif k.on == "effect" then
-        if not (IS_EFFECT[k.e] and EFFECT_TEST[k.t]) then return nil end
-        if k.t ~= "lt" then return { on = "effect", e = k.e, t = k.t } end
-        if whole(k.v, 1, 30) then return { on = "effect", e = k.e, t = "lt", v = k.v } end
+        if not (type(k.e) == "string" and (IS_EFFECT[k.e] or Rot.IsSpell(k.e)) and EFFECT_TEST[k.t]) then return nil end
+        if k.t ~= "lt" then return { on = "effect", e = spellKey(k.e), t = k.t } end
+        if whole(k.v, 1, 30) then return { on = "effect", e = spellKey(k.e), t = "lt", v = k.v } end
     end
     return nil
 end
@@ -225,16 +230,126 @@ function Rot.CondSentence(c)
     if not k[2] then return L("Shown when %s.", clauseText(k[1])) end
     return L("Shown when %s and %s.", clauseText(k[1]), clauseText(k[2]))
 end
+
+---------------------------------------------------------------------------
+-- An effect's duration (1.9.0): the user's own value, else the one read in
+-- the spell's description, else (three spells) the built-in one.
+---------------------------------------------------------------------------
+-- Two durations: the same shape (one number, or five)? The same numbers?
+local function sameShape(a, b) return (type(a) == "table") == (type(b) == "table") end
+function Rot.SameDuration(a, b)
+    if a == nil or b == nil or not sameShape(a, b) then return a == b end
+    if type(a) ~= "table" then return a == b end
+    for i = 1, 5 do if a[i] ~= b[i] then return false end end
+    return true
+end
+-- A number of seconds the user may give: 1 to 600, one decimal at most.
+function Rot.ValidSeconds(v)
+    if type(v) ~= "number" or not (v >= 1 and v <= 600) then return nil end
+    local tenths = math.floor(v * 10 + 0.5)
+    return math.abs(v * 10 - tenths) < 1e-6 and tenths / 10 or nil
+end
+-- A clean copy of a duration given by the user, or nil when it is malformed.
+local function validDuration(v)
+    if type(v) ~= "table" then return Rot.ValidSeconds(v) end
+    local out = {}
+    for i = 1, 5 do
+        out[i] = Rot.ValidSeconds(v[i])
+        if not out[i] then return nil end
+    end
+    return v[6] == nil and out or nil
+end
+-- May this effect have a duration at all?
+local function timed(e) return type(e) == "string" and not COMPOSITE[e] and Rot.IsSpell(e) end
+
+-- The duration without the user's: value, "description" or "built-in"; or nil.
+function Rot.BaseDuration(e)
+    if not timed(e) then return nil end
+    -- Death Mark keeps the 6 s the bursts confirmed in game: its description
+    -- was never read whole, and the longest time in it may be another one
+    -- (the journal's diag.effects says what is read; the user may set it).
+    local read = e ~= "deathmark" and Book.Duration(e)
+    if read then return read, "description" end
+    if e == "rupture" then
+        local out = {}
+        for cp = 1, 5 do out[cp] = Rot.Duration("rupture", cp) end
+        return out, "built-in"
+    end
+    if IS_EFFECT[e] then return Rot.Duration(e), "built-in" end
+    return nil
+end
+-- The one the timers use: value, "user" / "description" / "built-in"; or nil.
+-- A saved value of another shape than the spell's is not used.
+function Rot.EffectDuration(e)
+    local base, source = Rot.BaseDuration(e)
+    local own = timed(e) and Rot.db and Rot.db.effects and Rot.db.effects[e]
+    if own and (base == nil or sameShape(own, base)) then return own, "user" end
+    return base, source
+end
+-- The user's value; nil, or the value it would have anyway: none. False when
+-- it is refused.
+function Rot.SetEffectDuration(e, value)
+    if not (timed(e) and Rot.db) then return false end
+    if value ~= nil then
+        local base = Rot.BaseDuration(e)
+        if Rot.SameDuration(value, base) then
+            value = nil
+        else
+            value = validDuration(value)
+            if not value or (base and not sameShape(value, base)) then return false end
+        end
+    end
+    Rot.db.effects[e] = value
+    return true
+end
+
+-- "30 s", or "9–21 s" when it depends on the points.
+function Rot.DurationText(value)
+    if type(value) ~= "table" then return string.format("%g s", value) end
+    local lo, hi = math.min(unpack(value)), math.max(unpack(value))
+    if lo == hi then return string.format("%g s", lo) end
+    return string.format("%g–%g s", lo, hi)
+end
+-- "30 s", or "9, 12, 15, 18, 21 s".
+local function durationList(value)
+    return (type(value) == "table" and table.concat(value, ", ") or tostring(value)) .. " s"
+end
+-- The note of an effect that has a duration. value: the one being edited in
+-- the rule window, else the one in use.
+local function durationNote(e, value)
+    local base, source = Rot.BaseDuration(e)
+    value = value or Rot.EffectDuration(e)
+    if not value then return nil end
+    local name = Rot.SpellName(e)
+    if source ~= "description" then return L("Timer from your last %s: %s.", name, durationList(value)) end
+    if Rot.SameDuration(value, base) then
+        return L("Timer from your last %s. Read in its description: %s.", name, durationList(base))
+    end
+    return L("Timer from your last %s: %s (set by you). Read in its description: %s.", name, durationList(value), durationList(base))
+end
+
+-- The effects the rule window offers: the known spells that have a duration,
+-- in the spellbook's order, then the two made of several spells. saved: the
+-- clause's own effect, listed even when its spell is no longer known.
+function Rot.EffectList(saved)
+    local out, seen = {}, {}
+    for _, key in ipairs(Book.Keys()) do
+        if Rot.EffectDuration(key) then out[#out + 1] = key seen[key] = true end
+    end
+    if saved and not seen[saved] and not COMPOSITE[saved] then out[#out + 1] = saved end
+    out[#out + 1] = "stun"
+    out[#out + 1] = "gs"
+    return out
+end
+
 -- Where a clause's answer comes from: "timer" or "live", its label, the note.
-function Rot.ClauseSource(k)
+-- duration: see durationNote.
+function Rot.ClauseSource(k, duration)
     if k.on == "effect" then
         local note
-        if k.e == "rupture" then note = Rot.TIMER_NOTE.norup
-        elseif k.e == "stun" then note = Rot.TIMER_NOTE.stun
+        if k.e == "stun" then note = Rot.TIMER_NOTE.stun
         elseif k.e == "gs" then note = Rot.TIMER_NOTE.gswin
-        else
-            note = L("Timer: %s s since your last %s. Starts over when the target changes.", tostring(Rot.Duration(k.e)), Rot.SpellName(k.e))
-        end
+        else note = durationNote(k.e, duration) end
         return "timer", L["timer"], note
     end
     local note
@@ -369,12 +484,48 @@ local function caution(v)
     return v
 end
 
+-- 1.9.0: a clean copy of the durations the user set, without the malformed
+-- ones; the keys follow their spell's rank. (A value already there under the
+-- new key is kept.) Whether a value has its spell's shape is known only once
+-- the descriptions are read.
+local function validEffects(t)
+    local out, dropped = {}, 0
+    for e, v in pairs(type(t) == "table" and t or {}) do
+        local value = timed(e) and validDuration(v)
+        local key = value and spellKey(e)
+        local read = value and Book.Duration(key)
+        if not value or (read and not sameShape(value, read)) then dropped = dropped + 1
+        elseif key == e or t[key] == nil then out[key] = value end
+    end
+    return out, dropped
+end
+
+-- The spells some clause of some rotation follows as an effect (1.9.0): only
+-- those start a timer, so that the journal is not filled by every cast.
+-- Made again after any change of the rotations.
+local followed
+local function changedList() followed = nil end
+function Rot.Followed(key)
+    if not followed then
+        followed = {}
+        local function add(c)
+            for _, k in ipairs(type(c) == "table" and c or {}) do if k.on == "effect" then followed[k.e] = true end end
+        end
+        for _, r in ipairs(Rot.db and Rot.db.list or {}) do
+            for _, st in ipairs(r.steps) do add(st.c) end
+            for _, l in ipairs(r.after.loop) do add(l.c) end
+        end
+    end
+    return followed[key] == true
+end
+
 -- Repairs NightbladeDB.rotations in place (never raises).
 function Rot.Validate()
     local db = NightbladeDB
     local R = db.rotations
     Rot.dropped = 0
     Rot.migrated = nil
+    changedList()
     if type(R) ~= "table" or type(R.list) ~= "table" then
         R = { enabled = false, active = 1, list = defaults(), instinctAdded = true, shankCap = true }
     else
@@ -406,11 +557,15 @@ function Rot.Validate()
             end
         end
         R = { enabled = R.enabled == true, autoPick = R.autoPick == true, active = math.floor(tonumber(R.active) or 1), list = list,
-              instinctAdded = added, shankCap = true, caution = R.caution, takeover = R.takeover }
+              instinctAdded = added, shankCap = true, caution = R.caution, takeover = R.takeover,
+              effects = R.effects }
         if R.active < 1 or R.active > #list then R.active = 1 end
     end
     R.caution = caution(R.caution)
     R.takeover = R.takeover ~= false
+    local lost
+    R.effects, lost = validEffects(R.effects)
+    Rot.dropped = Rot.dropped + lost
     -- Automatic choice: each rotation's target kinds, a kind in one rotation only.
     local taken = {}
     for _, r in ipairs(R.list) do
@@ -581,7 +736,8 @@ local function pointsPending(c, now)
 end
 
 -- The deadline a condition puts on its step, for the slot: the old key
--- "gswin" or "stun" (alone or as a clause) and its timer's name, or nil.
+-- "gswin" or "stun" (alone or as a clause) and its timer's name; "effect" and
+-- the timer's name while a spell's effect must run (1.9.0); or nil.
 function Rot.CondDeadline(c)
     if c == "gswin" then return "gswin", "gs" end
     if c == "stun" then return "stun", "stun" end
@@ -589,6 +745,7 @@ function Rot.CondDeadline(c)
     for _, k in ipairs(c) do
         local old = oldKey(k)
         if old == "gswin" or old == "stun" then return Rot.CondDeadline(old) end
+        if k.on == "effect" and k.t == "on" and timed(k.e) then return "effect", k.e end
     end
     return nil
 end
@@ -829,13 +986,21 @@ local function dur(name, cp)
 end
 Rot.Duration = dur
 
+-- 1.9.0: the timer of a spell's own effect, for the points just spent when it
+-- depends on them.
+local function startEffect(key)
+    local value = Rot.EffectDuration(key)
+    if type(value) == "table" then value = value[math.max(1, math.min(cpSpent() or 1, 5))] end
+    if value then startTimer(key, value) end
+end
+
 local function onTimers(key)
     if key == "ghostly" then startTimer("gs", dur("gs"))
     elseif key == "cheap" then startTimer("stun", dur("stunCheap"))
     elseif key == "kidney" then startTimer("stun", dur("stunKidney", cpSpent()))
-    elseif key == "rupture" then startTimer("rupture", dur("rupture", cpSpent()))
-    elseif key == "garrote" then startTimer("garrote", dur("garrote")) timers.gs = nil
-    elseif key == "deathmark" then startTimer("deathmark", dur("deathmark")) end
+    elseif key == "garrote" then timers.gs = nil end
+    -- Rupture, Garrote and Death Mark always; another spell when followed.
+    if IS_EFFECT[key] or Rot.Followed(key) then startEffect(key) end
 end
 
 Rot.fired = 0
@@ -909,8 +1074,13 @@ function Rot.Restart(why)
     journal("reset", { why = why })
     Rot.Changed()
 end
+-- What sat on the target is forgotten with it; an effect on the player
+-- (Slice and Dice, Sprint: 1.9.0) goes on.
 function Rot.ClearTargetTimers()
     timers.stun, timers.rupture, timers.garrote, timers.deathmark = nil, nil, nil, nil
+    for key in pairs(timers) do
+        if timed(key) and Book.OnTarget(key) then timers[key] = nil end
+    end
 end
 
 function Rot.Changed()
@@ -1023,9 +1193,11 @@ BINDING_NAME_NIGHTBLADE_ROTATION_NEXT = "Next rotation"
 -- Editing (settings window); every change restarts the active sequence.
 ---------------------------------------------------------------------------
 function Rot.Edited(i)
+    changedList()
     if i == nil or i == Rot.db.active then Rot.Restart("rotation edited") end
 end
 function Rot.New()
+    changedList()
     local list = Rot.db.list
     list[#list + 1] = { name = L["New rotation"], steps = { { s = "cheap", c = "stealth", w = "wait" } }, after = { mode = "free", from = 1, loop = Rot.DefaultLoop() } }
     return #list
@@ -1037,6 +1209,7 @@ function Rot.Duplicate(i)
     c.name = L("%s (copy)", r.name):sub(1, 40)
     c.template = nil
     c.auto = {}                     -- a target kind belongs to one rotation only
+    changedList()
     local list = Rot.db.list
     list[#list + 1] = c
     return #list
@@ -1044,6 +1217,7 @@ end
 function Rot.FromTemplate(key)
     local f = Rot.TEMPLATES[key]
     if not f then return end
+    changedList()
     local list = Rot.db.list
     list[#list + 1] = f()
     return #list
@@ -1052,6 +1226,7 @@ function Rot.Delete(i)
     local list = Rot.db.list
     if #list < 2 or not list[i] then return false end
     table.remove(list, i)
+    changedList()
     if Rot.db.active == i then Rot.db.active = 1 Rot.Edited()
     elseif Rot.db.active > i then Rot.db.active = Rot.db.active - 1 end
     return true
@@ -1160,6 +1335,13 @@ function Rot.FollowBook()
             Rot.Edited(i)
         end
     end
+    -- 1.9.0: the user's durations too, whose shape can be checked now.
+    rewritten = 0
+    local lost
+    Rot.db.effects, lost = validEffects(Rot.db.effects)
+    total = total + rewritten
+    if lost > 0 then journal("effect durations", { dropped = lost }) end
+    changedList()
     if total > 0 then journal("spell keys", { rewritten = total }) end
 end
 ns.Listen("SPELLBOOK_READ", function(_, changed)

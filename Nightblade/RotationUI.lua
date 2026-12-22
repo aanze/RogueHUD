@@ -15,6 +15,7 @@ U.RING_TIME, U.SLIDE_TIME, U.SLIDE = 0.38, 0.22, 7
 U.DEADLINE = {                           -- colours of the deadline line (mockup)
     gswin = { { 0.435, 0.388, 0.722 }, { 0.812, 0.78, 0.957 } },   -- Ghostly Strike window: violet
     stun  = { { 0.282, 0.408, 0.561 }, { 0.725, 0.824, 0.941 } },  -- stun: blue
+    effect = { { 0.435, 0.388, 0.722 }, { 0.812, 0.78, 0.957 } },  -- a spell's effect (1.9.0): as the window
     late  = { { 0.557, 0.176, 0.153 }, { 0.933, 0.478, 0.416 } },  -- last second: red
 }
 
@@ -339,7 +340,8 @@ function U.Animate()
     L.icon:SetAlpha(a)
     -- Deadline of a timed step.
     local cur, Rot = U.cur, ns.modules.Rotation
-    -- c: "gswin" or "stun", alone or as a clause of a composed condition (1.7.0).
+    -- c: "gswin" or "stun", alone or as a clause of a composed condition (1.7.0);
+    -- "effect": the timer of a spell the user chose to follow (1.9.0).
     local c, tname = Rot.CondDeadline(cur and cur.step and cur.step.c)
     local left = tname and Rot.TimerLeft(tname, now) or 0
     if left > 0 then

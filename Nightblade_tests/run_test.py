@@ -10,6 +10,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ADDON = os.path.join(HERE, "..", "Nightblade")
 
 
+# Descriptions as the game shows them (2026-12-22).
+RUP_REAL = "Finisseur. 1 point : 353 en 12 s 2 points : 451 en 14 s 3 points : 560 en 16 s 4 points : 681 en 18 s 5 points : 812 en 20 s"
+GAR_REAL = "Garrotte la cible, infligeant 1177 points de dégâts en 27 s. Vous gagnez 1 point de combo."
+DM_REAL = ("Finisseur. Marque la cible pendant 6 s. 1 point : 12 % stockés, 918 au plus 2 points : 24 % stockés, 1502 au plus "
+           "3 points : 36 % stockés, 2087 au plus 4 points : 48 % stockés, 2672 au plus 5 points : 60 % stockés, 3257 au plus")
+
+
 def toc_files():
     files = []
     for line in open(os.path.join(ADDON, "Nightblade.toc"), encoding="utf-8"):
@@ -1654,7 +1661,7 @@ STATE.target = true; Fire("PLAYER_TARGET_CHANGED")""")
     # Malformed conditions.
     r.do("""BAD = { 5, true, 'zzz', { 5 }, { 'cp5' }, { on = 'cp', op = 'ge', v = 2 }, { [2] = CP('ge', 2) }, { CP('gt', 2) }, { CP('ge', 6) },
         { CP('ge', -1) }, { CP('ge', 2.5) }, { CP('ge', '2') }, { CP('ge', 0/0) }, { CP('ge') }, { ST('yes') }, { ST() }, { SP('nope', 'ready') },
-        { SP('finisher', 'ready') }, { SP({}, 'ready') }, { SP('hemo', 'on') }, { SP('hemo') }, { SP() }, { EF('snd', 'on') }, { EF('rupture', 'ready') },
+        { SP('finisher', 'ready') }, { SP({}, 'ready') }, { SP('hemo', 'on') }, { SP('hemo') }, { SP() }, { EF('nope', 'on') }, { EF('finisher', 'on') }, { EF({}, 'on') }, { EF('#12x', 'on') }, { EF('rupture', 'ready') },
         { EF('rupture', 'lt') }, { EF('rupture', 'lt', 0) }, { EF('rupture', 'lt', 31) }, { EF('rupture', 'lt', {}) }, { { on = {} } }, { {} },
         { CP('ge', 2), 'junk' }, { CP('ge', 2), ST(true), CP('le', 4) } }""")
     r.expect("(function() for i, c in ipairs(BAD) do if RO.ValidCond(c) ~= nil then return false end end return RO.ValidCond(nil) == nil end)()", "malformed: refused")
@@ -1761,10 +1768,10 @@ RO.db.list[1].steps = { { s = 'kidney', c = { EF('stun', 'on'), CP('ge', 2) }, w
     texts("{ EF('stun', 'off'), EF('gs', 'lt', 2) }", "stun over and Strike window < 2 s", "Shown when the stun is over and the Ghostly Strike window ends in less than 2 s.")
     r.expect("""(function()
         local function src(k) local kind, label, note = RO.ClauseSource(k) return kind .. '|' .. label .. '|' .. note end
-        return src(OLD.norup) == 'timer|timer|' .. RO.TIMER_NOTE.norup and src(OLD.gswin) == 'timer|timer|' .. RO.TIMER_NOTE.gswin
+        return src(OLD.norup) == 'timer|timer|Timer from your last Rupture: 8, 10, 12, 14, 16 s.' and RO.TIMER_NOTE.norup == nil and src(OLD.gswin) == 'timer|timer|' .. RO.TIMER_NOTE.gswin
             and src(OLD.stun) == 'timer|timer|' .. RO.TIMER_NOTE.stun and src(OLD.cp3) == 'live|read live|' .. RO.TIMER_NOTE.cp3
             and src(ST(false)) == 'live|read live|' .. RO.TIMER_NOTE.stealth
-            and src(EF('garrote', 'on')) == 'timer|timer|Timer: 18 s since your last Garrote. Starts over when the target changes.'
+            and src(EF('garrote', 'on')) == 'timer|timer|Timer from your last Garrote: 18 s.'
             and src(SP('shank', 'cd')):find('not for how long') and src(SP('shank', 'usable')):find('energy included') end)()""", "source and note of each clause")
     r.do("NightbladeDB.lang = 'fr'")
     texts("{ EF('rupture', 'off'), CP('ge', 2) }", "fin de Rupture et au moins 2 points", "Affiché quand Rupture a pris fin et quand il y a au moins 2 points de combo.")
@@ -1882,6 +1889,276 @@ RO.SetActive(1, true); RO.db.list[1].after.mode = 'loop'; E.Refresh()""")
                 if m.label:GetStringWidth() > m.width - 24 then return false end
             end
         end return true end)()""", "French labels fit the three menus")
+
+
+def effect_runs():
+    """1.9.0: any spell with a duration as a tracked effect (Spellbook.lua, Rotation.lua) and the rule window's « lasts » line."""
+    def q(s):
+        return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "\\r").replace("\n", "\\n") + '"'
+    def points(intro, lines):
+        return intro + " :" + "".join(f"\r\n {i} point{'s' if i > 1 else ''} : {t}" for i, t in enumerate(lines, 1))
+    # The user's own client (French), 2026-12-22. id: line, name, text, duration read.
+    SPELLS = [
+        (6603, 1, "Attaque", "", None),
+        (20577, 1, "Cannibalisme", "Une fois activé, rend 7 % du total des points de vie et 7 % du total des points de mana toutes les 2 s pendant 10 sec. Ne fonctionne que sur les corps des personnages morts-vivants et humanoïdes", 10),
+        (11294, 2, "Attaque pernicieuse", "Une attaque instantanée qui inflige 68 points de dégâts en plus des dégâts normaux de votre arme. Vous gagnez 1 point de combo.", None),
+        (5277, 2, "Evasion", "Les chances d'esquiver du voleur sont augmentées de 50% pendant 15 sec.", 15),
+        (11305, 2, "Sprint", "Augmente la vitesse de déplacement du voleur de 70% pendant 15 sec. N'interrompt pas le camouflage.", 15),
+        (11286, 2, "Suriner", "Inflige 75 points de dégâts, interrompt votre attaque et stupéfie la cible pendant 5 sec. La cible doit vous faire face. Tout dégât subi dissipe l’effet. Confère 1 point de combo.", 5),
+        (11297, 3, "Assommer", "Stupéfie la cible pendant 45 sec au maximum. Ne fonctionne que sur les humanoïdes qui ne sont pas engagés en combat. Tous les dégâts subis interrompent l’effet.", 45),
+        (1787, 3, "Camouflage", "Permet au voleur de se déplacer silencieusement, mais réduit sa vitesse de 25%. Dure jusqu'à ce qu'il soit annulé.", None),
+        (14278, 3, "Frappe fantomatique", "Une attaque qui inflige 125 % des dégâts de l’arme (180 % si une dague est équipée en main droite), augmente vos chances d’esquiver de 15 % pendant 7 sec et permet à votre prochaine utilisation", 7),
+        (1325758, 3, "Marque de mort", DM_REAL, 6),
+        (8643, 4, "Aiguillon perfide", points("Coup de grâce qui étourdit la cible. La durée dépend du nombre de points de combo", [f"{i} secondes" for i in range(2, 7)]), [2, 3, 4, 5, 6]),
+        (1833, 4, "Coup bas", "Etourdit la cible pendant 4 sec. Vous devez être camouflé. Vous gagnez 2 points de combo", 4),
+        (6774, 4, "Débiter", points("Coup de grâce qui augmente la vitesse d’attaque en mêlée de 30 %. L’effet dure plus longtemps selon le nombre de points de combo", [f"{9 + 3 * i} s" for i in range(5)]), [9, 12, 15, 18, 21]),
+        (11300, 4, "Eviscération", points("Coup de grâce qui inflige des dégâts en fonction du nombre de points de combo. Les dégâts sont augmentés par la puissance d’attaque", [f"{266 + 200 * i}-{394 + 200 * i} points de dégâts" for i in range(5)]), None),
+        (11198, 4, "Exposer l'armure", points("Coup de grâce qui expose la cible pendant 30 sec et réduit l’armure selon le nombre de points de combo", [f"{450 * i} d’armure" for i in range(1, 6)]), 30),
+        (11290, 4, "Garrot", "Garrotte l'ennemi et lui inflige 1177 points de dégâts en 27 sec, augmentés par votre puissance d'attaque. Il faut être camouflé et derrière la cible. Vous gagnez 1 point de combo.", 27),
+        (11275, 4, "Rupture", RUP_REAL, [12, 14, 16, 18, 20]),
+    ]
+    def lua_value(v):
+        return "nil" if v is None else "{" + ",".join(map(str, v)) + "}" if isinstance(v, list) else str(v)
+    PRE = "STATE.desc, STATE.spellNames, BOOK, LINES = {}, {}, {}, {}\n"
+    j = 0
+    for tab, name in enumerate(("Général", "Combat", "Finesse", "Assassinat"), 1):
+        mine = [s for s in SPELLS if s[1] == tab]
+        PRE += f"LINES[{tab}] = {{ {q(name)}, {j}, {len(mine)} }}\n"
+        for sid, _, nm, text, _ in mine:
+            j += 1
+            PRE += (f"BOOK[{j}] = {{ spellID = {sid}, name = {q(nm)}, subName = '', itemType = 1, isPassive = false }}; STATE.known[{sid}] = true; "
+                    f"STATE.spellNames[{sid}] = {q(nm)}; STATE.desc[{sid}] = {q(text)}\n")
+    PRE += """Enum.SpellBookSpellBank = { Player = 0 }
+C_SpellBook = {
+    GetNumSpellBookSkillLines = function() return #LINES end,
+    GetSpellBookSkillLineInfo = function(i) local l = LINES[i] return { name = l[1], itemIndexOffset = l[2], numSpellBookItems = l[3] } end,
+    GetSpellBookItemInfo = function(j) return BOOK[j] end,
+}
+SAME = function(a, b)
+    if type(a) ~= 'table' or type(b) ~= 'table' then return a == b end
+    for i = 1, 6 do if a[i] ~= b[i] then return false end end return true
+end
+EF = function(e, t, v) return { on = 'effect', e = e, t = t, v = v } end
+"""
+    HARM = """HARM = { [6774] = false, [11305] = false, [5277] = false, [20577] = false }
+C_Spell.IsSpellHarmful = function(id) if HARM[id] == nil then return true end return HARM[id] end
+"""
+    SETUP = """RO, B, E, U = RH.modules.Rotation, RH.modules.Spellbook, RH.modules.RotationEditor, RH.modules.RotationUI
+CAST = function(id) Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'c', id) end"""
+    def start(name, pre=HARM, saved="", lang="fr"):
+        r = Run(name, lang=lang)
+        r.lua.globals().RH = r.ns
+        r.do(PRE + pre + saved + LOGIN + SETUP)
+        return r
+    def rotations(*steps, extra="", loop=""):
+        return ("NightbladeDB = { rotations = { enabled = true, active = 1, instinctAdded = true, shankCap = true, " + extra
+                + "list = { { name = 'Suivi', steps = { " + ", ".join(steps) + " }, after = { mode = 'loop', loop = { " + loop + " } } } } } }\n")
+
+    # The parser, on the texts and through the book.
+    r = start("durée des effets")
+    for sid, _, nm, text, want in SPELLS:
+        r.expect(f"SAME(B.ParseDuration({q(text)}), {lua_value(want)})", "parsed: " + nm)
+        r.expect(f"SAME(B.Duration(RH.SPELL_KEY[{sid}] or '#{sid}'), {lua_value(want)})", "read with the book: " + nm)
+    for text, want in (
+            (points("Finishing move that increases melee attack speed", [f"{9 + 3 * i} seconds" for i in range(5)]).replace(" :", ":"), [9, 12, 15, 18, 21]),
+            ("Lasts 1 min.", 60), ("Dure 1,5 s.", 1.5), ("Lasts 2.5 Secs", 2.5), ("Dure 30\u00a0sec.", 30), ("Dure 30\u202fs", 30), ("pendant 8sec", 8), ("5 minutes, puis 10 secondes", 300),
+            ("12 sorts, 5 mines, 3 s’il pleut, 4 s'il neige, 6 sécurités", None), ("", None),
+            (points("Rien", ["2 s", "3 s", "4 s", "5 s"]), 5),
+            (points("Dure 40 s", ["2 s et 3 s", "3 s", "4 s", "5 s", "6 s"]), 40)):
+        r.expect(f"SAME(B.ParseDuration({q(text)}), {lua_value(want)})", "parsed: " + text[:50])
+    r.expect("B.ParseDuration(nil) == nil and B.Duration('#424242') == nil and B.Duration('nope') == nil and B.Duration('stun') == nil", "no spell: no duration")
+    # On the target or not.
+    r.expect("B.OnTarget('rupture') and B.OnTarget('#11198') and not B.OnTarget('snd') and not B.OnTarget('sprint') and not B.OnTarget('#20577') and B.OnTarget('#424242')", "what the game says; unknown: on the target")
+    r.expect("""(function() local d, by, n = NightbladeDB.diag.effects, {}, 0
+        for _, e in ipairs(d.spells) do by[e.key] = e n = n + 1 end
+        return d.harmful == 'C_Spell.IsSpellHarmful' and n == 13 and by.snd.read == '9/12/15/18/21' and by.snd.id == 6774 and by.snd.name == 'Débiter' and by.snd.onTarget == false
+            and by['#11198'].read == 30 and by['#11198'].onTarget == true and by.evis == nil and by.sinister == nil end)()""", "journal of the durations read")
+    r.do("STATE.desc[5277] = ''; STATE.desc[11305] = MakeSecret('Dure 99 sec'); STATE.desc[11286] = 'Dure 8 sec'; Fire('SPELLS_CHANGED')")
+    r.expect("B.Duration('evasion') == 15 and B.Duration('sprint') == 15 and B.Duration('gouge') == 8", "an empty or hidden text keeps what was read; a new one is read")
+    r = start("effets, fonction globale", "IsHarmfulSpell = function(id) if id == 11275 then return MakeSecret(false) end return id ~= 6774 end\n")
+    r.expect("not B.OnTarget('snd') and B.OnTarget('sprint') and B.OnTarget('rupture') and NightbladeDB.diag.effects.harmful == 'IsHarmfulSpell'", "the global function; a hidden answer: on the target")
+    r.expect("(function() for _, e in ipairs(NightbladeDB.diag.effects.spells) do if e.key == 'rupture' then return e.onTarget == 'unknown' end end end)()", "journal: unknown")
+    r = start("effets, aucune fonction", "KEPT, STATE.desc = STATE.desc, {}\n")
+    r.expect("B.OnTarget('snd') and NightbladeDB.diag.effects.harmful == 'none'", "no function: on the target")
+    r.expect("select(2, RO.EffectDuration('rupture')) == 'built-in' and SAME(RO.EffectDuration('rupture'), { 8, 10, 12, 14, 16 }) and RO.EffectDuration('garrote') == 18 "
+             "and RO.EffectDuration('deathmark') == 6 and RO.EffectDuration('snd') == nil", "nothing to read: the three built-in durations")
+    r.do("inCombat = true; STATE.desc = KEPT")
+    r.expect("B.Duration('snd') == nil", "in combat nothing is read")
+    r.do("inCombat = false")
+    r.expect("SAME(B.Duration('snd'), { 9, 12, 15, 18, 21 })", "a text the game loads late: read when asked again")
+    # Death Mark: the 6 s checked in game stay its own, whatever its description's longest time is.
+    r.do("STATE.desc[1325758] = 'Marque la cible pendant 6 s. Recharge de 30 sec.'; Fire('SPELLS_CHANGED')")
+    r.expect("B.Duration('deathmark') == 30 and RO.EffectDuration('deathmark') == 6 and select(2, RO.EffectDuration('deathmark')) == 'built-in'",
+             "Death Mark: what its description says is journaled, not used")
+    r.expect("RO.SetEffectDuration('deathmark', 8) and RO.EffectDuration('deathmark') == 8 and RO.SetEffectDuration('deathmark', nil) and RO.EffectDuration('deathmark') == 6",
+             "the user may still set it")
+
+    # The order of the sources, and the user's value.
+    r = start("durée réglée")
+    def dur(e, value, source):
+        r.expect(f"SAME((RO.EffectDuration('{e}')), {lua_value(value)}) and select(2, RO.EffectDuration('{e}')) == {'nil' if source is None else repr(source)}", f"{e}: {value} {source}")
+    dur("rupture", [12, 14, 16, 18, 20], "description")
+    dur("garrote", 27, "description")
+    dur("#11198", 30, "description")
+    r.expect("RO.SetEffectDuration('#11198', 36) and RO.SetEffectDuration('rupture', { 13, 15, 17, 19, 21.5 })", "set")
+    dur("#11198", 36, "user")
+    dur("rupture", [13, 15, 17, 19, 21.5], "user")
+    r.expect("RO.SetEffectDuration('#11198', { 1, 2, 3, 4, 5 }) == false and RO.SetEffectDuration('rupture', 5) == false and RO.SetEffectDuration('#11198', 601) == false "
+             "and RO.SetEffectDuration('#11198', 0.5) == false and RO.SetEffectDuration('#11198', 2.25) == false and RO.SetEffectDuration('stun', 5) == false and RO.SetEffectDuration('gs', 5) == false "
+             "and RO.db.effects['#11198'] == 36 and RO.db.effects.stun == nil", "another shape, out of bounds, too precise, a composite effect: refused")
+    r.do("RO.SetEffectDuration('#11198', 30); RO.SetEffectDuration('rupture', nil)")
+    r.expect("next(RO.db.effects) == nil", "the value read, or nil: nothing stored")
+    dur("rupture", [12, 14, 16, 18, 20], "description")
+    dur("evis", None, None)
+    dur("stun", None, None)
+    r.expect("RO.DurationText(30) == '30 s' and RO.DurationText({ 9, 12, 15, 18, 21 }) == '9–21 s'", "short texts")
+
+    # Saved data.
+    r = start("durées enregistrées", saved=rotations("{ s = 'hemo' }", extra="""effects = { snd = { 9, 12, 15, 18, 30 }, ['#11198'] = 36.5, sprint = '15', evasion = 0, gouge = 700, cheap = 0/0,
+        kidney = { 2, 3, 4, 5 }, garrote = { 1, 2, 3, 4, 5 }, rupture = { 1, 2, 3, 4, 5, 6 }, stun = 5, gs = 7, nope = 5, ['#12x'] = 5, [3] = 4, finisher = 5, deathmark = { 1, 2, 'x', 4, 5 } }, """))
+    r.expect("RO.dropped == 13", "malformed durations dropped, and counted")
+    r.expect("(function() local n = 0 for _ in pairs(RO.db.effects) do n = n + 1 end return n end)() == 2 and SAME(RO.db.effects.snd, { 9, 12, 15, 18, 30 }) and RO.db.effects['#11198'] == 36.5 "
+             "and NightbladeDB.rotations.effects == RO.db.effects", "good ones kept; five numbers for a fixed effect dropped once it is read")
+    r.expect("(function() for _, e in ipairs(NightbladeDB.diag.rotation) do if e.ev == 'effect durations' then return e.dropped == 1 end end end)()", "that one journaled")
+    r = start("durées enregistrées, illisibles", saved=rotations("{ s = 'hemo' }", extra="effects = 5, "))
+    r.expect("next(RO.db.effects) == nil and #RO.db.list == 1", "not a table: empty")
+
+    # A rank learned: the clause and the duration follow.
+    r = start("rang appris", saved=rotations("{ s = 'hemo', c = { { on = 'effect', e = '#11197', t = 'off' }, { on = 'cp', op = 'ge', v = 2 } } }", extra="effects = { ['#11197'] = 33 }, ",
+                                             loop="{ s = 'hemo', c = { { on = 'effect', e = '#11197', t = 'lt', v = 3 } } }").replace("NightbladeDB", "STATE.spellNames[11197] = \"Exposer l'armure\"; NightbladeDB", 1))
+    r.expect("RO.db.list[1].steps[1].c[1].e == '#11198' and RO.db.list[1].after.loop[1].c[1].e == '#11198' and RO.db.effects['#11198'] == 33 and RO.db.effects['#11197'] == nil", "the new rank written in the clauses and the durations")
+    r.expect("(function() for _, e in ipairs(NightbladeDB.diag.rotation) do if e.ev == 'spell keys' then return e.rewritten == 3 end end end)()", "journaled")
+    r.do("CAST(11198)")
+    r.expect("RO.TimerLeft('#11198') == 33", "and its cast starts the timer")
+
+    # Timers.
+    r = start("minuteries suivies", saved=rotations("{ s = 'hemo', c = { { on = 'effect', e = 'snd', t = 'lt', v = 3 } } }", "{ br = true, a = 'evis', b = 'hemo', c = { { on = 'effect', e = '#11198', t = 'on' } } }",
+                                                    loop="{ s = 'hemo', c = { { on = 'effect', e = 'sprint', t = 'on' } } }"))
+    r.do("STATE.target = true; STATE.targetCP = 4; Fire('PLAYER_TARGET_CHANGED'); inCombat = true; Fire('PLAYER_REGEN_DISABLED'); Advance(0.1)")
+    r.do("COUNT = function(name) local n = 0 for _, e in ipairs(NightbladeDB.diag.rotation) do if e.ev == 'timer' and e.timer == name then n = n + 1 end end return n end")
+    r.do("CAST(6774); CAST(11198); CAST(11305); CAST(20577); CAST(5277); CAST(11294)")
+    r.expect("RO.TimerLeft('snd') == 18 and RO.TimerLeft('#11198') == 30 and RO.TimerLeft('sprint') == 15", "4 points spent: 18 s; a # spell; one of the loop")
+    r.expect("RO.timers['#20577'] == nil and RO.timers.evasion == nil and RO.timers.sinister == nil", "spells no clause follows: no timer")
+    r.do("STATE.targetCP = 5; Advance(0.1); STATE.targetCP = 0; Advance(0.1); CAST(11275); CAST(11290)")
+    r.expect("RO.TimerLeft('rupture') == 20 and RO.TimerLeft('garrote') == 27 and COUNT('rupture') == 1 and COUNT('garrote') == 1", "Rupture at 5 points already gone: 20 s; Garrote 27 s; one timer a cast")
+    r.do("Advance(2); STATE.targetCP = 0; CAST(6774)")
+    r.expect("RO.TimerLeft('snd') == 9", "points unknown: the shortest")
+    r.do("CAST(1833); CAST(14278); CAST(1325758)")
+    r.expect("RO.TimerLeft('stun') == 4 and RO.TimerLeft('gs') == 7 and RO.TimerLeft('deathmark') == 6 and RO.timers.cheap == nil and RO.timers.ghostly == nil", "the composite effects as before")
+    # The clause.
+    r.expect("RO.Cond({ EF('snd', 'on') }) and not RO.Cond({ EF('snd', 'off') }) and not RO.Cond({ EF('snd', 'lt', 9) }) and RO.Cond({ EF('snd', 'lt', 10) })", "running")
+    r.expect("RO.CondDeadline({ EF('snd', 'on') }) == 'effect' and select(2, RO.CondDeadline({ { on = 'cp', op = 'ge', v = 1 }, EF('#11198', 'on') })) == '#11198' "
+             "and RO.CondDeadline({ EF('snd', 'off') }) == nil and RO.CondDeadline({ EF('snd', 'lt', 3) }) == nil and U.DEADLINE.effect", "a deadline while it must run")
+    r.do("RO.db.list[1].steps = { { s = 'evis', c = { EF('snd', 'on') }, w = 'wait' } }; STATE.cooldowns = {}; RO.Restart('test'); Advance(0.15)")
+    r.expect("U.cur.key == 'evis' and U.deadline.kind == 'effect' and U.layer.secs.text ~= ''", "shown in the slot")
+    # Another target.
+    r.do("STATE.targetGuid = 2; Fire('PLAYER_TARGET_CHANGED')")
+    r.expect("RO.timers['#11198'] == nil and RO.timers.rupture == nil and RO.timers.garrote == nil and RO.timers.deathmark == nil and RO.timers.stun == nil and RO.TimerLeft('gs') > 0 "
+             "and RO.TimerLeft('snd') > 8 and RO.TimerLeft('sprint') > 10", "target changed: what sat on it forgotten, the player's own effects go on")
+    r.do("Advance(10)")
+    r.expect("not RO.Cond({ EF('snd', 'on') }) and RO.Cond({ EF('snd', 'off') }) and RO.Cond({ EF('snd', 'lt', 1) })", "over")
+    # The set follows the rotations.
+    r.do("RO.SetStep(1, 1, 'c', { EF('evasion', 'off') }); CAST(5277); CAST(6774)")
+    r.expect("RO.TimerLeft('evasion') == 15 and RO.TimerLeft('snd') == 0", "a clause changed: its new effect starts a timer, the old one no more")
+    r.do("RO.New(); RO.Delete(1); RO.timers.evasion = nil; CAST(5277); CAST(11305)")
+    r.expect("RO.timers.evasion == nil and not RO.Followed('sprint')", "its rotation deleted")
+    # « Rupture over », the old key.
+    r = start("rupture terminée", saved=rotations("{ s = 'rupture', c = 'norup' }"), lang="en")
+    r.do("GetLocale = function() return 'enUS' end; STATE.target = true; STATE.targetCP = 5; Fire('PLAYER_TARGET_CHANGED'); inCombat = true; Fire('PLAYER_REGEN_DISABLED'); Advance(0.1); RH.modules.Kill.RuptureActive = function() end; CAST(11275); Advance(19)")
+    r.expect("not RO.Cond('norup') and RO.TimerLeft('rupture') > 0", "19 s after a Rupture at 5 points: not over (it was, at 16)")
+    r.do("Advance(1.2)")
+    r.expect("RO.Cond('norup')", "over after 20 s")
+    r.expect("select(3, RO.ClauseSource(RO.Clauses('norup')[1])) == 'Timer from your last Rupture. Read in its description: 12, 14, 16, 18, 20 s.'", "its note")
+
+    # The rule window.
+    r = start("fenêtre de règle, durées", lang="en", saved=rotations("{ s = 'hemo' }", "{ s = 'hemo', c = 'norup' }"))
+    r.do("""GetLocale = function() return 'enUS' end; Slash("")
+CLICK = function(b) b.scripts.OnClick(b, 'LeftButton') end
+PICK = function(menu, label)
+    CLICK(menu)
+    for _, it in ipairs(NightbladeMenuPopup.items) do if it.shown and it.label.text == label then CLICK(it) return end end
+    error('no menu item ' .. label)
+end
+TYPE = function(box, t) box:SetText(t) box.scripts.OnEnterPressed(box) box.scripts.OnEditFocusLost(box) end
+BOXES = function(n) local t, row = {}, W.lasts[n]
+    if not row.shown then return 'none' end
+    for i, b in ipairs(row.boxes) do if b.shown then t[#t + 1] = b.text .. (SAME(b.textColor, { W1.GOLD[1], W1.GOLD[2], W1.GOLD[3] }) and '*' or '') end end
+    return row.label.text .. ' | ' .. table.concat(t, ' ') .. (row.reset.shown and ' | ' .. row.reset.label.text or '')
+end
+W1 = RH.modules.Widgets
+CLICK(E.pool.step[1].cond); W = NightbladeRuleWindow; H = W.height""")
+    def boxes(n, want):
+        got = r.eval(f"BOXES({n})")
+        if got != want:
+            print(f"[fenêtre de règle, durées] FAILED lasts line {n}: {got!r}, wanted {want!r}")
+            sys.exit(1)
+    boxes(1, "none")
+    r.do("PICK(W.rows[1].subject, 'an effect I place')")
+    boxes(1, "lasts (s), by points | 12 14 16 18 20")
+    r.expect("PointY(W.lasts[1]) == -66 and PointY(W.rows[2]) == -98 and PointY(W.say) == -136 and W.add.shown and not W.lasts[2].shown", "under its clause; the rest moves down")
+    r.do("""CLICK(W.rows[1].detail); MENU = {}
+for _, it in ipairs(NightbladeMenuPopup.items) do if it.shown then
+    MENU[#MENU + 1] = it.label.text .. '=' .. (it.side and it.side.shown and it.side.text or '') .. (it.line and it.line.shown and '^' or '') end end
+NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
+    got = list(r.eval("MENU").values())
+    want = ["Cannibalisme=10 s", "Evasion=15 s", "Sprint=15 s", "Suriner=5 s", "Assommer=45 s", "Frappe fantomatique=7 s", "Marque de mort=6 s", "Aiguillon perfide=2–6 s", "Coup bas=4 s",
+            "Débiter=9–21 s", "Exposer l'armure=30 s", "Garrot=27 s", "Rupture=12–20 s", "stun=^", "Strike window="]
+    if got != want:
+        print("[fenêtre de règle, durées] FAILED effect menu:", got)
+        sys.exit(1)
+    r.expect("SAME(NightbladeMenuPopup.items[1].side.textColor, { E.width and RH.modules.Console.COLORS.mute[1], RH.modules.Console.COLORS.mute[2], RH.modules.Console.COLORS.mute[3] })", "durations muted")
+    r.do("CLICK(W.rows[1].subject)")
+    r.expect("not NightbladeMenuPopup.items[1].side.shown", "another menu: no second text left over")
+    r.do("NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher); PICK(W.rows[1].detail, 'stun')")
+    boxes(1, "none")
+    r.do("PICK(W.rows[1].detail, 'Débiter'); PICK(W.rows[1].value, 'ends in less than 3 s')")
+    boxes(1, "lasts (s), by points | 9 12 15 18 21")
+    r.expect("W.sources[1].note.text == 'Timer from your last Débiter. Read in its description: 9, 12, 15, 18, 21 s.'", "the note")
+    r.do("TYPE(W.lasts[1].boxes[5], '30')")
+    boxes(1, "lasts (s), by points | 9 12 15 18 30* | Reset")
+    r.expect("W.sources[1].note.text == 'Timer from your last Débiter: 9, 12, 15, 18, 30 s (set by you). Read in its description: 9, 12, 15, 18, 21 s.' and next(RO.db.effects) == nil", "a changed value: gold, said in the note, not saved yet")
+    r.do("for _, t in ipairs({ '', 'abc', '0', '601', '-5', '1.25', '0x10' }) do TYPE(W.lasts[1].boxes[1], t) end")
+    boxes(1, "lasts (s), by points | 9 12 15 18 30* | Reset")
+    r.do("TYPE(W.lasts[1].boxes[1], ' 9,5 ')")
+    boxes(1, "lasts (s), by points | 9.5* 12 15 18 30* | Reset")
+    r.do("W.lasts[1].boxes[2]:SetText('99'); W.lasts[1].boxes[2].scripts.OnEscapePressed(W.lasts[1].boxes[2]); W.lasts[1].boxes[2].scripts.OnEditFocusLost(W.lasts[1].boxes[2])")
+    boxes(1, "lasts (s), by points | 9.5* 12 15 18 30* | Reset")
+    r.do("CLICK(W.lasts[1].reset)")
+    boxes(1, "lasts (s), by points | 9 12 15 18 21")
+    # Cancel discards; OK saves, a box still being typed in included.
+    r.do("TYPE(W.lasts[1].boxes[5], '30'); CLICK(W.cancel)")
+    r.expect("next(RO.db.effects) == nil and RO.db.list[1].steps[1].c == 'always'", "Cancel: nothing saved")
+    r.do("CLICK(E.pool.step[1].cond); PICK(W.rows[1].subject, 'an effect I place'); PICK(W.rows[1].detail, 'Débiter')")
+    boxes(1, "lasts (s), by points | 9 12 15 18 21")
+    r.do("W.lasts[1].boxes[5]:SetText('30'); CLICK(W.ok)")
+    r.expect("not W.shown and SAME(RO.db.effects.snd, { 9, 12, 15, 18, 30 }) and RO.db.list[1].steps[1].c[1].e == 'snd' and SAME(B.Duration('snd'), { 9, 12, 15, 18, 21 })", "OK: saved")
+    r.do("STATE.target = true; STATE.targetCP = 5; Advance(0.1); CAST(6774)")
+    r.expect("RO.TimerLeft('snd') == 30", "used by the next cast")
+    # Two effects: two lines; the duration belongs to the effect, whatever the line.
+    r.do("CLICK(E.pool.step[2].cond)")
+    boxes(1, "lasts (s), by points | 12 14 16 18 20")
+    r.do("CLICK(W.add); PICK(W.rows[2].subject, 'an effect I place'); PICK(W.rows[2].detail, 'Débiter')")
+    boxes(2, "lasts (s), by points | 9 12 15 18 30* | Reset")
+    r.expect("PointY(W.lasts[1]) == -66 and PointY(W.rows[2]) == -98 and PointY(W.lasts[2]) == -130 and PointY(W.say) == -168 and W.sources[2].note.text:find('set by you') and W.height > H", "each under its clause")
+    r.do("CLICK(W.rows[2].detail); NOW = nil for _, it in ipairs(NightbladeMenuPopup.items) do if it.label.text == 'Débiter' then NOW = it.side.text end end NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)")
+    r.expect("NOW == '9–30 s'", "the menu says the duration in use")
+    r.do("CLICK(W.lasts[2].reset); PICK(W.rows[1].detail, \"Exposer l'armure\"); TYPE(W.lasts[1].boxes[1], '36')")
+    boxes(1, "lasts (s) | 36* | Reset")
+    r.do("TYPE(W.lasts[1].boxes[1], '30')")
+    boxes(1, "lasts (s) | 30")
+    r.do("CLICK(W.ok)")
+    r.expect("next(RO.db.effects) == nil and RO.db.list[1].steps[2].c[1].e == '#11198'", "values equal to the ones read: nothing stored")
+    # An effect whose spell is gone stays in its clause's menu.
+    r.do("RO.SetStep(1, 1, 'c', { EF('#424242', 'off') }); CLICK(E.pool.step[1].cond)")
+    r.expect("W.rows[1].detail.label.text == 'Sort424242' and not W.lasts[1].shown and not W.sources[1].tag.shown and (function() local l = RO.EffectList('#424242') return #l == 16 and l[14] == '#424242' and #RO.EffectList() == 15 end)()", "unknown spell: listed, no duration")
+    # French.
+    r = start("fenêtre de règle, durées en français", saved=rotations("{ s = 'hemo', c = 'norup' }"))
+    r.do("Slash(''); E.pool.step[1].cond.scripts.OnClick(); W = NightbladeRuleWindow; L1 = W.lasts[1]")
+    r.expect("L1.label.text == 'dure (s), selon les points' and L1.reset.label.text == 'Réinitialiser' and W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture. Lu dans sa description : 12, 14, 16, 18, 20 s.'", "French texts")
+    r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
+    r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
+    r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.0'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -2671,10 +2948,6 @@ def parity_runs():
     # 1.5.0, the bleeds' real ticks, with the figures of the solo fights of 2026-12-22: attack power 714, crit 18.75 %,
     # Opportunity 5/5, Serrated Blades 3/3, Coup de grâce 3/3; the descriptions as the game shows them (Garrote 1177
     # over 27 s, Rupture 812 over 20 s at 5 points); measured: Garrote 161.25 a tick, Rupture 122.4, x1.4 under Hemorrhage.
-    RUP_REAL = "Finisseur. 1 point : 353 en 12 s 2 points : 451 en 14 s 3 points : 560 en 16 s 4 points : 681 en 18 s 5 points : 812 en 20 s"
-    GAR_REAL = "Garrotte la cible, infligeant 1177 points de dégâts en 27 s. Vous gagnez 1 point de combo."
-    DM_REAL = ("Finisseur. Marque la cible pendant 6 s. 1 point : 12 % stockés, 918 au plus 2 points : 24 % stockés, 1502 au plus "
-               "3 points : 36 % stockés, 2087 au plus 4 points : 48 % stockés, 2672 au plus 5 points : 60 % stockés, 3257 au plus")
     CDG_TEXT = "Augmente les dégâts de Sort11300 et les dégâts et le taux de stockage de Sort1325758 de 20 %."
     TALENTS = f"{M}.TalentRank = function(ids) return ({{ [14162] = 3, [14057] = 5, [14171] = 3 }})[ids[1]] end"
     def real(name, ap="STATE.ap = 714; STATE.crit = 18.75; "):
@@ -4328,7 +4601,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.8.4" not in read("Nightblade.toc"):
+    if "## Version: 1.9.0" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -4702,6 +4975,7 @@ if __name__ == "__main__":
     readings_runs()
     editor061_runs()
     condition_runs()
+    effect_runs()
     spell_picker_runs()
     auto_runs()
     kill_runs()

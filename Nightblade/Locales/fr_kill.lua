@@ -75,14 +75,19 @@ ns.AddLocale("fr", {
     ["%s ends in less than %d s"] = "%s finit dans moins de %d s",
     ["timer"] = "chronomètre",
     ["read live"] = "lu en direct",
-    ["Timer: %s s since your last %s. Starts over when the target changes."] = "Chronomètre : %s s depuis ton dernier lancer de %s. Repart de zéro si la cible change.",
+    -- An effect's duration (1.9.0): the timer's note, the rule window's line.
+    ["Timer from your last %s. Read in its description: %s."] = "Minuterie depuis ton dernier %s. Lu dans sa description : %s.",
+    ["Timer from your last %s: %s (set by you). Read in its description: %s."] = "Minuterie depuis ton dernier %s : %s (réglé par toi). Lu dans sa description : %s.",
+    ["Timer from your last %s: %s."] = "Minuterie depuis ton dernier %s : %s.",
+    ["lasts (s)"] = "dure (s)",
+    ["lasts (s), by points"] = "dure (s), selon les points",
+    ["Reset"] = "Réinitialiser",
     ["Read live: the game says whether a spell is on cooldown, not for how long."] = "Lu en direct : le jeu dit si un sort est en recharge, pas pour combien de temps.",
     ["Read live: the game says whether the spell can be cast now, energy included."] = "Lu en direct : le jeu dit si le sort peut être lancé maintenant, énergie comprise.",
 
     -- Rotation: timer notes (Rotation.TIMER_NOTE)
     ["Timer: window after your last successful Ghostly Strike (setting, 7 s). The game also says whether Garrote is usable."] = "Chronomètre : fenêtre après ton dernier lancer réussi de Frappe fantomatique (réglage, 7 s). Le jeu dit aussi si Garrot est utilisable.",
     ["Timer: 4 s after your Cheap Shot, or 1 s + 1 s per point after your Kidney Shot. A resisted or broken stun cannot be seen."] = "Chronomètre : 4 s après ton Coup bas, ou 1 s + 1 s par point après ton Aiguillon perfide. Un étourdissement résisté ou brisé ne se voit pas.",
-    ["Timer: Rupture's duration since your last cast (8 to 16 s depending on the points). Starts over when the target changes."] = "Chronomètre : durée de Rupture depuis ton dernier lancer (8 à 16 s selon les points). Repart de zéro si la cible change.",
     ["Read live: the addon knows whether you are in stealth."] = "Lu en direct : l'addon sait si tu es en camouflage.",
     ["Read live: combo points."] = "Lu en direct : points de combo.",
     ["The step shows as soon as the previous one is done."] = "L'étape s'affiche dès que la précédente est faite.",

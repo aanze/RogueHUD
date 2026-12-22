@@ -410,6 +410,7 @@ function methods:GetStringWidth()
     return n * 5.5
 end
 function methods:GetText() return self.text end
+function methods:SetTextColor(r, g, b) self.textColor = { r, g, b } end
 function methods:SetFormattedText(fmt, ...)
     if rawget(self, "noFont") then error("FontString:SetFormattedText(): Font not set") end
     if anySecret(...) then self.text = "<secret>" return end

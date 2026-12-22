@@ -267,6 +267,8 @@ end
 -- Drop-down menu: a button showing the current choice (its short label when
 -- one is given: options = { { value, label [, shortLabel] }, ... } or a
 -- function returning such a list); a click opens the shared popup.
+-- 1.9.0: an option's fourth value is a second text, muted, at the right of
+-- its item; its field "line" draws a hairline above it.
 -- The popup is a top-level panel (FULLSCREEN_DIALOG, fully opaque, gold
 -- hairline, as wide as its widest item, clamped to the screen), closed by a
 -- choice, a click outside, Escape, its owner or the settings window hiding,
@@ -331,6 +333,28 @@ function W.Menu(parent, options, width, get, set)
             end
             it.label:SetText(o[2])
             local w = Num(Call(it.label.GetStringWidth, it.label))
+            if o[4] and not it.side then
+                it.side = C.Font(it, 12, COL.mute, "RIGHT")
+                it.side:SetPoint("RIGHT", -8, 0)
+            end
+            if it.side then
+                it.side:SetText(o[4] or "")
+                it.side:SetShown(o[4] ~= nil)
+                -- On the gold of the current choice, the label's dark.
+                if o[1] == get() then it.side:SetTextColor(0.09, 0.075, 0.04, 1)
+                else it.side:SetTextColor(COL.mute[1], COL.mute[2], COL.mute[3], 1) end
+                local side = o[4] and Num(Call(it.side.GetStringWidth, it.side))
+                if w and side then w = w + side + 14 end
+            end
+            if o.line and not it.line then
+                it.line = it:CreateTexture(nil, "OVERLAY")
+                it.line:SetTexture(WHITE)
+                it.line:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3], 0.5)
+                it.line:SetPoint("TOPLEFT", 0, 0)
+                it.line:SetPoint("TOPRIGHT", 0, 0)
+                it.line:SetHeight(1)
+            end
+            if it.line then it.line:SetShown(o.line == true) end
             if w and w + 20 > widest then widest = w + 20 end
             it:SetSelected(o[1] == get())
             it:SetScript("OnClick", function() closePopup() set(o[1]) b:Refresh() end)

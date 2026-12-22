@@ -252,7 +252,7 @@ end
 -- clauses. It works on a copy; OK hands it to Rot.SetStep / Rot.SetLoop.
 ---------------------------------------------------------------------------
 local RULE_W, RULE_PAD, RULE_ROW = 470, 12, 32
-local rule                  -- the window: kind, n, rot, line (what it edits), draft (the clauses)
+local rule                  -- the window: kind, n, rot, line (what it edits), draft (the clauses), durs (1.9.0: the durations edited, by effect)
 local SECONDS = { 1, 2, 3, 4, 5, 6, 8, 10, 15 }
 
 -- The line being edited is still where it was, in the rotation shown.
@@ -285,12 +285,21 @@ local function subjectOptions(n)
     out[#out + 1] = { "effect", L["an effect I place"] }
     return out
 end
+-- The duration of a clause's effect as the window shows it (1.9.0): the one
+-- being edited, else the one in use; nil when it has none.
+local function ruleDuration(k)
+    if not k or k.on ~= "effect" then return nil end
+    return rule.durs[k.e] or (Rot().EffectDuration(k.e))
+end
 local function detailOptions(k)
     if k.on == "cp" then return { { "ge", L["at least"] }, { "le", L["at most"] }, { "eq", L["exactly"] } } end
     if k.on == "stealth" then return { { true, L["in stealth"] }, { false, L["out of stealth"] } } end
     local out = {}
     if k.on == "effect" then
-        for _, e in ipairs(Rot().EFFECTS) do out[#out + 1] = { e, Rot().EffectName(e, true) } end
+        for _, e in ipairs(Rot().EffectList(k.e)) do
+            local d = ruleDuration({ on = "effect", e = e })
+            out[#out + 1] = { e, Rot().EffectName(e, true), nil, d and Rot().DurationText(d) or nil, line = e == "stun" }
+        end
         return out
     end
     return spellOptions(k.s)
@@ -352,8 +361,35 @@ local function textHeight(fs, width)
     return (math.max(1, math.ceil((Num(Call(fs.GetStringWidth, fs)) or 0) / width)) + breaks) * 14
 end
 
+-- The line under an effect's clause: how long it lasts, one box or five (by
+-- combo points). A value that is not the spell's own is gold; Reset puts the
+-- spell's own back. Returns whether the line is there.
+local function refreshLasts(row, k)
+    local value = ruleDuration(k)
+    row:SetShown(value ~= nil)
+    if not value then return false end
+    local base = Rot().BaseDuration(k.e) or value
+    local five = type(value) == "table"
+    row.label:SetText(five and L["lasts (s), by points"] or L["lasts (s)"])
+    for i, box in ipairs(row.boxes) do
+        box:SetShown(five or i == 1)
+        if five or i == 1 then
+            local v = five and value[i] or value
+            local own = type(base) == "table" and base[i] or base
+            local col = v == own and COL.bone or COL.gold
+            box:SetText(string.format("%g", v))
+            box:SetTextColor(col[1], col[2], col[3], 1)
+        end
+    end
+    row.reset:ClearAllPoints()
+    row.reset:SetPoint("LEFT", row.boxes[five and 5 or 1], "RIGHT", 6, 0)
+    row.reset:SetShown(not Rot().SameDuration(value, base))
+    return true
+end
+
 local function refreshRule()
     local draft, line = rule.draft, rule.line
+    local y = 34
     rule.title:SetText(L("%s · when to show it", spellName(line.br and line.a or line.s)))
     for n, row in ipairs(rule.rows) do
         local k = draft[n]
@@ -364,10 +400,16 @@ local function refreshRule()
         if k then row.detail:Refresh() row.value:Refresh() end
         -- A branch keeps one clause: nothing to remove then.
         row.del:SetShown(k ~= nil and not (line.br and #draft == 1))
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", rule, "TOPLEFT", RULE_PAD, -y)
+        if n == 1 or #draft > 0 then y = y + RULE_ROW end           -- the second: a clause, or the button to add it
+        local lasts = rule.lasts[n]
+        lasts:ClearAllPoints()
+        lasts:SetPoint("TOPLEFT", rule, "TOPLEFT", RULE_PAD, -y)
+        if refreshLasts(lasts, k) then y = y + RULE_ROW end
     end
     rule.add:SetShown(#draft == 1)
-    local y = 34 + RULE_ROW * 2 + 6
-    if #draft == 0 then y = y - RULE_ROW end
+    y = y + 6
     local width = RULE_W - RULE_PAD * 2
     local function put(fs, x, w)
         fs:ClearAllPoints()
@@ -380,7 +422,7 @@ local function refreshRule()
     local said
     for n, src in ipairs(rule.sources) do
         local kind, label, note
-        if draft[n] then kind, label, note = Rot().ClauseSource(draft[n]) end
+        if draft[n] then kind, label, note = Rot().ClauseSource(draft[n], ruleDuration(draft[n])) end
         -- Two clauses with the same source and note: said once.
         local show = note ~= nil and note ~= said
         src.tag:SetShown(show)
@@ -412,6 +454,62 @@ local function refreshRule()
     rule:SetHeight(y + 4 + 22 + RULE_PAD)
 end
 
+-- What was typed in box i of clause n goes into the draft; a text that is no
+-- number of seconds gives way to the value before it.
+local function commitLasts(n, i)
+    local k = rule.draft and rule.draft[n]
+    local value = ruleDuration(k)
+    local five = type(value) == "table"
+    if not value or (i > 1 and not five) then return end
+    local box, now = rule.lasts[n].boxes[i], five and value[i] or value
+    local text = (box:GetText() or ""):match("^%s*(.-)%s*$"):gsub(",", ".")
+    if text == string.format("%g", now) then return end
+    local v = text:find("^%d+%.?%d*$") and Rot().ValidSeconds(tonumber(text))
+    if v and v ~= now then
+        if five then
+            local out = {}
+            for j = 1, 5 do out[j] = j == i and v or value[j] end
+            v = out
+        end
+        rule.durs[k.e] = v
+    end
+    refreshRule()
+end
+-- A click elsewhere in the window leaves the box it was typed in with the
+-- keyboard: every action takes what the boxes say first.
+local function commitAll()
+    for n in ipairs(rule.draft or {}) do
+        for i in ipairs(rule.lasts[n].boxes) do commitLasts(n, i) end
+    end
+end
+
+local function lastsRow(n)
+    local row = CreateFrame("Frame", nil, rule)
+    row:SetSize(RULE_W - RULE_PAD * 2, RULE_ROW)
+    row.label = W.Label(row, "", 12, COL.mute)
+    row.label:SetPoint("LEFT", row, "LEFT", 34, 0)
+    row.boxes = {}
+    for i = 1, 5 do
+        local box = W.EditBox(row, 32, function() commitLasts(n, i) end)
+        Call(box.SetTextInsets, box, 2, 2, 0, 0)
+        Call(box.SetJustifyH, box, "CENTER")
+        Call(box.SetMaxLetters, box, 5)
+        -- Escape in a box: what was typed is forgotten.
+        box:SetScript("OnEscapePressed", function(self) refreshRule() Call(self.ClearFocus, self) end)
+        box:SetPoint("LEFT", row, "LEFT", 180 + (i - 1) * 35, 0)
+        row.boxes[i] = box
+    end
+    row.reset = W.Button(row, L["Reset"], 88, 22, function()
+        local e = rule.draft[n].e
+        commitAll()
+        local base = Rot().BaseDuration(e)
+        -- A copy: the draft never holds the spellbook's own table.
+        rule.durs[e] = type(base) == "table" and { unpack(base) } or base
+        refreshRule()
+    end)
+    return row
+end
+
 local function buildRule()
     rule = W.Panel(UIParent, "NightbladeRuleWindow")
     E.rule = rule
@@ -430,17 +528,16 @@ local function buildRule()
     rule.title = W.Label(rule, "", 13, COL.gold)
     rule.title:SetPoint("TOPLEFT", RULE_PAD, -11)
     Call(rule.title.SetWidth, rule.title, RULE_W - RULE_PAD * 2)
-    rule.rows, rule.sources = {}, {}
+    rule.rows, rule.lasts, rule.sources = {}, {}, {}
     for n = 1, Rot().MAX_CLAUSES do
         local row = CreateFrame("Frame", nil, rule)
-        row:SetSize(RULE_W - RULE_PAD * 2, RULE_ROW)
-        row:SetPoint("TOPLEFT", rule, "TOPLEFT", RULE_PAD, -(34 + (n - 1) * RULE_ROW))
+        row:SetSize(RULE_W - RULE_PAD * 2, RULE_ROW)        -- placed by refreshRule
         row.word = W.Label(row, n == 1 and L["if"] or L["and"], 12, COL.mute)
         row.word:SetPoint("LEFT", row, "LEFT", 0, 0)
         local function clause() return rule.draft[n] end
         row.subject = W.Menu(row, function() return rule.draft and subjectOptions(n) or {} end, 128,
             function() local k = rule.draft and clause() return k and k.on or "always" end,
-            function(v) setSubject(n, v) refreshRule() end)
+            function(v) commitAll() setSubject(n, v) refreshRule() end)
         row.subject:SetPoint("LEFT", row, "LEFT", 34, 0)
         row.detail = W.Menu(row, function() local k = rule.draft and clause() return k and detailOptions(k) or {} end, 142,
             function()
@@ -449,7 +546,7 @@ local function buildRule()
                 if k.on == "cp" then return k.op elseif k.on == "stealth" then return k.v elseif k.on == "spell" then return k.s end
                 return k.e
             end,
-            function(v) setDetail(clause(), v) refreshRule() end)
+            function(v) commitAll() setDetail(clause(), v) refreshRule() end)
         row.detail:SetPoint("LEFT", row, "LEFT", 166, 0)
         row.value = W.Menu(row, function() local k = rule.draft and clause() return k and valueOptions(k) or {} end, 110,
             function()
@@ -458,11 +555,12 @@ local function buildRule()
                 if k.on == "cp" or k.t == "lt" then return k.v end
                 return k.t
             end,
-            function(v) setValue(clause(), v) refreshRule() end)
+            function(v) commitAll() setValue(clause(), v) refreshRule() end)
         row.value:SetPoint("LEFT", row, "LEFT", 312, 0)
-        row.del = W.Button(row, "×", 20, 20, function() table.remove(rule.draft, n) refreshRule() end)
+        row.del = W.Button(row, "×", 20, 20, function() commitAll() table.remove(rule.draft, n) refreshRule() end)
         row.del:SetPoint("LEFT", row, "LEFT", 426, 0)
         rule.rows[n] = row
+        rule.lasts[n] = lastsRow(n)
         local src = { tag = W.Label(rule, "", 11), note = W.Label(rule, "", 11, COL.mute) }
         Call(src.note.SetWidth, src.note, RULE_W - RULE_PAD * 2 - 80)
         Call(src.note.SetWordWrap, src.note, true)
@@ -470,6 +568,7 @@ local function buildRule()
     end
     -- In the place of the second clause.
     rule.add = W.Button(rule, L["+ Add a condition"], 160, 22, function()
+        commitAll()
         rule.draft[2] = freshClause(rule.draft[1].on == "cp" and "effect" or "cp")
         refreshRule()
     end)
@@ -481,10 +580,15 @@ local function buildRule()
         Call(fs.SetWordWrap, fs, true)
     end
     rule.ok = W.Button(rule, L["OK"], 80, 22, function()
+        commitAll()
         local valid = ruleValid()
-        local kind, n, c = rule.kind, rule.n, Rot().ValidCond(rule.draft)
+        local kind, n, c, draft, durs = rule.kind, rule.n, Rot().ValidCond(rule.draft), rule.draft, rule.durs
         E.CloseRule()
         if valid and c then
+            -- 1.9.0: the durations belong to the effects, whatever the line.
+            for _, k in ipairs(draft) do
+                if k.on == "effect" and durs[k.e] then Rot().SetEffectDuration(k.e, durs[k.e]) end
+            end
             if kind == "loop" then Rot().SetLoop(sel(), n, "c", c) else Rot().SetStep(sel(), n, "c", c) end
         end
         E.Refresh()
@@ -502,6 +606,9 @@ function E.OpenRule(kind, n, owner)
     if rule and rule:IsShown() and rule.owner == owner then E.CloseRule() return end
     W.ClosePopup()
     if not rule then buildRule() end
+    -- Moved from another line: its boxes give the keyboard back first.
+    for _, row in ipairs(rule.lasts) do for _, box in ipairs(row.boxes) do Call(box.ClearFocus, box) end end
+    rule.durs = {}
     rule.kind, rule.n, rule.rot, rule.line, rule.owner = kind, n, r, line, owner
     rule.draft = Rot().Clauses(line.c)
     if line.br and #rule.draft == 0 then rule.draft[1] = freshClause("cp") end
