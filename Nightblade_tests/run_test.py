@@ -2721,6 +2721,23 @@ STATE.desc = { [20577] = "Lorsqu'il est activé, régénère 7% du total des poi
     r.do('Fire("UNIT_HEALTH", "player")')
     r.expect(f"{H}.Own().done == 3 and {H}.hot.value == 140", "the health moves, 0.7 s late: the tick leaves the watermark")
     r.do('STATE.playerChannel = false; STATE.channelStart = nil; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "c", 20577)')
+    # 1.6.1, from a real journal: natural regeneration moved the health 0.3 s before the third, fourth and fifth ticks
+    # (ticks at +2.09 and +4.08, then health changes at +5.70, +7.73 and +9.78): counted for them, the watermark's far
+    # end went down, then up again when the real tick landed.
+    r.do('STATE.playerChannel = true; STATE.channelStart = now; Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "c", 20577); C0 = now')
+    r.do('GoTo(C0 + 2.09); Fire("UNIT_HEALTH", "player"); GoTo(C0 + 4.08); Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{H}.Own().done == 2 and {H}.hot.value == 210", "two ticks on their time")
+    r.do('GoTo(C0 + 5.70); Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{H}.Own().done == 2 and {H}.hot.value == 210", "the health moves 0.3 s before the third tick (regeneration): not the tick, the watermark keeps its share")
+    r.do('GoTo(C0 + 6.09); Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{H}.Own().done == 3 and {H}.hot.value == 140", "the tick itself, on its time: given up now")
+    r.do('GoTo(C0 + 7.73); Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{H}.Own().done == 3", "regeneration again before the fourth")
+    r.do('GoTo(C0 + 7.92); Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{H}.Own().done == 4 and {H}.hot.value == 70", "a tick 0.08 s early (seen in game) is still the tick")
+    r.expect("(function() local e = NightbladeDB.diag.healEvents local n = 0 for i = 1, #e do if e[i].what:find('not a tick', 1, true) then n = n + 1 end end return n >= 2 end)()",
+             "the health changes that were not ticks are in the journal")
+    r.do('STATE.playerChannel = false; STATE.channelStart = nil; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "c", 20577)')
     # Description without the numbers: the usual 7 % / 2 s.
     r.do("STATE.desc[20577] = 'Dévore un cadavre.'; STATE.playerChannel = true; Fire('UNIT_SPELLCAST_CHANNEL_START', 'player', 'c', 20577)")
     r.expect(f"{H}.Own().total == 350 and {H}.Own().interval == 2", "unreadable description: usual values")
@@ -3803,7 +3820,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.6.0" not in read("Nightblade.toc"):
+    if "## Version: 1.6.1" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

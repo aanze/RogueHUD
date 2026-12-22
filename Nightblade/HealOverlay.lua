@@ -136,6 +136,14 @@ H.Stop = stop
 -- flash at each tick when the count followed a timer). The timer only
 -- catches up a tick whose health change never came (health already full).
 H.TICK_WINDOW = 0.3        -- seconds either side of a tick's expected time
+-- 1.6.1, a channel (Cannibalize, bandage): its ticks follow the channel's
+-- own start, and 12 ticks of a real journal came between 0.08 s before and
+-- 0.09 s after their time. Natural regeneration moves the health every 2 s
+-- on a rhythm of its own: in that journal it fell 0.3 s before the third,
+-- fourth and fifth ticks of a Cannibalize and was counted for them. The
+-- watermark gave a share up before the bar gained it: its far end went
+-- down, then up again when the real tick landed, at each tick.
+H.TICK_EARLY = 0.12        -- a channel's tick comes no earlier than this before its time
 H.TICK_GRACE = 0.35        -- a tick not seen this long after its time is counted anyway (not food)
 H.TICK_LATE = 0.8          -- a health change up to this late is still the tick
 function H.OwnRemaining(now)
@@ -171,7 +179,7 @@ function H.OnHealth(now)
     if n < 1 or n <= own.done or n > own.ticks then return false end
     local off = now - (own.startAt + n * own.interval)
     -- A food tick may come late (no timer counts it any more): more room after.
-    if off < -H.TICK_WINDOW or off > H.TICK_LATE then return false end
+    if off < -(own.channel and H.TICK_EARLY or H.TICK_WINDOW) or off > H.TICK_LATE then return false end
     own.done = n
     own.lastTick = now
     return true
@@ -246,8 +254,9 @@ ns.On("UNIT_HEALTH", function()
         H.Update()
         H.Lead()
         H.Note("tick " .. own.kind)
-    elseif own and own.kind == "food" then
-        -- Journal: every health change while eating, against the food's rhythm.
+    elseif own then
+        -- Journal: every other health change during an own heal, against its
+        -- rhythm (food since 1.0.3; channels too since 1.6.1).
         H.Note(string.format("health +%.2f (not a tick)", GetTime() - own.startAt))
     end
 end, "player")
