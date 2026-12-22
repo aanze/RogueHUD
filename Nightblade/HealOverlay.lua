@@ -137,7 +137,7 @@ H.Stop = stop
 -- catches up a tick whose health change never came (health already full).
 H.TICK_WINDOW = 0.3        -- seconds either side of a tick's expected time
 -- 1.6.1, a channel (Cannibalize, bandage): its ticks follow the channel's
--- own start, and 12 ticks of a real journal came between 0.08 s before and
+-- own start, and 10 ticks of a real journal came between 0.08 s before and
 -- 0.09 s after their time. Natural regeneration moves the health every 2 s
 -- on a rhythm of its own: in that journal it fell 0.3 s before the third,
 -- fourth and fifth ticks of a Cannibalize and was counted for them. The
