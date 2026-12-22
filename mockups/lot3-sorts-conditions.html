@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightblade : lot 3, sorts du grimoire et conditions libres</title>
+<style>
+  :root {
+    --bg: #0b0d11; --panel: #0f1217; --line: #2a2f38; --gold: #c8a45a; --gold-soft: rgba(200,164,90,.55);
+    --bone: #e9e4d8; --mute: #8b8f98; --field: #12161c; --live: #7fc08a; --timer: #d9b25f; --no: #c9706a;
+    --font: "Barlow Condensed", "Bahnschrift SemiCondensed", "Bahnschrift", "Arial Narrow", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #07080a; color: var(--bone); font-family: var(--font); font-size: 15px; letter-spacing: .02em; }
+  .page { max-width: 980px; margin: 0 auto; padding: 22px 18px 48px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; color: var(--gold); letter-spacing: .06em; text-transform: uppercase; }
+  h2 { font-size: 18px; font-weight: 600; margin: 34px 0 4px; color: var(--gold); letter-spacing: .05em; text-transform: uppercase; }
+  .lead { color: var(--mute); margin: 0 0 14px; max-width: 800px; line-height: 1.35; font-size: 16px; }
+  .lead b, .why b { color: var(--gold); font-weight: 600; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .tabs button {
+    font: inherit; font-size: 16px; color: var(--bone); background: var(--field); border: 1px solid var(--line);
+    padding: 7px 14px; cursor: pointer; letter-spacing: .04em;
+  }
+  .tabs button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: #161a20; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .why { min-height: 62px; margin: 0 0 12px; max-width: 820px; line-height: 1.35; font-size: 16px; }
+  [hidden] { display: none !important; }
+
+  /* the settings panel, to the scale of the game window */
+  .scroll { overflow-x: auto; }
+  .panel { width: 912px; background: var(--panel); border: 1px solid var(--gold-soft); padding: 14px 20px 22px; position: relative; }
+  .check { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .box { width: 17px; height: 17px; border: 1px solid var(--gold); background: var(--gold); }
+  .note { color: var(--mute); font-size: 13px; margin: 0 0 14px 27px; }
+  .rows { margin-top: 14px; }
+  .row { position: relative; height: 36px; }
+  .row > * { position: absolute; top: 50%; transform: translateY(-50%); }
+  .arrows { left: 16px; display: grid; gap: 2px; }
+  .arrows i { display: block; width: 18px; height: 13px; border: 1px solid var(--gold-soft); position: relative; }
+  .arrows i::after { content: ""; position: absolute; left: 5px; top: 4px; border: 4px solid transparent; }
+  .arrows i.up::after { border-bottom-color: var(--gold); top: -1px; }
+  .arrows i.dn::after { border-top-color: var(--gold); }
+  .num { left: 40px; color: var(--mute); }
+  .ic { left: 59px; width: 22px; height: 22px; }
+  .name { left: 91px; white-space: nowrap; }
+  .dd { height: 26px; border: 1px solid var(--gold-soft); background: var(--field); padding: 3px 22px 3px 8px; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dd::after { content: ""; position: absolute; right: 8px; top: 10px; border: 4px solid transparent; border-top-color: var(--gold); }
+  .dd.on { border-color: var(--gold); }
+  .cond { left: 218px; width: 206px; }
+  .del { left: 760px; width: 24px; height: 24px; border: 1px solid var(--gold-soft); text-align: center; line-height: 20px; font-size: 14px; }
+  .add { display: inline-block; margin-top: 10px; width: 204px; height: 26px; border: 1px solid var(--gold-soft); text-align: center; line-height: 24px; font-size: 14.5px; }
+  .add.on { border-color: var(--gold); color: var(--gold); }
+  .tag { font-size: 12.5px; white-space: nowrap; }
+  .tag::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; }
+  .tag.live { color: var(--live); } .tag.timer { color: var(--timer); } .tag.no { color: var(--no); }
+  .row .tag { left: 600px; }
+  svg.sp { display: block; width: 100%; height: 100%; border: 1px solid #000; outline: 1px solid rgba(255,255,255,.14); outline-offset: -2px; }
+
+  /* the spell picker */
+  .pick { position: relative; width: 440px; margin: 8px 0 0 0; background: #0c0f14; border: 1px solid var(--gold); padding: 10px 12px 12px; }
+  .pick input { width: 100%; font: inherit; font-size: 15px; color: var(--bone); background: var(--field); border: 1px solid var(--gold-soft); padding: 5px 8px; }
+  .pick input::placeholder { color: var(--mute); }
+  .books { display: flex; gap: 4px; margin: 8px 0 6px; flex-wrap: wrap; }
+  .books button { font: inherit; font-size: 14px; color: var(--mute); background: none; border: 1px solid var(--line); padding: 3px 9px; cursor: pointer; }
+  .books button[aria-pressed="true"] { color: var(--gold); border-color: var(--gold-soft); background: #161a20; }
+  .list { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; max-height: 232px; overflow-y: auto; }
+  .item { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border: 1px solid transparent; cursor: pointer; background: none; color: inherit; font: inherit; text-align: left; }
+  .item:hover, .item:focus-visible { border-color: var(--gold-soft); background: #161a20; }
+  .item .s { width: 22px; height: 22px; flex: none; }
+  .item small { display: block; color: var(--mute); font-size: 12px; line-height: 1.1; }
+  .pick .hint { color: var(--mute); font-size: 12.5px; margin: 8px 0 0; }
+  .none { color: var(--mute); font-size: 14px; padding: 8px 4px; grid-column: 1 / -1; }
+
+  /* variant A: the sentence in the line */
+  .a1 { left: 218px; width: 134px; } .a2 { left: 356px; width: 124px; } .a3 { left: 484px; width: 90px; }
+  .plus { left: 580px; width: 24px; height: 24px; border: 1px solid var(--gold-soft); color: var(--gold); text-align: center; line-height: 20px; }
+  .row.a .tag { left: 612px; }
+  /* variant B: the menu, with sections */
+  .menu { position: absolute; background: #0c0f14; border: 1px solid var(--gold); padding: 5px 0; width: 232px; font-size: 14.5px; z-index: 2; }
+  .menu div { padding: 3px 10px; white-space: nowrap; }
+  .menu .sec { color: var(--mute); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; padding-top: 7px; }
+  .menu .sel { background: #1b2028; color: var(--gold); }
+  .menu .sub::after { content: "›"; float: right; color: var(--gold); }
+  /* variant C: the rule window */
+  .win { position: relative; width: 470px; margin-top: 8px; background: #0c0f14; border: 1px solid var(--gold); padding: 10px 12px 12px; }
+  .win h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; color: var(--gold); letter-spacing: .05em; }
+  .line { position: relative; height: 32px; }
+  .line > * { position: absolute; top: 50%; transform: translateY(-50%); }
+  .line .w { left: 0; color: var(--mute); width: 30px; }
+  .line .c1 { left: 34px; width: 128px; } .line .c2 { left: 166px; width: 142px; } .line .c3 { left: 312px; width: 110px; }
+  .line .x { left: 430px; width: 24px; height: 24px; border: 1px solid var(--gold-soft); text-align: center; line-height: 20px; }
+  .win .say { margin: 8px 0 0; font-size: 14.5px; }
+  .win .say .tag { margin-left: 8px; }
+  .win .fine { color: var(--mute); font-size: 12.5px; margin: 6px 0 0; line-height: 1.3; }
+  .btns { display: flex; gap: 8px; margin-top: 10px; }
+  .btns span { border: 1px solid var(--gold-soft); padding: 2px 16px; font-size: 14.5px; }
+  .btns span:first-child { border-color: var(--gold); color: var(--gold); }
+
+  table { border-collapse: collapse; width: 100%; max-width: 912px; font-size: 15.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); line-height: 1.3; }
+  th { color: var(--mute); font-weight: 400; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; }
+  td:first-child { white-space: nowrap; }
+  td .tag { font-size: 14px; }
+  .legend { color: var(--mute); font-size: 14px; margin-top: 18px; max-width: 820px; line-height: 1.35; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Lot 3 · sorts du grimoire et conditions libres</h1>
+  <p class="lead">Pour qu'un voleur Combat ou Assassinat monte sa rotation : n'importe quel sort de son grimoire dans une ligne, et une condition qu'il compose au lieu de la choisir parmi neuf. L'exemple est une boucle de priorités Combat. Les libellés du jeu sont en anglais, comme dans ta fenêtre de réglages.</p>
+
+  <h2>1 · Choisir un sort</h2>
+  <p class="lead">« + Add a line » (et un clic sur l'icône d'une ligne) ouvre le grimoire au lieu de la liste fixe de 18 sorts. L'onglet <b>Rotation</b> garde les sorts d'attaque de ta spé en premier ; les autres onglets sont ceux du grimoire. La recherche marche : essaie « ki » ou « rush ».</p>
+  <div class="scroll">
+  <div class="panel">
+    <div class="check"><span class="box"></span><span>Priority loop</span></div>
+    <p class="note">After the sequence, at every moment: the first line whose condition is true and whose spell is ready.</p>
+    <div class="rows" id="rows1"></div>
+    <span class="add on">+ Add a line</span>
+    <div class="pick">
+      <input id="q" type="text" placeholder="Search the spellbook" aria-label="Search the spellbook">
+      <div class="books" id="books" role="group" aria-label="Spellbook tab"></div>
+      <div class="list" id="list"></div>
+      <p class="hint">Only the spells you know. Passive talents are left out. The highest rank you know is used.</p>
+    </div>
+  </div>
+  </div>
+
+  <h2>2 · Écrire une condition</h2>
+  <p class="lead">Une condition devient une phrase en trois morceaux : <b>sur quoi</b> (points de combo, camouflage, un de mes sorts, un effet que je pose), <b>quel test</b>, <b>quelle valeur</b>. Trois façons de la saisir, sur la ligne « Slice and Dice ».</p>
+  <div class="tabs" role="group" aria-label="Variante">
+    <button type="button" data-v="a" aria-pressed="false">A · la phrase dans la ligne</button>
+    <button type="button" data-v="b" aria-pressed="false">B · le menu actuel, enrichi</button>
+    <button type="button" data-v="c" aria-pressed="true">C · une petite fenêtre de règle</button>
+  </div>
+  <p class="why" id="why"></p>
+  <div class="scroll">
+  <div class="panel" id="p2"></div>
+  </div>
+
+  <h2>3 · Ce que le jeu permet</h2>
+  <p class="lead">En combat le jeu cache une partie des informations aux addons. Chaque condition porte donc une pastille qui dit d'où elle vient, comme la note « Timer » d'aujourd'hui.</p>
+  <table>
+    <thead><tr><th>Condition</th><th>Source</th><th>Ce que ça donne</th></tr></thead>
+    <tbody>
+      <tr><td>Combo points: at least / at most / exactly N</td><td><span class="tag live">read live</span></td><td>Fiable. Remplace « at 5 points », « under 5 », « 3 or more », « 3 or fewer ».</td></tr>
+      <tr><td>In stealth / out of stealth</td><td><span class="tag live">read live</span></td><td>Fiable.</td></tr>
+      <tr><td>A spell of mine: is ready / is on cooldown</td><td><span class="tag live">read live</span></td><td>Fiable : le jeu dit si un sort est en recharge, pas pour combien de temps.</td></tr>
+      <tr><td>A spell of mine: is usable</td><td><span class="tag live">read live</span></td><td>Fiable. Couvre l'énergie (« assez pour ce sort ») et les sorts à déclencheur comme Riposte après une parade.</td></tr>
+      <tr><td>An effect I place: is running / is over</td><td><span class="tag timer">timer</span></td><td>Minuterie lancée à ton sort, durée lue dans sa description (ou saisie). Ne voit pas un effet résisté tard, ni un effet rafraîchi ou retiré par quelqu'un d'autre. C'est déjà le cas de « Rupture over ».</td></tr>
+      <tr><td>An effect I place: ends in less than N s</td><td><span class="tag timer">timer</span></td><td>Même minuterie. Utile pour relancer Slice and Dice avant la fin.</td></tr>
+      <tr><td>Energy above N</td><td><span class="tag no">not possible</span></td><td>L'énergie est cachée, même hors combat. À la place : « is usable » sur le sort qu'on veut pouvoir payer.</td></tr>
+      <tr><td>Target's health under N %</td><td><span class="tag no">not possible</span></td><td>La vie de la cible est cachée. Seul le « Finisher (auto) » en tient compte, par l'estimation de mort.</td></tr>
+      <tr><td>An effect placed by someone else, a proc</td><td><span class="tag no">not possible</span></td><td>Les effets ne sont pas lisibles en combat. Pas de condition sur le Poison d'un autre voleur ni sur un déclenchement aléatoire.</td></tr>
+    </tbody>
+  </table>
+  <p class="legend">À mesurer en jeu avant de coder : la lecture du grimoire (liste des sorts connus, par onglet) et la durée d'un effet lue dans la description d'un sort quelconque. Les icônes sont des dessins de remplacement ; en jeu ce sont celles des sorts.</p>
+</div>
+
+<script>
+  // Drawn stand-ins for the game's spell icons.
+  const ART = {
+    snd:       ['#5c4a16', '<path d="M5 17 L19 7 M5 12 L19 2 M5 22 L19 12" stroke="#ffe08a" stroke-width="2"/>'],
+    rush:      ['#6b2a12', '<path d="M13 3 L7 13 H12 L10 21 L18 10 H13 Z" fill="#ffb36b"/>'],
+    flurry:    ['#27445c', '<path d="M5 18 L15 5 M9 20 L19 7" stroke="#bfe3ff" stroke-width="2.4"/>'],
+    riposte:   ['#3f4a2a', '<path d="M5 6 L19 18" stroke="#dfe8b8" stroke-width="2.4"/><path d="M19 6 L12 12" stroke="#9fb06a" stroke-width="2.4"/>'],
+    evis:      ['#6b4a12', '<path d="M5 19 L18 5 M5 5 L18 19" stroke="#ffd27a" stroke-width="2.6"/>'],
+    sinister:  ['#3a2f55', '<path d="M6 19 L16 6 L18 8 L9 20 Z" fill="#b9a7e6"/><path d="M5 12 L9 8" stroke="#e9e4d8" stroke-width="1.5"/>'],
+    kick:      ['#4a3320', '<path d="M6 6 V15 H17 V19 H5" stroke="#f0c9a0" stroke-width="2.6" fill="none"/>'],
+    kidney:    ['#5a2030', '<circle cx="9" cy="12" r="4" fill="#f09aa8"/><circle cx="15" cy="12" r="4" fill="#d76a80"/>'],
+    gouge:     ['#2f4d44', '<circle cx="12" cy="12" r="6" fill="none" stroke="#a9e5d2" stroke-width="2"/><circle cx="12" cy="12" r="2" fill="#a9e5d2"/>'],
+    expose:    ['#4d4d55', '<path d="M12 4 L19 7 V13 C19 17 12 20 12 20 C12 20 5 17 5 13 V7 Z" fill="none" stroke="#d9dde3" stroke-width="2"/><path d="M8 16 L16 8" stroke="#ff8a7a" stroke-width="2"/>'],
+    rupture:   ['#6e1616', '<path d="M5 6 L19 18" stroke="#ff8a7a" stroke-width="3"/><circle cx="8" cy="17" r="1.8" fill="#ff5a4a"/>'],
+    garrote:   ['#5a1d1d', '<path d="M4 19 L20 5" stroke="#e7c9a0" stroke-width="2"/><circle cx="6" cy="17" r="2.2" fill="#c23b3b"/>'],
+    backstab:  ['#33263f', '<path d="M12 3 L15 15 L12 21 L9 15 Z" fill="#e0d4f5"/>'],
+    feint:     ['#3a3f4a', '<path d="M5 12 H13 M13 12 L9 8 M13 12 L9 16 M17 6 V18" stroke="#cfd6e3" stroke-width="2" fill="none"/>'],
+    sprint:    ['#234a2a', '<path d="M5 17 L10 9 L14 13 L19 5" stroke="#a8eaa0" stroke-width="2.4" fill="none"/>'],
+    evasion:   ['#274a4a', '<path d="M6 6 C14 6 10 18 18 18" stroke="#a0e5e5" stroke-width="2.4" fill="none"/>'],
+    vanish:    ['#1d2230', '<circle cx="12" cy="12" r="6" fill="none" stroke="#7d8798" stroke-width="2" stroke-dasharray="3 3"/>'],
+    cold:      ['#1f3a5c', '<path d="M12 4 V20 M5 8 L19 16 M19 8 L5 16" stroke="#bfe0ff" stroke-width="1.8"/>'],
+    mutilate:  ['#3c1f33', '<path d="M7 19 L11 5 M13 19 L17 5" stroke="#f0a8d8" stroke-width="2.4"/>'],
+    envenom:   ['#1f4a26', '<path d="M12 4 C16 10 17 13 12 20 C7 13 8 10 12 4 Z" fill="#7fe07a"/>'],
+    blind:     ['#4a4020', '<path d="M4 12 C8 7 16 7 20 12 C16 17 8 17 4 12 Z" fill="none" stroke="#e8d79a" stroke-width="2"/><path d="M5 19 L19 5" stroke="#e8d79a" stroke-width="2"/>'],
+  };
+  const svg = (k) => `<svg class="sp" viewBox="0 0 24 24" role="img" aria-label="${k}"><rect width="24" height="24" fill="${ART[k][0]}"/>${ART[k][1]}</svg>`;
+  const tag = (t) => ({ live: '<span class="tag live">read live</span>', timer: '<span class="tag timer">timer</span>' })[t];
+
+  // The example: a Combat priority loop. [icon, name, condition as a sentence, source, the sentence's three parts]
+  const LINES = [
+    ['snd', 'Slice and Dice', 'Slice and Dice is over', 'timer', ['an effect I place', 'Slice and Dice', 'is over']],
+    ['riposte', 'Riposte', 'Riposte is usable', 'live', ['a spell of mine', 'Riposte', 'is usable']],
+    ['rush', 'Adrenaline Rush', 'always', null, ['always']],
+    ['flurry', 'Blade Flurry', 'always', null, ['always']],
+    ['evis', 'Eviscerate', 'at least 5 combo points', 'live', ['combo points', 'at least', '5']],
+    ['sinister', 'Sinister Strike', 'always', null, ['always']],
+  ];
+  const arrows = (i) => `<span class="arrows">${i > 0 ? '<i class="up"></i>' : ''}${i < LINES.length - 1 ? '<i class="dn"></i>' : ''}</span>`;
+  const head = (i) => `${arrows(i)}<span class="num">${i + 1}</span><span class="ic">${svg(LINES[i][0])}</span><span class="name">${LINES[i][1]}</span>`;
+
+  // 1. The spell picker.
+  document.getElementById('rows1').innerHTML = LINES.map((l, i) =>
+    `<div class="row">${head(i)}<span class="dd cond">${l[2]}</span>${l[3] ? tag(l[3]) : ''}<span class="del">×</span></div>`).join('');
+  const BOOK = {
+    Rotation: [['sinister', 'Sinister Strike', '+1 point'], ['evis', 'Eviscerate', 'finisher'], ['snd', 'Slice and Dice', 'finisher, 21 s'], ['rupture', 'Rupture', 'finisher, bleed'],
+               ['riposte', 'Riposte', 'after a parry'], ['rush', 'Adrenaline Rush', 'cooldown'], ['flurry', 'Blade Flurry', 'cooldown'], ['backstab', 'Backstab', '+1 point'],
+               ['garrote', 'Garrote', 'from stealth, bleed'], ['expose', 'Expose Armor', 'finisher, 30 s']],
+    Assassination: [['evis', 'Eviscerate', 'finisher'], ['snd', 'Slice and Dice', 'finisher, 21 s'], ['rupture', 'Rupture', 'finisher, bleed'], ['garrote', 'Garrote', 'from stealth, bleed'],
+                    ['expose', 'Expose Armor', 'finisher, 30 s'], ['kidney', 'Kidney Shot', 'finisher, stuns'], ['cold', 'Cold Blood', 'cooldown'], ['mutilate', 'Mutilate', '+2 points'], ['envenom', 'Envenom', 'finisher']],
+    Combat: [['sinister', 'Sinister Strike', '+1 point'], ['backstab', 'Backstab', '+1 point'], ['riposte', 'Riposte', 'after a parry'], ['rush', 'Adrenaline Rush', 'cooldown'],
+             ['flurry', 'Blade Flurry', 'cooldown'], ['kick', 'Kick', 'interrupts'], ['gouge', 'Gouge', 'incapacitates'], ['feint', 'Feint', 'threat'], ['sprint', 'Sprint', 'cooldown'], ['evasion', 'Evasion', 'cooldown']],
+    Subtlety: [['vanish', 'Vanish', 'cooldown'], ['blind', 'Blind', 'control']],
+    General: [],
+  };
+  let book = 'Rotation';
+  const q = document.getElementById('q'), list = document.getElementById('list'), books = document.getElementById('books');
+  function drawPick() {
+    const text = q.value.trim().toLowerCase();
+    books.innerHTML = Object.keys(BOOK).map((b) => `<button type="button" data-b="${b}" aria-pressed="${!text && b === book}">${b}</button>`).join('');
+    let items = BOOK[book];
+    if (text) {
+      const seen = new Set();
+      items = Object.values(BOOK).flat().filter((s) => s[1].toLowerCase().includes(text) && !seen.has(s[1]) && seen.add(s[1]));
+    }
+    list.innerHTML = items.length
+      ? items.map((s) => `<button type="button" class="item"><span class="s">${svg(s[0])}</span><span>${s[1]}<small>${s[2]}</small></span></button>`).join('')
+      : `<p class="none">${text ? 'No spell of yours matches.' : 'Nothing to cast here.'}</p>`;
+  }
+  q.addEventListener('input', drawPick);
+  books.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { book = b.dataset.b; q.value = ''; drawPick(); } });
+  drawPick();
+
+  // 2. The condition, three ways.
+  const WHY = {
+    a: "<b>A.</b> Trois menus dans la ligne, et un « + » pour ajouter une seconde condition (« and »). Tout se voit et se règle sans rien ouvrir. En contrepartie chaque ligne porte trois menus même pour « always », une seconde condition ne tient pas dans la largeur, et il n'y a plus de place pour expliquer une minuterie.",
+    b: "<b>B.</b> Un seul menu comme aujourd'hui, avec les conditions simples en tête puis deux entrées qui ouvrent un sous-menu (le sort, puis le test). C'est le plus petit changement. En contrepartie il faut traverser trois menus emboîtés, une phrase longue (« Expose Armor ends in less than 5 s ») ne tient pas dans le bouton fermé, et il n'y a pas de seconde condition.",
+    c: "<b>C · ma recommandation.</b> La ligne reste aussi sobre qu'aujourd'hui : un bouton qui porte la phrase entière. Un clic ouvre une petite fenêtre où l'on compose jusqu'à deux conditions, avec la phrase relue en clair et la note qui dit d'où vient l'information. En contrepartie il faut un clic de plus pour modifier.",
+  };
+  const p2 = document.getElementById('p2');
+  const top2 = '<div class="check"><span class="box"></span><span>Priority loop</span></div><p class="note">After the sequence, at every moment: the first line whose condition is true and whose spell is ready.</p>';
+  function draw(v) {
+    let rows = '', extra = '';
+    LINES.forEach((l, i) => {
+      if (v === 'a') {
+        const [s, t, n] = l[4];
+        const parts = s === 'always' ? '<span class="dd a1">always</span>'
+          : `<span class="dd a1${i ? '' : ' on'}">${s}</span><span class="dd a2">${t}</span><span class="dd a3">${n}</span><span class="plus">+</span>`;
+        rows += `<div class="row a">${head(i)}${parts}${l[3] ? tag(l[3]) : ''}<span class="del">×</span></div>`;
+      } else {
+        const wide = v === 'c' ? ' style="width:340px"' : '';
+        const two = v === 'c' && i === 0;
+        const text = two ? 'Slice and Dice is over and at least 2 combo points' : l[2];
+        const more = two ? '<span class="tag live" style="left:660px">read live</span>' : '';
+        rows += `<div class="row">${head(i)}<span class="dd cond${i ? '' : ' on'}"${wide}>${text}</span>${l[3] ? tag(l[3]) : ''}${more}<span class="del">×</span></div>`;
+      }
+    });
+    if (v === 'b') {
+      extra = `<div class="menu" style="left:238px; top:108px">
+          <div class="sec">Simple</div><div>always</div><div>in stealth</div><div>at 5 combo points</div><div>under 5 points</div><div>at 3 points or more</div><div>at 3 points or fewer</div>
+          <div class="sec">Composed</div><div class="sub">combo points…</div><div class="sub">a spell of mine…</div><div class="sub sel">an effect I place…</div></div>
+        <div class="menu" style="left:470px; top:262px; width:190px"><div class="sec">Effect of</div><div class="sel sub">Slice and Dice</div><div class="sub">Rupture</div><div class="sub">Expose Armor</div><div>another spell…</div></div>
+        <div class="menu" style="left:660px; top:284px; width:170px"><div>is running</div><div class="sel">is over</div><div>ends in less than… s</div></div>`;
+    }
+    if (v === 'c') {
+      extra = `<div class="win" style="margin-left:198px">
+          <h3>Slice and Dice · when to show it</h3>
+          <div class="line"><span class="w">if</span><span class="dd c1">an effect I place</span><span class="dd c2">Slice and Dice</span><span class="dd c3">is over</span><span class="x">×</span></div>
+          <div class="line"><span class="w">and</span><span class="dd c1">combo points</span><span class="dd c2">at least</span><span class="dd c3">2</span><span class="x">×</span></div>
+          <p class="say">Shown when Slice and Dice is over and you have at least 2 combo points.<span class="tag timer">timer</span><span class="tag live">read live</span></p>
+          <p class="fine">Timer: 21 s from your last Slice and Dice (read from its description). Combo points are read live.</p>
+          <div class="btns"><span>OK</span><span>Cancel</span></div>
+        </div>`;
+    }
+    p2.style.minHeight = v === 'b' ? '500px' : '';
+    p2.innerHTML = top2 + `<div class="rows">${rows}</div>` + (v === 'c' ? '' : '<span class="add">+ Add a line</span>') + extra;
+    document.getElementById('why').innerHTML = WHY[v];
+    document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+  }
+  document.querySelector('.tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) draw(b.dataset.v); });
+  draw('c');
+</script>
+</body>
+</html>
