@@ -2159,7 +2159,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.8'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.9'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -2837,6 +2837,7 @@ def parity_runs():
     r.do("Advance(0.5); Fire('UNIT_COMBAT', 'target', 'MISS', '', MakeSecret(0), 1); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(40), 8)")
     r.do("Fire('UNIT_COMBAT', 'target', 'WOUND', MakeSecret('CRITICAL'), MakeSecret(40), MakeSecret(1))")
     r.do("Advance(5); METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
+    r.expect(f"{LAST}.bursts[1].onTarget == 6", "1.9.9 the marked target stayed ours for the whole window: 6 s on target")
     r.expect(f"{LAST}.targets == '0:11275:g1@1 200:1325758:g1@1'", "1.9.8 the target of the bleed and of the mark: the same id, the same count of target changes")
     r.expect(f"{LAST}.casts == '0:11275:5 200:1325758:5' and {LAST}.events == '2000W1! 2500M1 2500W8 2500Ws?' and {LAST}.recEnd == 7500",
              "the casts with the points spent, each hit with its time, action, school and critical flag (hidden ones marked), the fight's end")
@@ -2844,8 +2845,10 @@ def parity_runs():
     cast(r, 11275)
     r.do("Advance(0.1)")
     cast(r, 1325758, cp=5)
-    r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(5)")
+    r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1)")
+    r.do("STATE.targetGuid = 2; Fire('PLAYER_TARGET_CHANGED'); Advance(3); STATE.targetGuid = 1; Fire('PLAYER_TARGET_CHANGED'); Advance(2)")
     r.do("METER.spells = { [1325758] = 280 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)")
+    r.expect(f"{LAST}.bursts[1].onTarget == 3", "1.9.9 another target for 3 s of the window, then back until the mark's end: 1.8 + 1.2 s on target")
     r.expect(f"#{M}.Store().dmlog == 2 and {LAST}.casts == '0:11275:5 200:1325758:5' and {LAST}.events == '2000W1'", "the next fight starts its own lines")
     r.do(f"for i = 1, {M}.REC.fights do {M}.LogFight({{}}, 10, {{ list = {{ {{}} }}, rec = {{ events = {{ 'x' }}, casts = {{}} }} }}, {{}}) end")
     r.expect(f"#{M}.Store().dmlog == 42 and {M}.Store().dmlog[1].events == nil and {M}.Store().dmlog[2].events == nil and {M}.Store().dmlog[2].casts == nil "
@@ -4693,7 +4696,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.9.8" not in read("Nightblade.toc"):
+    if "## Version: 1.9.9" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

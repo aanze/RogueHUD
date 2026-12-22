@@ -480,7 +480,7 @@ function M.OnCast(key, spellID, cp)
         local n = math.max(1, math.min((cp and cp > 0) and cp or 1, #caps))
         local cdg, why = M.CdGFactor(pcts[n], n, spellID)
         local pct = pcts[n] * cdg
-        local mark = { castAt = now, expiresAt = now + M.DM.duration, points = n, pct = pct, cap = caps[n], past = {} }
+        local mark = { castAt = now, expiresAt = now + M.DM.duration, points = n, pct = pct, cap = caps[n], past = {}, onAt = now }
         -- 1.4.8, journal only: the cap's formula is in the client's data
         -- ((156 + 245 n + 0.04 n AP) x (1 + crit) x 1.5 x Coup de Grace at rank
         -- 4, build 71542); the five caps with the attack power and the crit
@@ -1176,16 +1176,30 @@ function M.FinishMark(guid, why)
         local p = mark.parts or {}
         local seen = mark.seen or {}
         local function whole(v) return v and math.floor(v + 0.5) or nil end
+        M.MarkOnTarget(mark, GetTime(), false)
         dmTally.list[#dmTally.list + 1] = {
             cp = mark.points, pct = whole(mark.pct * 10) / 10, cap = mark.cap, est = whole(mark.est), raw = whole(mark.est / M.DMRatio()),
             ratio = M.DMRatio(), bleeds = whole(p.bleeds), direct = whole(p.direct), white = whole(p.white),
             hits = seen.hits, crits = seen.crits, phys = seen.phys, other = seen.other, unread = seen.unread, why = why,
+            onTarget = math.floor((mark.onSecs or 0) * 10 + 0.5) / 10,
             caps = mark.caps, ap = mark.ap, crit = mark.crit, blind = mark.blind, told = mark.told,
         }
         diag("dm burst", { est = math.floor(mark.est), raw = math.floor(mark.est / M.DMRatio()), cap = mark.cap, pct = mark.pct, why = why or "end of the mark",
             bleeds = p.bleeds and math.floor(p.bleeds + 0.5) or nil, direct = p.direct and math.floor(p.direct + 0.5) or nil,
             white = p.white and math.floor(p.white + 0.5) or nil })
     end
+end
+
+-- 1.9.9, journal only: how long of its window the marked target was the one
+-- we had targeted. The white swings are counted for the whole window while
+-- auto attack is on, whoever they land on (about 600 of an estimate of
+-- 2000); in a group two estimates were 39 and 56 % too high, unexplained.
+-- Before the model changes, the fights must show that the time on target
+-- explains such gaps.
+function M.MarkOnTarget(mark, now, on)
+    local to = math.min(now, mark.expiresAt)
+    if mark.onAt and to > mark.onAt then mark.onSecs = (mark.onSecs or 0) + (to - mark.onAt) end
+    mark.onAt = on and now or nil
 end
 
 function M.LearnDM(totals, counted)
@@ -1939,7 +1953,11 @@ ns.On("PLAYER_REGEN_ENABLED", function()
         C_Timer.After(M.LEARN.retry, function() learnAfterCombat(counted, M.LEARN.tries) end)
     end
 end)
-ns.On("PLAYER_TARGET_CHANGED", function() lastCast, lastAmp, lastOutcome = nil, nil, nil end)
+ns.On("PLAYER_TARGET_CHANGED", function()
+    lastCast, lastAmp, lastOutcome = nil, nil, nil
+    local now, current = GetTime(), targetGuid()
+    for guid, mark in pairs(M.marks) do M.MarkOnTarget(mark, now, guid == current) end
+end)
 ns.Listen("BUILT", function() pcall(M.IKSBonus, true) end)
 
 function M.Reset()
