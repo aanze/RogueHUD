@@ -686,3 +686,50 @@ function D.Summary()
     if last then Print(L("  last error: %s: %s", tostring(last.where), tostring(last.msg))) end
     Print(L["full detail in the SavedVariables file (NightbladeDB.diag) after /reload."])
 end
+
+---------------------------------------------------------------------------
+-- 1.9.2 probe, journal only (diag.combatLog): does the game give addons its
+-- combat log? The first reading of this client (RogueProbe) got no event at
+-- all, which is why the hits are told by their time. The player asked why,
+-- when the game's own log names each spell: counted again here, with a few
+-- events as they come, and the lines the game writes in its combat log
+-- window (ChatFrame2). Nothing reads it back.
+---------------------------------------------------------------------------
+D.COMBATLOG = { samples = 6, chat = 6, fields = 16 }
+local function logRoot()
+    if not db then return nil end
+    db.combatLog = db.combatLog or { events = 0, samples = {}, chat = 0, chatSamples = {}, fn = exists(CombatLogGetCurrentEventInfo) }
+    return db.combatLog
+end
+local function packed(...) return { n = select("#", ...), ... } end
+ns.On("COMBAT_LOG_EVENT_UNFILTERED", function(_, ...)
+    local r = logRoot()
+    if not r then return end
+    r.events = r.events + 1
+    if #r.samples >= D.COMBATLOG.samples then return end
+    local s = { t = since(), combat = inCombat(), args = select("#", ...) }
+    if exists(CombatLogGetCurrentEventInfo) then
+        local v = packed(pcall(CombatLogGetCurrentEventInfo))
+        s.ok, s.n = v[1] == true, v.n - 1
+        for i = 2, math.min(v.n, D.COMBATLOG.fields + 1) do s["f" .. (i - 1)] = Field(v[i]) end
+    end
+    r.samples[#r.samples + 1] = s
+end)
+ns.Listen("BUILT", function()
+    local r = logRoot()
+    if not r then return end
+    local frame = ChatFrame2
+    if not (typeOf(frame) == "table" and typeOf(frame.AddMessage) == "function" and hooksecurefunc) then
+        r.chatHook = "no combat log window"
+        return
+    end
+    local ok = pcall(hooksecurefunc, frame, "AddMessage", function(_, text)
+        local c = logRoot()
+        if not c then return end
+        c.chat = c.chat + 1
+        if #c.chatSamples < D.COMBATLOG.chat then
+            c.chatSamples[#c.chatSamples + 1] = { t = since(), combat = inCombat(), text = Field(text) }
+        end
+    end)
+    r.chatHook = ok and "hooked" or "refused"
+end)

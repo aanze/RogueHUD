@@ -2159,7 +2159,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.1'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.9.2'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -3504,6 +3504,24 @@ STATE.desc = { [20577] = "Lorsqu'il est activé, régénère 7% du total des poi
     r.expect(f"select(1, {H}.CannibalNumbers(20577, 10)) == 500 and select(2, {H}.CannibalNumbers(20577, 10)) == 2", "another share is followed (decimal comma: the whole part is kept)")
     r.check()
 
+def combat_log_probe_runs():
+    """1.9.2, journal only: is the game's combat log given to addons (events, and the lines of its window)?"""
+    r = Run("sonde du journal de combat", lang="en")
+    r.do("ChatFrame2 = { AddMessage = function() end }\n"
+         "CombatLogGetCurrentEventInfo = function() return 12.5, 'SPELL_DAMAGE', MakeSecret('x'), nil, 'Voleuse' end\n" + LOGIN)
+    r.expect("NightbladeDB.diag.combatLog.chatHook == 'hooked' and NightbladeDB.diag.combatLog.events == 0 and NightbladeDB.diag.combatLog.fn == true",
+             "the window's lines are hooked; no event yet")
+    r.do("for i = 1, 9 do Fire('COMBAT_LOG_EVENT_UNFILTERED') end; ChatFrame2:AddMessage('Votre Rupture inflige 131.'); ChatFrame2:AddMessage(MakeSecret('caché'))")
+    r.expect("(function() local c = NightbladeDB.diag.combatLog local s = c.samples[1] return c.events == 9 and #c.samples == 6 and s.ok == true and s.n == 5 "
+             "and s.f1 == 'number=12.5' and s.f2 == 'string=SPELL_DAMAGE' and s.f3 == 'string secret' and s.f4 == 'absent' and s.f5 == 'string=Voleuse' end)()",
+             "events counted, the first ones kept field by field, hidden ones said so")
+    r.expect("(function() local c = NightbladeDB.diag.combatLog return c.chat == 2 and c.chatSamples[1].text == 'string=Votre Rupture inflige 131.' "
+             "and c.chatSamples[2].text == 'string secret' end)()", "the window's lines counted, readable or not")
+    r = Run("sonde du journal de combat, rien", lang="en")
+    r.do(LOGIN)
+    r.expect("NightbladeDB.diag.combatLog.chatHook == 'no combat log window' and NightbladeDB.diag.combatLog.fn == false", "a client without them: said so")
+
+
 def spellbook_probe_runs():
     """1.6.2, journal only: what the spellbook lets an addon read, for the spell picker to come."""
     r = Run("grimoire, relevé")
@@ -4641,7 +4659,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.9.1" not in read("Nightblade.toc"):
+    if "## Version: 1.9.2" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -5020,6 +5038,7 @@ if __name__ == "__main__":
     auto_runs()
     kill_runs()
     spellbook_probe_runs()
+    combat_log_probe_runs()
     parity_runs()
     heal_shield_runs()
     bagguard_runs()
