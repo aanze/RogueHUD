@@ -154,7 +154,24 @@ H.TICK_WINDOW = 0.3        -- seconds either side of a tick's expected time
 -- fourth and fifth ticks of a Cannibalize and was counted for them. The
 -- watermark gave a share up before the bar gained it: its far end went
 -- down, then up again when the real tick landed, at each tick.
-H.TICK_EARLY = 0.12        -- a channel's tick comes no earlier than this before its time
+-- 1.11.1: 0.12 s was still too wide. A journal that kept both health
+-- changes around each tick (2026-12-23) shows them at +1.90 and +2.01, +3.93
+-- and +4.00, +5.94 and +6.01, +7.95 and +8.02 of one Cannibalize: the second
+-- of each pair is on the channel's own clock, the first on the 2.02 s rhythm
+-- of the natural regeneration. The "ticks 0.08 s early" of the older
+-- journals were that regeneration too (their second change was not kept
+-- then). Whenever the regeneration fell within 0.12 s before the ticks,
+-- which lasts the whole channel since both beat every 2 s, the watermark
+-- gave a share up 0.1 s before the bar gained it: its far end went back,
+-- then forward, at every tick. Over 12 ticks told from the regeneration,
+-- none came more than 0.02 s before its time. So: a change within
+-- TICK_EARLY of the time is the tick; an earlier one (down to TICK_CLAIM)
+-- waits for the tick itself and is only counted when nothing else has come
+-- TICK_WAIT after the time (a tick that really came early, or the only
+-- change there was).
+H.TICK_EARLY = 0.04        -- a channel's tick comes no earlier than this before its time
+H.TICK_CLAIM = 0.12        -- an earlier health change, this close, may still be the tick: it waits
+H.TICK_WAIT = 0.15         -- after the tick's time with nothing else: the earlier change was the tick
 H.TICK_GRACE = 0.35        -- a tick not seen this long after its time is counted anyway (not food)
 H.TICK_LATE = 0.8          -- a health change up to this late is still the tick
 function H.OwnRemaining(now)
@@ -172,6 +189,12 @@ function H.OwnRemaining(now)
             return own.total * math.max(0, math.min(1, (own.endsAt - now) / dur)), per
         end
         return own.left or own.total, per
+    end
+    -- 1.11.1: an early health change that waited, and nothing came after it.
+    local early = own.early
+    if early and early > own.done and now >= own.startAt + early * own.interval + H.TICK_WAIT then
+        own.done, own.early, own.lastTick = early, nil, now
+        H.Note("tick " .. own.kind .. " (early change, counted after its time)")
     end
     local late = math.floor((now - own.startAt - H.TICK_GRACE) / own.interval)
     -- (lastTick is left alone: it only follows ticks really seen, so the
@@ -206,9 +229,17 @@ function H.OnHealth(now)
     local n = math.floor((now - own.startAt) / own.interval + 0.5)
     if n < 1 or n <= own.done or n > own.ticks then return false end
     local off = now - (own.startAt + n * own.interval)
-    -- A food tick may come late (no timer counts it any more): more room after.
-    if off < -(own.channel and H.TICK_EARLY or H.TICK_WINDOW) or off > H.TICK_LATE then return false end
+    if off > H.TICK_LATE then return false end
+    if own.channel then
+        if off < -H.TICK_EARLY then
+            if off >= -H.TICK_CLAIM then own.early = n end      -- waits (H.OwnRemaining)
+            return false
+        end
+    elseif off < -H.TICK_WINDOW then
+        return false
+    end
     own.done = n
+    own.early = nil
     own.lastTick = now
     return true
 end

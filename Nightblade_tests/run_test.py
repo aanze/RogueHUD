@@ -2235,7 +2235,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.11.0'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.11.1'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -3560,6 +3560,8 @@ STATE.desc = { [20577] = "Lorsqu'il est activé, régénère 7% du total des poi
     r.expect(f"{H}.Own().done == 1 and {H}.hot.value == 280", "a tick lands: one share given up")
     r.do('Advance(1.0); Fire("UNIT_HEALTH", "player")')
     r.expect(f"{H}.Own().done == 1 and {H}.hot.value == 280", "health moving between the ticks is not a tick")
+    r.do('Advance(0.3); Fire("UNIT_HEALTH", "player"); Advance(1.0)')
+    r.expect(f"{H}.Own().done == 1 and {H}.hot.value == 280", "1.11.1 a change 0.7 s before a tick does not wait to be counted after it")
     r.do('STATE.playerChannel = false; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "c", 20577)')
     r.expect(f"{H}.Own() == nil and {H}.hot.value == 0", "channel stopped (moved, hit): nothing left to come")
     # 1.0.4: the same channel announced again 5 s in (seen in game): not a new heal.
@@ -3584,10 +3586,33 @@ STATE.desc = { [20577] = "Lorsqu'il est activé, régénère 7% du total des poi
     r.expect(f"{H}.Own().done == 3 and {H}.hot.value == 140", "the tick itself, on its time: given up now")
     r.do('GoTo(C0 + 7.73); Fire("UNIT_HEALTH", "player")')
     r.expect(f"{H}.Own().done == 3", "regeneration again before the fourth")
+    # 1.11.1: a health change 0.08 s before a tick's time was taken for the tick up to 1.11.0 (window of 0.12 s). A journal
+    # with both changes of each tick shows it is the regeneration; the tick follows on its time. It waits; alone, it is
+    # counted once the tick's time has passed with nothing else.
     r.do('GoTo(C0 + 7.92); Fire("UNIT_HEALTH", "player")')
-    r.expect(f"{H}.Own().done == 4 and {H}.hot.value == 70", "a tick 0.08 s early (seen in game) is still the tick")
+    r.expect(f"{H}.Own().done == 3 and {H}.hot.value == 140", "1.11.1 the health moves 0.08 s before the fourth tick: not counted yet")
+    r.do('GoTo(C0 + 8.10)')
+    r.expect(f"{H}.Own().done == 3 and {H}.hot.value == 140", "the tick's time just passed: still waiting for its own health change")
+    r.do('GoTo(C0 + 8.20)')
+    r.expect(f"{H}.Own().done == 4 and {H}.hot.value == 70", "nothing else came: that change was the tick, counted now")
     r.expect("(function() local e = NightbladeDB.diag.healEvents local n = 0 for i = 1, #e do if e[i].what:find('not a tick', 1, true) then n = n + 1 end end return n >= 2 end)()",
              "the health changes that were not ticks are in the journal")
+    r.do('STATE.playerChannel = false; STATE.channelStart = nil; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "c", 20577)')
+    # 1.11.1, from a real journal (2026-12-23): the health moved twice around every tick, at +1.90 and +2.01, +3.93 and
+    # +4.00, +5.94 and +6.01, +7.95 and +8.02, then +9.97. The second of each pair is on the channel's own clock (the
+    # tick); the first, on a 2.02 s rhythm of its own, is the natural regeneration. The first was counted as the tick:
+    # the watermark gave a share up 0.1 s before the bar gained it, at every tick (its far end went back, then forward).
+    r.do('STATE.playerChannel = true; STATE.channelStart = now; Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "c", 20577); C0 = now')
+    for n, (regen, tick) in enumerate(((1.90, 2.01), (3.93, 4.00), (5.94, 6.01), (7.95, 8.02)), 1):
+        r.do(f'GoTo(C0 + {regen}); Fire("UNIT_HEALTH", "player")')
+        r.expect(f"{H}.Own().done == {n - 1} and {H}.hot.value == {350 - 70 * (n - 1)}",
+                 f"1.11.1 regeneration {2 * n - regen:.2f} s before tick {n}: the watermark keeps its share")
+        r.do(f'GoTo(C0 + {tick}); Fire("UNIT_HEALTH", "player")')
+        r.expect(f"{H}.Own().done == {n} and {H}.hot.value == {350 - 70 * n}", f"tick {n} on its time: its share given up with the bar's gain")
+        r.do(f'GoTo(C0 + {tick} + 0.5)')
+        r.expect(f"{H}.Own().done == {n} and {H}.hot.value == {350 - 70 * n}", "and nothing more is given up afterwards")
+    r.do('GoTo(C0 + 9.97); Fire("UNIT_HEALTH", "player")')
+    r.expect(f"{H}.Own().done == 5 and {H}.hot.value == 0", "a change 0.03 s before the last tick: within a tick's own jitter, counted")
     r.do('STATE.playerChannel = false; STATE.channelStart = nil; Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "c", 20577)')
     # Description without the numbers: the usual 7 % / 2 s.
     r.do("STATE.desc[20577] = 'Dévore un cadavre.'; STATE.playerChannel = true; Fire('UNIT_SPELLCAST_CHANNEL_START', 'player', 'c', 20577)")
@@ -4785,7 +4810,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.11.0" not in read("Nightblade.toc"):
+    if "## Version: 1.11.1" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
