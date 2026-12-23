@@ -577,6 +577,34 @@ def target_power_runs():
     r.expect(f"{P}.shown and math.abs({P}.color[3] - 0xd9 / 255) < 0.001", "ember skin: mana stays blue")
 
 
+def friendly_target_runs():
+    """1.12.0: the health bar of a target we cannot attack is green, as our own."""
+    C = "RH.modules.Console"
+    F, ME = f"{C}.foe.hp", f"{C}.me.hp"
+    same = f"{F}.color[1] == {ME}.color[1] and {F}.color[2] == {ME}.color[2] and {F}.color[3] == {ME}.color[3]"
+    for skin in ("satin", "braise"):
+        r = Run(f"cible alliée, {skin}")
+        r.do(f"NightbladeDB = {{ skin = '{skin}' }}" + LOGIN)
+        r.lua.globals().RH = r.ns
+        r.expect(f"{F}.kind == 'foeHp' and not ({same})", "no target yet: the bar is the foe's red")
+        r.do("STATE.hostile = false; STATE.target = true; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+        r.expect(f"{F}.kind == 'friendHp' and {same}", "a target we cannot attack: the green of our own bar")
+        r.expect("RH.HostileTarget() == false", "and it is not a hostile target for the rest of the addon")
+        r.do("STATE.hostile = true; Fire('UNIT_FACTION', 'target')")
+        r.expect(f"{F}.kind == 'foeHp' and not ({same})", "a duel starts: the same target turns red")
+        r.do("inCombat = true; Fire('PLAYER_REGEN_DISABLED'); STATE.hostile = false; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+        r.expect(f"{F}.kind == 'friendHp' and {same}", "in combat, an ally targeted: green, nothing refused by the game")
+        r.do("STATE.hostile = 'secret'; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+        r.expect(f"{F}.kind == 'foeHp'", "the game hides whether we can attack: red is kept")
+        r.do("inCombat = false; Fire('PLAYER_REGEN_ENABLED'); STATE.hostile = false; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+        r.do('Slash("test")')
+        r.expect(f"{F}.kind == 'foeHp'", "preview: the sample target is a foe")
+        r.do("Advance(11)")
+        r.expect(f"{F}.kind == 'friendHp' and {same}", "preview over: the ally's green is back")
+        r.do("STATE.target = false; Fire('PLAYER_TARGET_CHANGED'); STATE.hostile = true; STATE.target = true; Fire('PLAYER_TARGET_CHANGED'); Advance(0.1)")
+        r.expect(f"{F}.kind == 'foeHp' and not ({same})", "a foe next: red again")
+
+
 def batch2_runs():
     """0.2: bar heights and rows, texts inside bars, dressings, trailing slice,
     heal flash, player cast bar, interrupt choice, no opener suggestion."""
@@ -2235,7 +2263,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.11.1'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.12.0'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -4810,7 +4838,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.11.1" not in read("Nightblade.toc"):
+    if "## Version: 1.12.0" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",
@@ -5187,6 +5215,7 @@ if __name__ == "__main__":
     cast_runs()
     batch2_runs()
     target_power_runs()
+    friendly_target_runs()
     combo_runs()
     batch3_runs()
     batch4_runs()

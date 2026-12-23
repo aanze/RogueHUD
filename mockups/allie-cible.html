@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette : la barre de vie d'un allié ciblé</title>
+<meta name="claude:search" content="Maquette à l'échelle pour un addon de voleur sur WoW Forever. Elle montre le bloc de combat (joueur, centre, cible) quand la cible est un allié, et permet de comparer trois couleurs pour sa barre de vie : le vert de la barre du joueur, la couleur de la classe de l'allié, ou un bleu sarcelle propre aux alliés. Fond sombre, accents or et rouge.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #0d0f13; --bone: #ebe6dc; --mute: #8d919b; --gold: #e3bd5b; --blood: #c9473d;
+  --steel: #7ea6d6; --line: rgba(235, 230, 220, .18);
+  --hud: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ink); color: var(--bone); font: 16px/1.55 var(--body); overflow-x: clip; }
+main { max-width: 1280px; margin: 0 auto; padding: 28px 18px 64px; }
+h1 { font: 600 38px/1.05 var(--hud); margin: 0 0 8px; }
+p { max-width: 78ch; margin: 6px 0; }
+.lead { color: var(--mute); }
+.grp { margin-top: 16px; }
+.grp > span { display: block; font: 500 13px/1 var(--hud); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); margin-bottom: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+button { font: 600 16px/1.1 var(--hud); color: var(--bone); background: transparent; border: 1px solid var(--line); min-height: 44px; padding: 6px 16px; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: rgba(227, 189, 91, .08); }
+button.bad[aria-pressed="true"] { border-color: var(--blood); color: #f08277; background: rgba(201, 71, 61, .1); }
+.verdict { margin-top: 16px; border-left: 3px solid var(--gold); padding: 4px 0 4px 14px; min-height: 7.5em; }
+.verdict.bad { border-color: var(--blood); }
+.verdict b { font: 600 20px/1.2 var(--hud); color: var(--gold); }
+.verdict.bad b { color: #f08277; }
+.verdict ul { margin: 4px 0 0; padding-left: 18px; max-width: 78ch; }
+
+.stage { margin-top: 16px; border: 1px solid var(--line); overflow: hidden;
+  background: radial-gradient(50% 80% at 50% 0%, rgba(214, 150, 96, .12), transparent 70%), linear-gradient(#141a25, #1b1f29 60%, #0f1115); }
+.fit { position: relative; margin: 0 auto; }
+.hud { position: absolute; left: 0; top: 0; width: 724px; height: 190px; transform-origin: 0 0; font-family: var(--hud); }
+.hud > div { position: absolute; }
+.nm { font: 600 15px/16px var(--hud); white-space: nowrap; }
+.nm span { color: var(--mute); font-weight: 500; margin-left: 6px; }
+.bar { background: linear-gradient(#07080b, #13161d); border: 1px solid rgba(235, 230, 220, .26); overflow: hidden; }
+.bar i { position: absolute; top: 0; bottom: 0; }
+.bar b, .bar em { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; font-style: normal; text-shadow: 0 0 2px #000, 0 1px 0 #000; }
+.bar b { font: 600 17px/1 var(--hud); } .bar em { font: 500 12px/1 var(--hud); opacity: .86; }
+.me i { right: 0; background: linear-gradient(#9fd2b0, #6fb089 40%, #44795b); }
+.foe i { left: 0; background: linear-gradient(#ee7a6a, #d0473d 40%, #8e2d27); }
+.en i { right: 0; background: linear-gradient(#f3dc8e, #d7b252 40%, #a7832f); }
+.small b { font: 600 12px/1 var(--hud); color: #fff4d6; }
+.cast { background: #10131a; border: 1px solid rgba(235, 230, 220, .26); overflow: hidden; }
+.cast i { position: absolute; left: 0; top: 0; bottom: 0; width: 58%; background: rgba(126, 166, 214, .42); }
+.cast span { position: absolute; left: 10px; top: 0; bottom: 0; display: grid; place-items: center; font: 500 12px/1 var(--hud); white-space: nowrap; }
+.cast u { position: absolute; right: 0; top: 0; bottom: 0; width: 90px; background: var(--gold); color: #17130a; display: grid; place-items: center; font: 700 12px/1 var(--hud); text-decoration: none; letter-spacing: .06em; }
+.cast.thin span { font-size: 11px; } .cast.thin u { font-size: 11px; }
+.ico { border: 1px solid rgba(235, 230, 220, .4); background: #2a2019; }
+.ico.bleed { background: #5a1f1b; border-color: rgba(201, 71, 61, .8); }
+.slot { border: 2px solid var(--bone); background: #1a1d24; display: grid; place-items: center; font: 700 15px/1 var(--hud); }
+.pip { background: #2a2e37; } .pip.on { background: var(--gold); }
+.tagline { font: 500 11px/1 var(--hud); color: var(--mute); letter-spacing: .08em; white-space: nowrap; }
+.pw { transition: top .25s, height .25s; }
+.pw i { left: 0; transition: width .4s; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .pw, .pw i { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+<h1>La barre de vie d'un allié ciblé</h1>
+<p class="lead">Le bloc de combat, à l'échelle, avec un allié en cible. Aujourd'hui sa barre de vie est rouge, comme celle d'un ennemi. Choisis une couleur, puis change la classe et la ressource de l'allié pour voir ce que ça donne avec la barre du dessous.</p>
+
+<div class="grp"><span>Couleur de la vie d'un allié</span>
+  <div class="row" id="variants">
+    <button class="bad" data-k="now" aria-pressed="false">Aujourd'hui (rouge)</button>
+    <button data-k="green" aria-pressed="true">A · Vert, comme la tienne</button>
+    <button data-k="klass" aria-pressed="false">B · Couleur de sa classe</button>
+    <button data-k="teal" aria-pressed="false">C · Bleu sarcelle des alliés</button>
+  </div>
+</div>
+<div class="grp"><span>L'allié ciblé</span>
+  <div class="row" id="kinds">
+    <button data-k="priest" aria-pressed="true">Prêtre</button>
+    <button data-k="warrior" aria-pressed="false">Guerrier</button>
+    <button data-k="rogue" aria-pressed="false">Voleur</button>
+    <button data-k="mage" aria-pressed="false">Mage</button>
+    <button data-k="shaman" aria-pressed="false">Chaman</button>
+    <button data-k="npc" aria-pressed="false">Personnage non joueur</button>
+  </div>
+</div>
+
+<div class="stage"><div class="fit" id="fit"><div class="hud" id="hud"></div></div></div>
+
+<div class="verdict" id="verdict"></div>
+<p class="lead">Dans tous les cas un ennemi garde sa barre rouge, et la tienne reste verte. La question ne porte que sur les cibles que tu ne peux pas attaquer.</p>
+</main>
+
+<script>
+const W = 300, CW = 84, X0 = 20, Y0 = 26;
+const meX = X0, coreX = X0 + W, foeX = X0 + W + CW;
+const hud = document.getElementById('hud');
+function box(cls, x, y, w, h, html) {
+  const d = document.createElement('div');
+  d.className = cls; d.style.cssText = `left:${x}px;top:${Y0 + y}px;width:${w}px;height:${h}px`;
+  if (html) d.innerHTML = html;
+  hud.appendChild(d); return d;
+}
+box('nm', meX, 0, W, 16, '<div style="text-align:right">Voleuse</div>');
+box('bar me', meX, 22, W, 28, '<i style="width:84%"></i><b style="right:8px">84%</b><em style="left:10px">3501</em>');
+box('bar en small', meX, 56, W, 16, '<i style="width:70%"></i><b style="right:8px">70</b>');
+for (let i = 0; i < 3; i++) box('ico', meX + W - 44 - i * 48, 94, 44, 44);
+box('slot', coreX + 22, 16, 40, 40, '');
+for (let i = 0; i < 5; i++) box('pip', coreX + 6 + i * 15, 59, 12, 9);
+const name = box('nm', foeX, 0, W, 16, '');
+const hp = box('bar', foeX, 22, W, 28, '<i style="left:0;width:71%"></i><b style="left:8px">71%</b><em style="right:10px">2840</em>');
+const pw = box('bar pw small', foeX, 56, W, 16, '<i></i><b style="left:8px"></b>');
+
+const grad = (hi, c, lo) => `linear-gradient(${hi}, ${c} 40%, ${lo})`;
+const POWER = {
+  mana: [grad('#93b9f0', '#4f86d9', '#2f5aa3'), 58, '58%'], rage: [grad('#e0607a', '#b3263a', '#741323'), 20, '20'],
+  energy: [grad('#f3dc8e', '#d7b252', '#a7832f'), 90, '90'], none: ['none', 0, ''],
+};
+const WHO = {
+  priest:  { n: 'Prêtresse', lvl: 60, power: 'mana',   c: ['#ffffff', '#e6e6e6', '#9a9a9a'], cn: 'blanc' },
+  warrior: { n: 'Guerrier',  lvl: 60, power: 'rage',   c: ['#e0c3a0', '#c69b6d', '#86683f'], cn: 'brun' },
+  rogue:   { n: 'Voleur',    lvl: 58, power: 'energy', c: ['#fff9a6', '#f4e85f', '#a89e33'], cn: 'jaune' },
+  mage:    { n: 'Mage',      lvl: 60, power: 'mana',   c: ['#8fe0f7', '#3fc7eb', '#2587a3'], cn: 'bleu clair' },
+  shaman:  { n: 'Chamane',   lvl: 59, power: 'mana',   c: ['#5aa3f5', '#0070dd', '#004a94'], cn: 'bleu' },
+  npc:     { n: 'Marchand',  lvl: 30, power: 'none',   c: null, cn: '' },
+};
+const FILL = {
+  now: grad('#ee7a6a', '#d0473d', '#8e2d27'), green: grad('#9fd2b0', '#6fb089', '#44795b'), teal: grad('#8fdcd6', '#3fa9a8', '#236c70'),
+};
+const TEXT = {
+  now: { bad: true, t: "Aujourd'hui : rouge pour tout le monde", li: [
+    "Rien ne distingue un allié d'un ennemi dans le bloc, sinon son nom." ] },
+  green: { t: "A · Vert, comme ta propre barre", li: [
+    "Le code habituel : vert pour un ami, rouge pour un ennemi.",
+    "Se lit bien au-dessus de n'importe quelle ressource (mana, rage, énergie).",
+    "Les deux barres du bloc sont alors de la même couleur ; elles restent de part et d'autre du centre." ] },
+  klass: { t: "B · La couleur de sa classe", li: [
+    "On reconnaît la classe sans lire le nom : utile en groupe.",
+    "Les personnages non joueurs n'ont pas de couleur de classe : ils passent en vert.",
+    "Certaines couleurs se lisent mal : le blanc du prêtre masque le pourcentage, le bleu du chaman se confond avec sa barre de mana.",
+    "Dépend de la lecture de la classe d'un joueur allié en combat, que je n'ai pas encore mesurée ; sans elle, vert." ] },
+  teal: { t: "C · Un bleu sarcelle réservé aux alliés", li: [
+    "Trois couleurs, trois sens : vert pour toi, rouge pour l'ennemi, sarcelle pour l'allié.",
+    "Proche du bleu de la barre de mana juste en dessous." ] },
+};
+let variant = 'green', who = 'priest';
+function draw() {
+  const w = WHO[who];
+  name.innerHTML = w.n + '<span>' + w.lvl + '</span>';
+  let fill = FILL[variant];
+  if (variant === 'klass') fill = w.c ? grad(w.c[0], w.c[1], w.c[2]) : FILL.green;
+  hp.querySelector('i').style.background = fill;
+  const p = POWER[w.power];
+  pw.hidden = w.power === 'none';
+  pw.querySelector('i').style.background = p[0]; pw.querySelector('i').style.width = p[1] + '%';
+  pw.querySelector('b').textContent = p[2];
+  const v = TEXT[variant], out = document.getElementById('verdict');
+  out.className = 'verdict' + (v.bad ? ' bad' : '');
+  out.innerHTML = '<b>' + v.t + '</b><ul>' + v.li.map(s => '<li>' + s + '</li>').join('') + '</ul>';
+}
+function group(id, set) {
+  document.getElementById(id).addEventListener('click', e => {
+    const b = e.target.closest('button[data-k]'); if (!b) return;
+    for (const o of b.parentNode.querySelectorAll('button[data-k]')) o.setAttribute('aria-pressed', o === b);
+    set(b.dataset.k); draw();
+  });
+}
+group('variants', k => variant = k);
+group('kinds', k => who = k);
+function fit() {
+  const f = document.getElementById('fit'), avail = f.parentNode.clientWidth;
+  const s = Math.min(2, avail / 724);
+  hud.style.transform = 'scale(' + s + ')';
+  f.style.width = (724 * s) + 'px'; f.style.height = (190 * s) + 'px';
+}
+addEventListener('resize', fit); fit(); draw();
+</script>
+</body>
+</html>

@@ -46,6 +46,8 @@ local BRAISE = {
     foeHp  = { c = hex("cf4a34"), hi = hex("f39a62"), lo = hex("7d2219"), ghost = { 0.98, 0.839, 0.706, 0.6 }, glow = { 1, 0.745, 0.47 } },
     energy = { c = hex("dba94a"), hi = hex("f7d98a"), lo = hex("94621f"), glow = { 1, 0.863, 0.588 } },
 }
+-- 1.12.0: a target we cannot attack wears the green of our own bar.
+PALETTE.friendHp, BRAISE.friendHp = PALETTE.meHp, BRAISE.meHp
 B.PALETTE, B.BRAISE = PALETTE, BRAISE
 
 -- Per skin: track colours (top, bottom), spark width / alpha, ghost tint, lines.
@@ -125,7 +127,7 @@ end
 ---------------------------------------------------------------------------
 -- Construction
 ---------------------------------------------------------------------------
--- kind: "meHp", "foeHp" or "energy". reverse: fills from the right.
+-- kind: "meHp", "foeHp", "friendHp", "energy" or a target resource. reverse: fills from the right.
 -- opts.ghost: trailing slice; opts.low: low-health glow (braise only).
 function B.Make(parent, kind, reverse, name, opts)
     opts = opts or {}

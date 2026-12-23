@@ -769,6 +769,20 @@ function C.UpdateTargetHealth(snap)
     updateHealth(foe.hp, "target", snap)
 end
 
+-- 1.12.0: the target's health bar is red for what we can attack and green,
+-- as our own, for what we cannot (allies, friendly characters). Whether we
+-- can attack is readable in combat (ns.HostileTarget relies on it); a hidden
+-- answer keeps the red.
+function C.UpdateTargetSide()
+    if not foe or C.testUntil then return end
+    local kind = "foeHp"
+    if type(UnitCanAttack) == "function" and ns.HasTarget() and Bool(Call(UnitCanAttack, "player", "target")) == false then kind = "friendHp" end
+    if foe.hp.kind ~= kind then
+        foe.hp.kind = kind
+        ns.modules.Bars.ApplySkin(foe.hp)
+    end
+end
+
 ---------------------------------------------------------------------------
 -- The target's resource (1.11.0). The game's target frame showed it and we
 -- hide that frame. The kind is readable in combat (measured for creatures,
@@ -867,6 +881,7 @@ function C.UpdateTarget()
         return
     end
     foe:SetAlpha(1)
+    C.UpdateTargetSide()
     local n = Call(UnitName, "target")
     if not (Present(n) and pcall(foe.name.SetText, foe.name, n)) then foe.name:SetText("") end
     C.FitName()
@@ -933,6 +948,7 @@ function C.SetTest(on, rank, duration)
         ns.modules.Bars.SetValue(foe.hp, 62, 100, true)
         foe.hp.pct:SetText("62%")
         foe.hp.pts:SetText("12400")
+        if foe.hp.kind ~= "foeHp" then foe.hp.kind = "foeHp" ns.modules.Bars.ApplySkin(foe.hp) end
         local B, bar = ns.modules.Bars, foe.power
         local shown = ns.db.targetPower ~= false
         bar.on = shown
@@ -1031,6 +1047,8 @@ ns.On("UNIT_POWER_UPDATE", onPower(false), "target")
 ns.On("UNIT_POWER_FREQUENT", onPower(false), "target")
 ns.On("UNIT_MAXPOWER", onPower(true), "target")
 ns.On("UNIT_DISPLAYPOWER", onPower(true), "target")
+-- A duel starting or ending, a mind control: the same target changes side.
+ns.On("UNIT_FACTION", whenBuilt(function() C.UpdateTargetSide() end), "target")
 ns.On("UNIT_NAME_UPDATE", whenBuilt(function() C.UpdateTarget() end), "target")
 ns.On("UNIT_LEVEL", whenBuilt(function() C.UpdateTarget() end), "target")
 ns.On("UNIT_CLASSIFICATION_CHANGED", whenBuilt(function() C.UpdateClassification() end), "target")

@@ -144,7 +144,7 @@ function UnitDamage(u)
     return w[1], w[2], 50, 60, 0, 0, 1
 end
 function UnitExists(u) if u == "target" then return STATE.target end return true end
-function UnitCanAttack() return STATE.hostile end
+function UnitCanAttack() if STATE.hostile == "secret" then return MakeSecret(true) end return STATE.hostile end
 function UnitIsDeadOrGhost() return false end
 function UnitAffectingCombat() return inCombat end
 function IsStealthed() return STATE.stealthed end
