@@ -1,0 +1,109 @@
+# Publishes a GitHub release for each new Nightblade version pushed to main.
+#
+# The version is the "## Version:" line of Nightblade/Nightblade.toc. When no
+# release "v<version>" exists yet, the tests are run, a zip holding the
+# Nightblade folder alone is built from the pushed commit, and the release is
+# created with it. The Decky plugin "wow-addons" on the Odin follows the latest
+# release of this repository: without a release, its "Update" sees nothing new.
+#
+# A push that does not change the version still runs the tests and builds the
+# zip, then stops: the release of that version is already there.
+name: Release Nightblade
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-nightblade
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Read the version
+        id: version
+        run: |
+          set -euo pipefail
+          toc=Nightblade/Nightblade.toc
+          version=$(sed -n 's/^## *Version: *//p' "$toc" | tr -d '\r' | head -n 1)
+          interface=$(sed -n 's/^## *Interface: *//p' "$toc" | tr -d '\r' | head -n 1)
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.]+)?$'; then
+            echo "::error file=$toc::no usable version in the toc: '$version'"
+            exit 1
+          fi
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            exists=true
+          else
+            exists=false
+          fi
+          {
+            echo "version=$version"
+            echo "interface=$interface"
+            echo "exists=$exists"
+          } >> "$GITHUB_OUTPUT"
+          echo "Nightblade $version, release v$version already published: $exists"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Run the tests
+        run: |
+          set -uo pipefail
+          python -m pip install --quiet lupa
+          status=0
+          python Nightblade_tests/run_test.py > test.out 2>&1 || status=$?
+          tail -n 40 test.out
+          last=$(tail -n 1 test.out | tr -d '\r')
+          if [ "$status" -ne 0 ] || [ "$last" != "ALL SCENARIOS PASSED" ]; then
+            echo "::error::the tests did not pass (exit $status, last line: $last)"
+            exit 1
+          fi
+
+      - name: Build the zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          zip="Nightblade-$VERSION.zip"
+          git archive --format=zip -o "$zip" "$GITHUB_SHA" Nightblade
+          unzip -Z1 "$zip" > zip.list
+          if grep -qv '^Nightblade/' zip.list; then
+            echo "::error::the zip holds something outside Nightblade/"
+            grep -v '^Nightblade/' zip.list
+            exit 1
+          fi
+          grep -qx 'Nightblade/Nightblade.toc' zip.list
+          echo "$zip: $(grep -cv '/$' zip.list) files, $(stat -c %s "$zip") bytes"
+
+      - name: Publish the release
+        if: steps.version.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          INTERFACE: ${{ steps.version.outputs.interface }}
+        run: |
+          set -euo pipefail
+          zip="Nightblade-$VERSION.zip"
+          # What changed: the first paragraph of the commit that last touched the toc (the version's own commit).
+          git log -1 --format=%b -- Nightblade/Nightblade.toc | tr -d '\r' \
+            | awk 'BEGIN { RS = "" } NR == 1' | grep -v '^Co-Authored-By:' > notes.md || true
+          {
+            echo
+            echo "**Installation**: extract \`$zip\` into \`World of Warcraft/_forever_/Interface/AddOns/\`, then \`/reload\`. The archive contains the \`Nightblade\` addon only."
+            echo
+            echo "For WoW Forever (interface $INTERFACE)."
+          } >> notes.md
+          gh release create "v$VERSION" "$zip" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Nightblade $VERSION" --notes-file notes.md
