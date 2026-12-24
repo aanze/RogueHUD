@@ -2263,7 +2263,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.12.1'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.13.0'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -3034,6 +3034,8 @@ def parity_runs():
              "return #l == 1 and e.meter == 270 and e.after == 0.994 and e.rows == '1325758:270' and #e.bursts == 1 and b.cp == 5 and b.raw == 338 "
              "and b.ratio == 1 and b.hits == 1 and b.crits == 0 and b.phys == 1 and e.v == RH.VERSION end)()",
              "1.4.6 the fight is kept: the burst, its estimate, what was seen during the mark, the meter's total")
+    r.expect(f"(function() local b = {M}.Store().dmlog[1].bursts[1] return b.est == 338 and b.lo == 250 and b.hi == 400 and b.margin == 0.15 end)()",
+             "1.13.0 the window announced at the mark's end is kept beside the estimate, which has not changed")
     r.expect(f"type({M}.Store().dmText) == 'string'", "the spell's own text is kept")
     r.expect(f"(function() local e = {M}.Store().dmlog[1] local b = e.bursts[1] return e.ap == 900 and e.crit == 21.5 and b.ap == nil "
              "and type(b.caps) == 'string' and select(2, b.caps:gsub('/', '')) == 4 end)()",
@@ -4326,7 +4328,7 @@ def mark_gauge_runs():
     r = run("death mark gauge")
     r.expect(f"{FR} ~= nil and not {FR}.shown and {ST}.phase == nil", "built, hidden without a mark")
     r.expect(f"{M}.MarkCharge(UnitGUID('target')) == nil and {M}.MarkCharge(nil) == nil", "accessor: nil without a mark")
-    r.expect(f"{FR}.label.noFont == nil and {FR}.tier.text.noFont == nil and {FR}.num.noFont == nil and {FR}.approx.noFont == nil"
+    r.expect(f"{FR}.label.noFont == nil and {FR}.tier.text.noFont == nil and {FR}.num.noFont == nil and {FR}.least.noFont == nil and {FR}.lo.noFont == nil and {FR}.hi.noFont == nil"
              f" and {FR}.left.noFont == nil and {FR}.cap.noFont == nil", "every text has its font before any text")
     r.expect(f"{FR}.parent == RH.modules.Console.foe and {FR}.points[1][1] == 'BOTTOMLEFT' and {FR}.points[1][2] == RH.modules.Console.foe"
              f" and {FR}.points[1][3] == 'TOPLEFT' and {FR}.points[1][5] == 8 and {FR}.width == RH.db.width",
@@ -4338,8 +4340,10 @@ def mark_gauge_runs():
     r.do("Advance(0.1)")
     cast(r, 1325758, cp=5)
     r.expect(f"{FR}.shown and {ST}.phase == 'live' and {ST}.cap == 1500 and {ST}.points == 5", "shown on our Death Mark: cap and points from the description")
-    r.expect(f"{FR}.cap.text == 'cap 1500 at 5 points' and {FR}.label.text == 'DEATH MARK' and {FR}.tier.text.text == 'I' and {FR}.num.text == '0'",
-             "captions, tier I, nothing stored yet")
+    r.expect(f"{FR}.cap.text == 'cap 1500 at 5 points' and {FR}.label.text == 'DEATH MARK' and {FR}.tier.text.text == 'I' and {FR}.num.text == '250'",
+             "captions, tier I with nothing stored yet; 1.13.0 the number is the floor of the range (337.5 less 15 %, down to the 50 below)")
+    r.expect(f"{FR}.least.text == '\\226\\137\\165' and {FR}.lo.text == '250' and {FR}.hi.text == '400' and {ST}.lo == 250 and {ST}.hi == 400",
+             "1.13.0: the number is announced with a >= sign, both bounds are written under the track")
     r.expect(f"{POPS}[1] == 'BOTTOMRIGHT' and {POPS}[2] == RH.modules.Console.core and {POPS}[3] == 'TOPLEFT' and {POPS}[4] == -8 and {POPS}[5] == 38",
              "gauge shown above the target: the pops move over the player's column")
     r.expect(f"{MG}.Above() == 80 and RH.modules.FloatText.ColumnBase('tick') == 22 + 80 + 6 + 9", "1.4.3: the numbers' column starts over the gauge while it is there")
@@ -4355,15 +4359,17 @@ def mark_gauge_runs():
              "faded in; the clock drains over the 6 s")
     # The Rupture tick at 2 s, seen on the target: stored.
     r.do(f"Advance(1.3); {ST}.popAge = nil; {ST}.flashAge = nil; Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(0.3)")
-    r.expect(f"math.abs({ST}.banked - 112.5) < 0.01 and {FR}.num.text == {MG}.Format({ST}.banked)", "a bleed tick in the window: banked")
-    r.expect(f"{ST}.popAge ~= nil and {ST}.flashAge ~= nil and {ST}.scale > 1 and {FR}.edge.shown and {FR}.glow.shown",
-             "a gain: the number pops, the edge flashes")
+    r.expect(f"math.abs({ST}.banked - 112.5) < 0.01 and {FR}.num.text == '250'", "a bleed tick in the window: banked, the announced floor does not move")
+    r.expect(f"{ST}.popAge == nil and {ST}.flashAge ~= nil and {ST}.scale == 1 and {FR}.edge.shown and {FR}.glow.shown",
+             "a gain under the same floor: the edge flashes, 1.13.0 the number does not pop")
     r.do("Advance(0.4)")
     r.expect(f"{ST}.popAge == nil and {ST}.scale == 1 and {ST}.flashAge == nil and not {FR}.edge.shown", "pop and flash settle")
     # A Sinister Strike: its learned average x 50 % stored.
     r.do(f"{ST}.popAge = nil")
     cast(r, 11294)
-    r.expect(f"math.abs({ST}.banked - (112.5 + 107.5)) < 0.01 and {ST}.popAge == 0 and {FR}.num.text == '220'", "a direct hit in the window: banked, pops at once")
+    r.expect(f"math.abs({ST}.banked - (112.5 + 107.5)) < 0.01 and {ST}.popAge == 0 and {FR}.num.text == '350'", "a direct hit in the window: banked, the floor rises to 350 and pops at once")
+    r.do("Advance(0.05)")
+    r.expect(f"{ST}.scale > 1", "the number is drawn larger while it pops")
     r.do(f"GHOST_OK = true; for i = 1, 30 do Advance(0.05); if {ST}.shownGhost < {ST}.shownFill - 1e-9 or {ST}.projected < {ST}.banked then GHOST_OK = false end end")
     r.expect(f"GHOST_OK and {ST}.shownFill > 0 and {FR}.fill.shown and {FR}.ghost.shown and {FR}.ghost.width >= {FR}.fill.width",
              "the hatched ghost never falls below the fill")
@@ -4381,7 +4387,8 @@ def mark_gauge_runs():
     # Tiers: a huge hit fills to the cap.
     r.do(f"{M}.Store().hitAvg[11294].avg = 4000")
     cast(r, 11294)
-    r.expect(f"{ST}.banked == 1500 and {FR}.tier.text.text == 'MAX' and {FR}.num.text == '1,500'", "capped: MAX, thousands separated")
+    r.expect(f"{ST}.banked == 1500 and {FR}.tier.text.text == 'MAX' and {FR}.num.text == '1,250' and {FR}.hi.text == '1,500'",
+             "capped: MAX, thousands separated, the high bound at the cap")
     r.expect(f"{MG}.TierOf(49.9, 100) == 'I' and {MG}.TierOf(50, 100) == 'II' and {MG}.TierOf(74.9, 100) == 'II'"
              f" and {MG}.TierOf(75, 100) == 'III' and {MG}.TierOf(99.9, 100) == 'III' and {MG}.TierOf(100, 100) == 'MAX'",
              "tiers at 50, 75 and 100 % of the cap")
@@ -4453,6 +4460,82 @@ def mark_gauge_runs():
     r.do("NightbladeDB.lang = 'fr'")
     r.expect("RH.L['Death Mark gauge'] == 'Jauge de Marque de mort' and RH.L['DEATH MARK'] == 'MARQUE DE MORT'"
              " and RH.L('cap %d at %d points', 2400, 5) == 'plafond 2400 à 5 points'", "French texts")
+
+    # 1.13.0: the window drawn on the track.
+    r = run("death mark gauge: the range")
+    W = "RH.db.width"
+    WIN = f"{FR}.window"
+    r.do(f"function Near(a, b) return math.abs(a - b) < 0.5 end\n"
+         f"function Show(whole, cap) {MG}.TestCharge = function() return {{ banked = math.min(100, whole), projected = whole, cap = cap, points = 5, left = 3, duration = 6, landed = false, castAt = 1 }} end; "
+         f"{MG}.SetTest(true); Advance(1.5) end")
+    r.do("REAL = RH.modules.MarkGauge.TestCharge; Show(1000, 2000)")
+    r.expect(f"{ST}.lo == 850 and {ST}.hi == 1150 and {FR}.num.text == '850'", "1000 alone: 850 to 1150")
+    r.expect(f"Near({FR}.ghost.width, {W} * 850 / 2000) and Near({FR}.fill.width, {W} * 100 / 2000)", "the hatched ghost stops at the floor, the solid fill at what is stored")
+    r.expect(f"{WIN}.shown and Near({WIN}.points[1][4], {W} * 850 / 2000) and Near({WIN}.width, {W} * 300 / 2000) and {WIN}.points[1][5] == 3 and {WIN}.height == {MG}.TRACK_H + 6",
+             "the window from the floor to the high bound, 3 units over and under the track")
+    r.expect(f"{WIN}._level < {FR}.top._level and {WIN}.low.width == 2 and {WIN}.high.width == 2 and {WIN}.top.height == 1 and {WIN}.bottom.height == 1",
+             "under the solid fill; side edges of 2 units, lines of 1")
+    r.expect(f"{FR}.lo.shown and {FR}.hi.shown and Near({FR}.lo.points[1][4], {W} * 850 / 2000) and Near({FR}.hi.points[1][4], {W} * 1150 / 2000)",
+             "each bound centred under its edge")
+    r.expect(f"not {FR}.cap.shown and {FR}.left.shown", "the cap's caption leaves its line to the bounds, the seconds stay")
+    r.do("Show(200, 4000)")
+    r.expect(f"{ST}.lo == 150 and {ST}.hi == 250 and {WIN}.shown and not {FR}.lo.shown and {FR}.hi.shown and {FR}.num.text == '150'",
+             "a narrow window: the low bound is hidden, the large number says it")
+    r.expect(f"not {FR}.left.shown", "the seconds give way to a bound over them")
+    r.do("Show(2000, 2000)")
+    r.expect(f"{ST}.lo == 1700 and {ST}.hi == 2000 and Near({FR}.hi.points[1][4], {W} - 2.5 * 5.5)", "at the cap: the high bound's caption stays inside the gauge")
+    r.do("Show(0, 2000)")
+    r.expect(f"{FR}.num.text == '0' and not {WIN}.shown and not {FR}.lo.shown and not {FR}.hi.shown and {FR}.cap.shown and {FR}.left.shown",
+             "nothing foreseen: no window, the cap's caption in its place")
+    r.do("STATE.inGroup = true; Show(1000, 2000)")
+    r.expect(f"{ST}.lo == 600 and {ST}.hi == 1400", "the same estimate in a group: 600 to 1400")
+    # The previews: same drawing, a floor that rises.
+    r.do(f"STATE.inGroup = false; {MG}.TestCharge = REAL; {MG}.SetTest(false); {MG}.SetTest(true); Advance(0.5)")
+    r.expect(f"{FR}.num.text == '1,450' and {WIN}.shown", "demo: the floor at its start")
+    r.do("Advance(3)")
+    r.expect(f"{FR}.num.text == '1,700' and {FR}.hi.text == '2,400' and {WIN}.shown and {FR}.hi.shown", "demo: the floor rose with the estimate")
+    r.do(f"{MG}.SetTest(false); {MG}.SetSample(true); Advance(0.1)")
+    r.expect(f"{FR}.num.text == '1,650' and {FR}.hi.text == '2,300' and {FR}.lo.shown and {WIN}.shown", "edit mode's sample: a window too")
+
+    # 1.13.0: the bounds and their margin (KillModel.lua).
+    r = run("death mark: margin and bounds")
+    r.expect(f"{M}.DMMargin(false) == 0.15 and {M}.DMMargin(true) == 0.35", "margins never learned: 15 % alone, 35 % in a group")
+    r.do(f"function Win(...) local lo, hi, m = {M}.MarkWindow(...) return lo .. ' ' .. hi .. ' ' .. m end")
+    r.expect("Win(1000, 3000) == '850 1150 0.15'", "alone, bounds already on a multiple of 50 are not pushed to the next")
+    r.do("STATE.inGroup = true")
+    r.expect("Win(1010, 3000) == '600 1400 0.35'", "in a group: multiples of 100")
+    r.do("STATE.inGroup = false; GROUPFN = IsInGroup; IsInGroup = function() return MakeSecret(false) end")
+    r.expect("Win(1010, 3000) == '600 1400 0.35'", "a hidden answer counts as a group")
+    r.do("IsInGroup = GROUPFN")
+    r.expect("Win(2309, 3608, false) == '1950 2700 0.15' and Win(2309, 3608, true) == '1500 3200 0.35'", "a real estimate: the floor down, the high bound up")
+    r.expect("Win(3500, 3608, false) == '2950 3608 0.15'", "the high bound stops at the cap")
+    r.expect("Win(20, 3000, false) == '50 50 0.15' and Win(20, 30, false) == '30 30 0.15' and Win(10, 60, true) == '60 60 0.35'", "the floor is one step at least, never over the high bound")
+    r.do(f"""
+function Fight(gap, group, more) local e = {{ group = group, meter = 1000 * (1 + gap), bursts = {{ {{ est = 1000 }} }} }}
+    for k, v in pairs(more or {{}}) do e[k] = v end LOG[#LOG + 1] = e end
+function Fights(n, gap, group, more) for i = 1, n do Fight(gap, group, more) end end
+function Learn() {M}.Store().dmlog = LOG {M}.LearnMargins() return {M}.DMMargin(false) .. ' ' .. {M}.DMMargin(true) end
+LOG = {{}}""")
+    r.expect("(function() Fights(11, 0.22) return Learn() end)() == '0.15 0.35'", "11 fights: not enough, the default")
+    r.expect("(function() Fights(1, -0.22) return Learn() end)() == '0.25 0.35'", "12 alone, off by 22 % either way: 25 % alone, the group's margin untouched")
+    r.expect("(function() LOG = {} for i = 1, 20 do Fight(i / 100, true) end return Learn() end)() == '0.15 0.2'", "20 in a group, off by 1 to 20 %: the 17th, 17 %, rounded up to 20 %; alone untouched")
+    r.expect("(function() LOG = {} Fights(17, 0.2) Fights(3, 0.9) return Learn() end)() == '0.2 0.35'", "exactly 20 % at the 85th percentile stays 20 %, the three wild fights are over it")
+    r.expect("(function() LOG = {} Fights(12, 0.01) Fights(12, 0.8, true) return Learn() end)() == '0.1 0.5'", "never under 10 % nor over 50 %")
+    r.expect("(function() LOG = {} Fights(11, 0.22) Fights(5, 0.22, nil, { bursts = { { est = 1000 }, { est = 1000 } } }) Fights(5, 0.22, nil, { meter = false }) "
+             "Fights(5, 0.22, nil, { meter = 0 }) Fights(5, 0.22, nil, { bursts = { { est = 0 } } }) Fights(5, 0.22, nil, { bursts = {} }) return Learn() end)() == '0.15 0.35'",
+             "several bursts, no meter total, no estimate: not counted")
+    r.expect("(function() LOG = {} Fights(11, 0.22) Fights(5, 0.22, nil, { killed = 'plate removed after the burst' }) Fights(5, 0.22, nil, { cast = 2 }) "
+             "Fights(5, 0.22, nil, { bursts = { { est = 1000, blind = 'white swings not learned yet' } } }) return Learn() end)() == '0.15 0.35' "
+             "and (function() Fights(1, 0.22, nil, { cast = 1 }) return Learn() end)() == '0.25 0.35'",
+             "a burst that killed its target, more marks cast than counted, an estimate without a part: not counted, as for the learned ratio")
+    r.expect("(function() LOG = {} Fights(60, 0.4) Fights(60, 0.12) return Learn() end)() == '0.15 0.35' and #LOG == 120", "only the last 60 fights speak")
+    r.do(f"LOG = {{}}; Fights(11, 0.28); Learn(); {M}.LogFight({{ [1325758] = 1280 }}, 10, {{ list = {{ {{ est = 1000 }} }} }}, {{}})")
+    r.expect(f"{M}.DMMargin(false) == 0.3", "learned again as soon as a fight is kept")
+    r = Run("death mark: margin at login", lang="en")
+    r.do("NightbladeDB = { killModel = { learnedV = 3, dmlog = {} } }; for i = 1, 12 do NightbladeDB.killModel.dmlog[i] = { meter = 780, bursts = { { est = 1000 } } } end" + LOGIN)
+    r.lua.globals().RH = r.ns
+    r.expect(f"{M}.DMMargin(false) == 0.25", "read from the kept fights at login")
+    r.check()
 
     # Settings: the check box on the « Kill marks » page.
     r = Run("death mark gauge setting", lang="en")
@@ -4889,7 +4972,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.12.1" not in read("Nightblade.toc"):
+    if "## Version: 1.13.0" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

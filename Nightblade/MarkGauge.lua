@@ -3,13 +3,19 @@
 -- like the combo damage counter of an action game, until the burst.
 --   * solid fill: already stored (bleed ticks dealt in the window, direct
 --     hits, white swings), as burst damage, out of the mark's cap;
---   * hatched ghost: the whole estimate, the ticks and swings still to come;
---   * the number « ≈ N » pops on every gain, a white flash runs on the
---     fill's edge; tiers I / II / III / MAX at 50, 75 and 100 % of the cap;
+--   * 1.13.0: the burst is announced as a range, no longer to the point (on
+--     131 real marks it landed under the estimate half of the time). The
+--     number « ≥ N » is the range's floor and pops when it rises; the
+--     hatched ghost runs to that floor, a gold window over the track goes
+--     from the floor to the high bound, both written small under its edges.
+--     The bounds and their margin come from M.MarkWindow (solo or group,
+--     learned from the fights kept);
+--   * a white flash runs on the fill's edge on every gain; tiers I / II /
+--     III / MAX at 50, 75 and 100 % of the cap, on what is stored;
 --   * a thin steel line drains over the mark's 6 s;
 --   * at the end (burst seen, or mark run out) the gauge flashes and fades,
 --     as FloatText shows the real burst over the target in its own style.
--- Every number comes from KillModel (M.MarkCharge): plain estimates of our
+-- Every number comes from KillModel (M.MarkCharge, M.MarkWindow): plain estimates of our
 -- own. Nothing here reads the target's health or a damage amount, so there
 -- is no secret value to handle. Plain frames only (allowed in combat).
 local ADDON, ns = ...
@@ -32,7 +38,9 @@ G.POP = { scale = 1.45, time = 0.28 }   -- the number on a gain
 G.FLASH = 0.3                           -- white edge on a gain
 G.APPEAR = 0.2                          -- fade in
 G.END = { time = 0.6, flash = 0.15 }    -- end: bright flash, then fade out
-G.GAIN = 0.5                            -- smallest gain that pops
+G.GAIN = 0.5                            -- smallest gain that flashes
+-- The announced window: units above and below the track, side edges, lines, gap between two captions.
+G.WINDOW = { over = 3, side = 2, line = 1, fill = 0.12, edge = 0.55, gap = 6 }
 -- Share of the cap -> tier (the mockup's tierOf).
 G.TIERS = { { 1, "MAX" }, { 0.75, "III" }, { 0.5, "II" }, { 0, "I" } }
 G.FILL_FROM = { 0.561, 0.184, 0.157 }   -- blood ...
@@ -140,9 +148,9 @@ local function build()
     gauge.num = C.Font(gauge.holder, G.NUM_SIZE, COL.gold, "RIGHT", "OUTLINE")
     gauge.num:SetPoint("BOTTOMRIGHT", gauge.holder, "BOTTOMRIGHT", 0, -2)
     gauge.num:SetText("0")
-    gauge.approx = C.Font(gauge.holder, 16, COL.mute, "RIGHT")
-    gauge.approx:SetPoint("BOTTOMRIGHT", gauge.num, "BOTTOMLEFT", -4, 3)
-    gauge.approx:SetText("\226\137\136")          -- "≈": an estimate, not the game's number
+    gauge.least = C.Font(gauge.holder, 16, COL.mute, "RIGHT")
+    gauge.least:SetPoint("BOTTOMRIGHT", gauge.num, "BOTTOMLEFT", -4, 3)
+    gauge.least:SetText("\226\137\165")           -- "≥" (1.13.0, "≈" before): the number is the range's floor
 
     -- Track: dark ground, hairline border, ghost, fill, quarter ticks.
     local track = CreateFrame("Frame", nil, gauge)
@@ -154,8 +162,8 @@ local function build()
     track.bg = texture(track, "BACKGROUND")
     track.bg:SetAllPoints(track)
     track.bg:SetVertexColor(0.078, 0.086, 0.106, 0.92)
-    -- The ghost: a window as wide as the estimate over a hatch as wide as the
-    -- track, so the stripes stay put while the window grows (no stretching).
+    -- The ghost: a clip as wide as the range's floor over a hatch as wide as
+    -- the track, so the stripes stay put while the clip grows (no stretching).
     local clip = CreateFrame("Frame", nil, track)
     clip:EnableMouse(false)
     Call(clip.SetClipsChildren, clip, true)
@@ -178,7 +186,33 @@ local function build()
     end
     clip.hatch:SetAllPoints(clip.art)
     clip.hatch:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3], 0.42)
-    -- Fill, edge flash and ticks over the ghost.
+    -- The announced window (1.13.0): under the solid fill, a little taller
+    -- than the track so its edges still show once the fill runs over it.
+    local W = G.WINDOW
+    local win = CreateFrame("Frame", nil, track)
+    win:EnableMouse(false)
+    win:SetFrameLevel(base + 2)
+    win:SetHeight(G.TRACK_H + 2 * W.over)
+    win:SetPoint("TOPLEFT", track, "TOPLEFT", 0, W.over)
+    win:SetWidth(1)
+    win:Hide()
+    gauge.window = win
+    win.bg = texture(win, "ARTWORK", 0)
+    win.bg:SetAllPoints(win)
+    win.bg:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3], W.fill)
+    local function line(a, b, dx)
+        local t = texture(win, "ARTWORK", 1)
+        t:SetVertexColor(COL.gold[1], COL.gold[2], COL.gold[3], W.edge)
+        t:SetPoint(a, win, a, dx, 0)
+        t:SetPoint(b, win, b, -dx, 0)
+        return t
+    end
+    win.low, win.high = line("TOPLEFT", "BOTTOMLEFT", 0), line("TOPRIGHT", "BOTTOMRIGHT", 0)
+    win.low:SetWidth(W.side) win.high:SetWidth(W.side)
+    -- Between the side edges, so the corners are not drawn twice.
+    win.top, win.bottom = line("TOPLEFT", "TOPRIGHT", W.side), line("BOTTOMLEFT", "BOTTOMRIGHT", W.side)
+    win.top:SetHeight(W.line) win.bottom:SetHeight(W.line)
+    -- Fill, edge flash and ticks over the ghost and the window.
     local top = CreateFrame("Frame", nil, track)
     top:EnableMouse(false)
     top:SetAllPoints(track)
@@ -223,6 +257,13 @@ local function build()
     gauge.cap = C.Font(gauge, 12, COL.mute, "RIGHT")
     gauge.cap:SetPoint("TOPRIGHT", track, "BOTTOMRIGHT", 0, -9)
     gauge.cap:SetText("")
+    -- The window's bounds, on the captions' line (1.13.0): moved by placeWindow.
+    gauge.lo = C.Font(gauge, 12, COL.gold, "CENTER")
+    gauge.lo:SetText("")
+    gauge.lo:Hide()
+    gauge.hi = C.Font(gauge, 12, COL.gold, "CENTER")
+    gauge.hi:SetText("")
+    gauge.hi:Hide()
 
     gauge:SetScript("OnUpdate", function(_, dt)
         local ok, err = pcall(G.Step, dt)
@@ -291,8 +332,10 @@ table.insert(C.placers, function(frames) G.Place(frames) end)
 -- mode).
 ---------------------------------------------------------------------------
 -- /nb test: a short scripted mark (the mockup's fight): 2,050 of a 2,400 cap
--- stored in 6 s, through tiers I, II and III, then the burst.
-G.DEMO = { cap = 2400, points = 5, duration = 6, ratio = 1.04,
+-- stored in 6 s, through tiers I, II and III, then the burst. whole: the
+-- share of the final estimate known from each second on (hits not foreseen
+-- at the cast), so the announced floor rises as on a real mark.
+G.DEMO = { cap = 2400, points = 5, duration = 6, ratio = 1.04, whole = { { 0, 0.86 }, { 1.0, 0.93 }, { 2.9, 1 } },
     hits = { { 0.4, 150 }, { 1.0, 55 }, { 1.5, 190 }, { 2.0, 260 }, { 2.3, 120 }, { 3.0, 55 },
              { 3.4, 150 }, { 4.0, 260 }, { 4.5, 190 }, { 5.0, 210 }, { 5.5, 150 }, { 5.9, 260 } } }
 
@@ -309,7 +352,9 @@ function G.TestCharge(now)
         all = all + h[2]
         if h[1] <= t then banked = banked + h[2] end
     end
-    return { banked = math.min(d.cap, banked), projected = math.min(d.cap, all), cap = d.cap, points = d.points,
+    local share = 1
+    for _, s in ipairs(d.whole) do if t >= s[1] then share = s[2] end end
+    return { banked = math.min(d.cap, banked), projected = math.min(d.cap, math.max(banked, all * share)), cap = d.cap, points = d.points,
              left = math.max(0, d.duration - t), duration = d.duration, landed = t >= d.duration, castAt = test.t0 }
 end
 
@@ -325,8 +370,9 @@ local function reset()
     st.phase, st.guid, st.castAt = nil, nil, nil
     st.banked, st.projected, st.cap, st.points = 0, 0, 0, 0
     st.shownFill, st.shownGhost, st.lastBanked = 0, 0, 0
+    st.lo, st.hi, st.topLo, st.shownLo, st.shownHi = 0, 0, 0, 0, 0
     st.popAge, st.flashAge, st.endAge, st.appearAge = nil, nil, nil, nil
-    st.numShown, st.tierShown, st.leftShown, st.capShown = nil, nil, nil, nil
+    st.numShown, st.hiText, st.tierShown, st.leftShown, st.capShown = nil, nil, nil, nil, nil
     st.scale, st.why = 1, nil
 end
 reset()
@@ -336,19 +382,71 @@ function G.HideNow()
     if gauge then gauge:Hide() pops(false) end
 end
 
-local function setNumber(v)
-    local text = G.Format(v)
+-- The range: its floor in large and under the window's left edge, its high
+-- bound under the right one.
+local function setRange()
+    local text = G.Format(st.lo)
     if text ~= st.numShown then
         st.numShown = text
         gauge.num:SetText(text)
+        gauge.lo:SetText(text)
     end
-    local tier = G.TierOf(v, st.cap)
+    text = G.Format(st.hi)
+    if text ~= st.hiText then
+        st.hiText = text
+        gauge.hi:SetText(text)
+    end
+end
+local function setTier()
+    local tier = G.TierOf(st.banked, st.cap)
     if tier ~= st.tierShown then
         st.tierShown = tier
         gauge.tier.text:SetText(tier)
         local w = Num(Call(gauge.tier.text.GetStringWidth, gauge.tier.text)) or 10
         gauge.tier:SetWidth(math.max(22, math.floor(w + 12)))
     end
+end
+
+local function show(region, on) if on then region:Show() else region:Hide() end end
+local function textWidth(fs) return Num(Call(fs.GetStringWidth, fs)) or 0 end
+
+-- The window between its two bounds (eased, in units along the track) and
+-- the captions under it. Each bound is centred on its edge, kept inside the
+-- gauge; the low one goes when they would touch (the large number says it).
+-- The captions' line is shared: the cap's caption only shows while there is
+-- no window, the seconds give way to a bound that comes over them (the
+-- steel line still tells the time).
+local function placeWindow(w)
+    local gap = G.WINDOW.gap
+    local x0, x1 = st.shownLo, st.shownHi
+    local open = st.hi > st.lo and x1 - x0 >= 1
+    show(gauge.window, open)
+    show(gauge.hi, open)
+    show(gauge.cap, not open)
+    if not open then
+        gauge.lo:Hide()
+        gauge.left:Show()
+        return
+    end
+    gauge.window:ClearAllPoints()
+    gauge.window:SetPoint("TOPLEFT", gauge.track, "TOPLEFT", x0, G.WINDOW.over)
+    gauge.window:SetWidth(x1 - x0)
+    local loHalf, hiHalf = textWidth(gauge.lo) / 2, textWidth(gauge.hi) / 2
+    local loX = math.max(loHalf, math.min(w - loHalf, x0))
+    local hiX = math.max(hiHalf, math.min(w - hiHalf, x1))
+    local both = loX + loHalf + gap <= hiX - hiHalf
+    gauge.lo:ClearAllPoints()
+    gauge.lo:SetPoint("TOP", gauge.track, "BOTTOMLEFT", loX, -9)
+    gauge.hi:ClearAllPoints()
+    gauge.hi:SetPoint("TOP", gauge.track, "BOTTOMLEFT", hiX, -9)
+    show(gauge.lo, both)
+    local from = both and loX - loHalf or hiX - hiHalf
+    show(gauge.left, textWidth(gauge.left) + gap <= from)
+end
+
+local function readRange()
+    local _, M = model()
+    st.lo, st.hi = M.MarkWindow(st.projected, st.cap)
 end
 
 local function start(id, c, now)
@@ -358,7 +456,10 @@ local function start(id, c, now)
     local w = G.Width()
     st.banked, st.projected, st.lastBanked = c.banked, c.projected, c.banked
     st.shownFill = math.min(1, c.banked / c.cap) * w
-    st.shownGhost = math.max(st.shownFill, math.min(1, c.projected / c.cap) * w)
+    readRange()
+    st.topLo = st.lo
+    st.shownLo, st.shownHi = st.lo / c.cap * w, st.hi / c.cap * w
+    st.shownGhost = math.max(st.shownFill, st.shownLo)
     st.appearAge = 0
     gauge.label:SetText(L["DEATH MARK"])
     local capText = c.points == 1 and L("cap %d at 1 point", c.cap) or L("cap %d at %d points", c.cap, c.points)
@@ -371,24 +472,31 @@ local function start(id, c, now)
     gauge:SetAlpha(0)
     gauge:Show()
     pops(true)
-    setNumber(c.banked)
+    setRange()
+    setTier()
+    placeWindow(w)
 end
 
--- A fresh reading of the mark: a gain pops the number and flashes the edge.
+-- A fresh reading of the mark: a gain flashes the edge; the number pops when
+-- the floor passes the highest one shown (1.13.0: it moves in steps, and an
+-- estimate wavering around a step must not pop each time).
 local function take(c, now)
     if c.banked > st.lastBanked + G.GAIN then
-        st.popAge, st.flashAge = 0, 0
+        st.flashAge = 0
     end
     st.lastBanked = math.max(st.lastBanked, c.banked)
     st.banked, st.projected = c.banked, math.max(c.banked, c.projected)
     st.endsAt = now + c.left
-    setNumber(st.banked)
+    readRange()
+    if st.lo > st.topLo then st.popAge, st.topLo = 0, st.lo end
+    setRange()
+    setTier()
 end
 
 local function finish(why, now)
     st.phase, st.endAge, st.why = "end", 0, why
     -- The burst holds everything stored: the fill runs to the estimate.
-    if why == "landed" then st.banked = math.max(st.banked, st.projected) setNumber(st.banked) end
+    if why == "landed" then st.banked = math.max(st.banked, st.projected) setTier() end
     st.endsAt = now
     if st.test and st.test.kind == "demo" then
         local F = ns.modules.FloatText
@@ -457,9 +565,11 @@ function G.Step(dt)
     local w = G.Width()
     local cap = st.cap > 0 and st.cap or 1
     local fillT = math.min(1, st.banked / cap) * w
-    local ghostT = math.max(fillT, math.min(1, st.projected / cap) * w)
+    local loT, hiT = st.lo / cap * w, st.hi / cap * w
+    st.shownLo = ease(st.shownLo, loT, G.GHOST_RATE, dt)
+    st.shownHi = ease(st.shownHi, hiT, G.GHOST_RATE, dt)
     st.shownFill = ease(st.shownFill, fillT, G.FILL_RATE, dt)
-    st.shownGhost = math.max(st.shownFill, ease(st.shownGhost, ghostT, G.GHOST_RATE, dt))
+    st.shownGhost = math.max(st.shownFill, st.shownLo)
     if st.shownFill < 0.5 then gauge.fill:Hide()
     else gauge.fill:SetWidth(st.shownFill) gauge.fill:Show() end
     if st.shownGhost < 0.5 then gauge.ghost:Hide()
@@ -506,6 +616,7 @@ function G.Step(dt)
     else gauge.clock:SetWidth(left * w / dur) gauge.clock:Show() end
     local lt = L("%s s", seconds(left))
     if lt ~= st.leftShown then st.leftShown = lt gauge.left:SetText(lt) end
+    placeWindow(w)
 
     -- Fade in; at the end, a bright flash then fade out.
     if st.phase == "end" then

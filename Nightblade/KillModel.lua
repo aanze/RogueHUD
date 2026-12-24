@@ -1171,6 +1171,73 @@ function M.DMRatio()
     return type(s) == "table" and s.ratio or 1
 end
 
+---------------------------------------------------------------------------
+-- 1.13.0: the window announced for a burst. On 131 real marks the burst
+-- landed under the estimate half of the time: a number to the point says
+-- more than the model knows. The gauge and the journal both take their
+-- bounds here. The estimate itself does not change (the learned ratio is
+-- built on it).
+---------------------------------------------------------------------------
+-- solo, group: the margins until enough fights are kept (in a group the
+-- hits seen on the target are everybody's, the estimate is looser). Then
+-- the margin that held for `share` of the last `keep` fights of the same
+-- situation, rounded up to `step`, between `min` and `max`.
+M.DMWINDOW = { solo = 0.15, group = 0.35, need = 12, keep = 60, share = 0.85, step = 0.05, min = 0.10, max = 0.50,
+    soloEdge = 50, groupEdge = 100 }     -- the bounds are multiples of these
+local EPS = 1e-6                         -- 1000 x 1.15 must not round up to the next step
+M.dmMargin = {}                          -- solo / group: learned, nil while not
+
+-- One situation's margin read from the kept fights, or nil. Only fights
+-- with a single burst: the meter's total is then that burst's. As for the
+-- learned ratio (M.LearnDM), a fight says nothing of the estimate when its
+-- burst killed the target (the meter holds the health that was left), when
+-- more marks were cast than bursts counted, or when the estimate lacked a
+-- part.
+local function marginFrom(log, grouped)
+    local W = M.DMWINDOW
+    local gaps = {}
+    for i = #log, 1, -1 do
+        local e = log[i]
+        local bursts = type(e) == "table" and type(e.bursts) == "table" and e.bursts
+        if bursts and #bursts == 1 and (e.group and true or false) == grouped and not e.killed and (e.cast == nil or e.cast == 1) then
+            local est = type(bursts[1]) == "table" and not bursts[1].blind and bursts[1].est
+            if type(est) == "number" and est >= 1 and type(e.meter) == "number" and e.meter > 0 then
+                gaps[#gaps + 1] = math.abs(e.meter / est - 1)
+                if #gaps >= W.keep then break end
+            end
+        end
+    end
+    if #gaps < W.need then return nil end
+    table.sort(gaps)
+    local gap = gaps[math.ceil(#gaps * W.share - EPS)]
+    local steps = math.ceil(gap / W.step - EPS)
+    return math.max(W.min, math.min(W.max, math.floor(steps * W.step * 100 + 0.5) / 100))
+end
+
+-- Reads up to 150 fights: at login and after each fight kept, never while
+-- the gauge draws.
+function M.LearnMargins()
+    local log = M.Store().dmlog
+    if type(log) ~= "table" then log = {} end
+    M.dmMargin.solo, M.dmMargin.group = marginFrom(log, false), marginFrom(log, true)
+end
+
+function M.DMMargin(grouped)
+    if grouped then return M.dmMargin.group or M.DMWINDOW.group end
+    return M.dmMargin.solo or M.DMWINDOW.solo
+end
+
+-- lo, hi, margin for a whole estimate. grouped: nil reads it now; a hidden
+-- answer counts as a group, the wider margin (M.Solo).
+function M.MarkWindow(whole, cap, grouped)
+    if grouped == nil then grouped = not M.Solo() end
+    local m = M.DMMargin(grouped)
+    local step = grouped and M.DMWINDOW.groupEdge or M.DMWINDOW.soloEdge
+    local lo = math.max(step, math.floor(whole * (1 - m) / step + EPS) * step)
+    local hi = math.min(cap, math.ceil(whole * (1 + m) / step - EPS) * step)
+    return math.min(lo, hi), hi, m
+end
+
 function M.FinishMark(guid, why)
     local mark = M.marks[guid]
     if mark and mark.est and mark.est >= 1 and not mark.tallied then estimate(guid, mark, mark.expiresAt, true) end
@@ -1189,6 +1256,7 @@ function M.FinishMark(guid, why)
         local function whole(v) return v and math.floor(v + 0.5) or nil end
         M.MarkOnTarget(mark, GetTime(), false)
         M.IntegrateControl(mark, GetTime())
+        local lo, hi, margin = M.MarkWindow(mark.est, mark.cap)
         -- mark.rec: FloatText.lua completes "float" when a hit comes after this.
         mark.rec = {
             cp = mark.points, pct = whole(mark.pct * 10) / 10, cap = mark.cap, est = whole(mark.est), raw = whole(mark.est / M.DMRatio()),
@@ -1198,6 +1266,8 @@ function M.FinishMark(guid, why)
             lost = not mark.ctlBlind and math.floor((mark.lostSecs or 0) * 10 + 0.5) / 10 or nil,
             lostBy = mark.ctlBlind and "unreadable" or mark.ctlBy,
             caps = mark.caps, ap = mark.ap, crit = mark.crit, blind = mark.blind, told = mark.told, float = mark.floats,
+            -- 1.13.0: the window announced at the mark's end, to see later whether it held.
+            lo = lo, hi = hi, margin = math.floor(margin * 100 + 0.5) / 100,
         }
         dmTally.list[#dmTally.list + 1] = mark.rec
         diag("dm burst", { est = math.floor(mark.est), raw = math.floor(mark.est / M.DMRatio()), cap = mark.cap, pct = mark.pct, why = why or "end of the mark",
@@ -1429,6 +1499,7 @@ end
 ns.On("UNIT_ATTACK_POWER", function() M.ReadWeapon("UNIT_ATTACK_POWER") end, "player")
 ns.On("UNIT_DAMAGE", function() M.ReadWeapon("UNIT_DAMAGE") end, "player")
 ns.Listen("BUILT", function() M.ReadWeapon("login") end)
+ns.Listen("BUILT", function() M.LearnMargins() end)
 
 local function hitStore()
     local s = M.Store()                  -- defined further down (Eviscerate)
@@ -1544,7 +1615,8 @@ end
 -- 1.4.6: every fight with a burst is kept, across sessions (the journal is
 -- emptied at each login and keeps its last lines only: of six marks of one
 -- evening, two could still be read). Estimate, its parts, what was seen
--- during the mark, the meter's totals. Journal only: nothing reads it back.
+-- during the mark, the meter's totals. Since 1.13.0 the margin of the
+-- announced window is read back from it (M.LearnMargins).
 M.DMLOG = { keep = 150, rows = 14 }
 function M.LogFight(totals, duration, dm, bleeds, why)
     if not (dm and dm.list and #dm.list > 0) then return end
@@ -1588,6 +1660,7 @@ function M.LogFight(totals, duration, dm, bleeds, why)
     local old = s.dmlog[#s.dmlog - M.REC.fights]
     if old then old.events, old.casts, old.targets, old.control = nil, nil, nil, nil end
     while #s.dmlog > M.DMLOG.keep do table.remove(s.dmlog, 1) end
+    M.LearnMargins()
 end
 
 local pendingLearn
