@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette : estimation de la Marque de mort</title>
+<meta name="claude:search" content="Maquette pour un addon de voleur sur WoW Forever. Elle compare trois façons d'annoncer les dégâts d'une Marque de mort sur sa jauge : le montant au point près d'aujourd'hui, un montant arrondi avec sa marge, et une fourchette dessinée sur la barre. On rejoue des combats enregistrés, seul ou en groupe, et on règle la marge pour voir combien d'explosions réelles tombent dans la fenêtre annoncée. Fond sombre, accents or et rouge.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* One dark world, as the other mockups of this addon: controls on top, three gauges side by side, the verdict under each. */
+:root {
+  color-scheme: dark;
+  --ink: #0d0f13; --bone: #ebe6dc; --mute: #8d919b; --gold: #e3bd5b; --blood: #c9473d;
+  --venom: #7cc26a; --steel: #7ea6d6; --line: rgba(235, 230, 220, .18);
+  --hud: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ink); color: var(--bone); font: 16px/1.55 var(--body); overflow-x: clip; }
+main { max-width: 1500px; margin: 0 auto; padding: 28px 18px 64px; }
+h1 { font: 600 38px/1.05 var(--hud); margin: 0 0 8px; text-wrap: balance; }
+h2 { font: 600 24px/1.15 var(--hud); margin: 0; color: var(--gold); }
+h3 { font: 600 20px/1.2 var(--hud); margin: 0 0 4px; color: var(--gold); }
+p { max-width: 78ch; margin: 6px 0; }
+.lead { color: var(--mute); }
+button { font: 600 16px/1.1 var(--hud); color: var(--bone); background: transparent; border: 1px solid var(--line); min-height: 44px; padding: 6px 16px; cursor: pointer; }
+button:hover { border-color: rgba(235, 230, 220, .45); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: rgba(227, 189, 91, .08); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-top: 18px; align-items: end; }
+.group { display: flex; flex-direction: column; gap: 6px; }
+.group > span { font: 500 13px/1 var(--hud); letter-spacing: .08em; color: var(--mute); text-transform: uppercase; }
+.group > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.which { margin-top: 12px; font: 500 15px/1.3 var(--hud); color: var(--mute); letter-spacing: .03em; font-variant-numeric: tabular-nums; }
+.which b { color: var(--bone); font-weight: 600; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; margin-top: 14px; }
+.card { border: 1px solid var(--line); padding: 16px 18px 14px; display: flex; flex-direction: column; gap: 10px;
+  background: radial-gradient(70% 60% at 50% 0%, rgba(214, 150, 96, .09), transparent 70%), linear-gradient(#141a25, #1b1f29 60%, #12141a); }
+.card header p { margin: 2px 0 0; color: var(--mute); font-size: 15px; }
+.stage { padding: 14px 0 4px; font-family: var(--hud); }
+
+/* Death Mark gauge, drawn 1.4 times its size in game */
+.g { position: relative; height: 104px; font-variant-numeric: tabular-nums; }
+.g > * { position: absolute; }
+.g .head { left: 0; top: 24px; display: flex; align-items: center; gap: 10px; }
+.g .lab { font: 600 15px/1 var(--hud); letter-spacing: .08em; color: var(--mute); white-space: nowrap; }
+.g .tier { font: 700 15px/1 var(--hud); color: var(--gold); border: 1px solid rgba(227, 189, 91, .6); padding: 3px 7px; }
+.g .num { right: 0; top: 4px; font: 700 46px/.9 var(--hud); color: var(--gold); text-shadow: 0 2px 0 #000, 0 0 16px rgba(227, 189, 91, .35); white-space: nowrap; }
+.g .num small { font: 600 19px/1 var(--hud); color: var(--mute); margin-right: 5px; }
+.g .num em { font: 600 17px/1 var(--hud); font-style: normal; color: var(--mute); margin-left: 9px; text-shadow: none; }
+.g.done .num { color: var(--bone); text-shadow: 0 2px 0 #000; }
+.track { left: 0; right: 0; top: 54px; height: 20px; background: #14161b; border: 1px solid rgba(235, 230, 220, .28); }
+.track > * { position: absolute; top: 0; bottom: 0; }
+.ghost { left: 0; background: repeating-linear-gradient(-45deg, rgba(227, 189, 91, .3) 0 5px, transparent 5px 10px); transition: width .25s; }
+.fill { left: 0; background: linear-gradient(90deg, #8f2f28, #c9473d 45%, #e3bd5b); transition: width .25s; }
+.track s { width: 1px; background: rgba(13, 15, 19, .8); }
+.win { top: -5px; bottom: -5px; border: 1px solid rgba(227, 189, 91, .55); border-left-width: 2px; border-right-width: 2px; background: rgba(227, 189, 91, .12); transition: left .25s, width .25s; }
+.hit { top: -7px; bottom: -7px; width: 3px; margin-left: -1px; background: var(--bone); box-shadow: 0 0 8px rgba(235, 230, 220, .7); }
+.clock { left: 0; top: 78px; height: 2px; background: var(--steel); }
+.cap { top: 86px; font: 500 13px/1 var(--hud); color: var(--mute); white-space: nowrap; }
+.cap.edge { transform: translateX(-50%); color: var(--gold); transition: left .25s; }
+[hidden] { display: none !important; }
+
+.foe .nm { font: 600 17px/1.2 var(--hud); white-space: nowrap; }
+.foe .nm span { color: var(--mute); font-weight: 500; }
+.hpbar { position: relative; height: 34px; margin-top: 6px; background: #1a1d24; border: 1px solid rgba(235, 230, 220, .3); }
+.hpbar i { position: absolute; inset: 0 auto 0 0; width: 58%; background: linear-gradient(#d2584c, #a8362e); }
+.hpbar b { position: absolute; right: 8px; top: 0; bottom: 0; display: grid; place-items: center; font: 600 17px/1 var(--hud); }
+
+.res { min-height: 3.2em; margin: 0; border-left: 3px solid var(--line); padding: 2px 0 2px 12px; font-size: 15px; line-height: 1.45; }
+.res b { font: 600 17px/1 var(--hud); letter-spacing: .02em; }
+.res.ok { border-color: var(--venom); } .res.ok b { color: var(--venom); }
+.res.ko { border-color: var(--blood); } .res.ko b { color: #f08277; }
+.stat { margin: 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 15px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.stat strong { color: var(--bone); font-weight: 600; }
+
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 8px 28px; margin-top: 30px; }
+.notes ul { margin: 4px 0 0; padding-left: 18px; }
+.notes li { margin: 3px 0; }
+.foot { margin-top: 22px; color: var(--mute); font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .ghost, .fill, .win, .cap.edge { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Comment annoncer les dégâts de la Marque de mort ?</h1>
+<p class="lead">Aujourd'hui la jauge annonce un montant au point près, et l'explosion réelle tombe à côté presque à chaque fois. Voici deux affichages qui assument l'incertitude, rejoués sur les marques de ton journal. La marge s'élargit en groupe, où l'estimation est moins fiable.</p>
+
+<div class="controls">
+  <div class="group"><span>Situation</span><div id="sit">
+    <button data-g="0" aria-pressed="true">Seul</button>
+    <button data-g="1" aria-pressed="false">En groupe</button>
+  </div></div>
+  <div class="group"><span>Marge annoncée</span><div id="margins"></div></div>
+  <div class="group"><span>Marque</span><div>
+    <button id="replay">Rejouer la marque</button>
+    <button id="freeze" aria-pressed="false">Figer à mi-marque</button>
+    <button id="next">Combat suivant</button>
+  </div></div>
+</div>
+<p class="which" id="which"></p>
+
+<div class="cards" id="cards"></div>
+
+<div class="notes">
+  <section>
+    <h3>A · Arrondi et marge</h3>
+    <ul>
+      <li>Un seul nombre, arrondi à la centaine seul et à 250 près en groupe : il ne bouge plus à chaque coup.</li>
+      <li>La marge est écrite en petit à côté. Le bout de la zone hachurée s'estompe sur la largeur de cette marge au lieu de s'arrêter net.</li>
+      <li>Le plus proche de l'affichage actuel : même lecture, sans la fausse précision.</li>
+    </ul>
+  </section>
+  <section>
+    <h3>B · Fourchette sur la barre</h3>
+    <ul>
+      <li>La fenêtre est dessinée sur la barre, ses deux bornes écrites en petit dessous. Pas de deuxième grand nombre.</li>
+      <li>Le grand nombre est le plancher : le montant que l'explosion atteint presque toujours. La borne haute s'arrête au plafond de la marque.</li>
+      <li>En groupe la fenêtre s'élargit à vue d'œil, ce qui dit d'elle-même que l'estimation est moins sûre.</li>
+    </ul>
+  </section>
+  <section>
+    <h3>D'où vient la marge</h3>
+    <ul>
+      <li>Des écarts mesurés entre l'estimation finale et l'explosion réelle, séparément seul et en groupe. Les boutons de marge montrent ce que chaque réglage aurait donné.</li>
+      <li>Dans l'addon, la marge pourrait se recalculer toute seule à partir des derniers combats du journal, et donc se resserrer quand l'estimation s'améliore.</li>
+    </ul>
+  </section>
+</div>
+<p class="foot" id="foot"></p>
+</main>
+
+<script>
+// [group, estimate at the mark's end, real burst (damage meter), the mark's cap, combo points]: one row per fight
+// with a single mark that burst, from the addon's journal.
+const DATA = [[0,2309,2047,3608,5],[0,1531,1771,3608,5],[0,2002,2420,3608,5],[0,2696,2723,3608,5],[0,2021,1712,3608,5],[0,1463,1229,2310,3],[0,412,394,1011,1],[1,1615,1752,3608,5],[1,2301,2348,3608,5],[1,793,828,3608,5],[1,2037,1976,2974,4],[1,509,695,3608,5],[1,1403,1157,3608,5],[1,2345,2478,3660,5],[1,1118,1135,3660,5],[1,876,2286,3660,5],[1,2081,1847,3660,5],[1,3035,3461,3660,5],[1,242,1,2341,3],[1,1903,1960,3660,5],[1,2033,2003,3660,5],[1,3175,2327,3660,5],[1,2255,2278,3660,5],[1,2142,2696,3679,5],[1,541,473,2341,3],[1,767,1030,3660,5],[1,2617,2610,3660,5],[1,1638,1499,3095,4],[1,3776,3062,3776,5],[1,666,301,3776,5],[1,3356,3043,3776,5],[1,3479,2673,3776,5],[1,2352,2233,3776,5],[1,3054,1038,3776,5],[1,2891,3112,3111,4],[1,2618,2807,3796,5],[1,1739,2151,3776,5],[1,2484,2583,3095,4],[1,2973,2816,3776,5],[1,2245,1514,3776,5],[1,2748,2302,3776,5],[1,2306,2162,3776,5],[1,630,939,3776,5],[1,1199,1745,3776,5],[1,1988,1922,3776,5],[1,1860,191,3776,5],[1,1831,1555,3776,5],[1,3776,3527,3776,5],[0,1836,1346,3682,5],[0,2200,2135,3682,5],[0,1501,1649,3682,5],[0,1581,1458,3682,5],[0,2503,2515,3682,5],[0,2171,2515,3682,5],[0,2590,2492,3682,5],[0,2756,2981,3682,5],[0,3131,2746,3682,5],[0,2824,2510,3682,5],[0,2741,2427,3682,5],[0,1428,1385,3682,5],[0,2119,2411,3682,5],[0,3227,3066,3682,5],[0,2561,2682,3682,5],[0,1880,1739,3682,5],[0,2090,2283,3682,5],[0,2399,2581,3682,5],[0,1721,1779,2357,3],[1,1899,2532,3695,5],[1,1993,1591,2398,3],[1,2086,697,3750,5],[1,1413,3329,3750,5],[1,2479,2705,3750,5],[1,2737,3454,3750,5],[1,2668,1613,3750,5],[1,1827,1373,3750,5],[1,1410,1045,3750,5],[1,3152,3070,3750,5],[1,2277,2682,3750,5],[1,1434,918,3750,5],[1,1463,1056,3750,5],[1,2163,2146,3750,5],[1,2314,3050,3750,5],[1,2268,2222,3374,5],[1,1244,1455,2395,3],[1,1761,1126,3438,5],[1,2144,2406,3326,5],[1,1423,1474,3326,5],[1,701,737,2179,3],[1,549,623,1566,2],[1,1222,1128,2179,3],[1,2003,2741,3326,5],[1,1928,1769,3326,5],[1,2157,2538,3326,5],[1,1853,1892,3326,5],[1,1579,1314,3326,5],[1,2011,2255,3326,5],[1,1476,1197,3326,5],[1,1732,2324,3326,5],[1,1338,1286,3326,5],[1,2173,2000,3326,5],[1,1350,1274,3326,5],[1,1394,1224,3326,5],[1,1378,1850,3326,5],[1,1080,1182,3326,5],[1,1548,1137,3326,5],[1,1542,1341,3326,5],[1,1429,1462,2729,4],[1,1601,1891,3326,5],[1,1785,1658,3326,5],[1,1741,1498,3326,5],[1,297,313,947,1],[1,1455,1764,2161,3],[1,1957,1926,3326,5],[1,1560,359,3326,5],[1,2506,1968,3326,5],[0,1137,1237,2131,3],[0,362,390,937,1],[0,1072,1056,2729,4],[0,2860,3121,3326,5],[0,1708,1761,3354,5],[0,2413,2519,3354,5],[0,2944,2774,3354,5],[0,2591,2548,3354,5],[0,2579,2510,3354,5],[0,2891,3274,3354,5],[1,3033,2984,3354,5],[0,2676,2765,3695,5],[0,2906,2866,3695,5],[0,3130,2736,3695,5],[0,1495,1360,3007,4],[0,3101,3294,3667,5]];
+const MARGINS = [[10, 15, 20], [25, 35, 45]];      // offered solo / in a group
+const STEP = [100, 250];                            // A rounds to this
+const EDGE = [50, 100];                             // B rounds its bounds to this
+const DURATION = 6, SPEED = 1.5;                    // the mark's seconds, played a little faster
+// What is stored when (share of the final estimate): a strike, swings, three doubled ticks.
+const BANK = [[0.3, .18], [1.0, .08], [2.0, .2], [2.9, .08], [4.0, .2], [4.6, .06], [5.9, .2]];
+// The whole estimate moves a little while the mark runs (hits not foreseen at the cast).
+const WHOLE = [[0, .86], [1.0, .93], [2.9, 1]];
+
+const state = { g: 0, m: [15, 35], i: [0, 0], t: 0, frozen: false, raf: 0, start: 0 };
+const fmt = n => Math.round(n).toLocaleString('fr-FR').replace(/\s/g, '\u202f');
+const pct = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v * 100)) + '\u00a0%';
+const fights = g => DATA.filter(r => r[0] === g);
+const roundTo = (v, s) => Math.max(s, Math.round(v / s) * s);
+
+// What each display shows for an estimate `e` under the cap `cap`.
+function shown(kind, e, cap, g, m) {
+  if (kind === 'a') { const c = roundTo(e, STEP[g]); return { big: c, lo: c * (1 - m), hi: Math.min(cap, c * (1 + m)) }; }
+  if (kind === 'b') {
+    const s = EDGE[g];
+    const lo = Math.max(s, Math.floor(e * (1 - m) / s) * s), hi = Math.min(cap, Math.ceil(e * (1 + m) / s) * s);
+    return { big: lo, lo, hi };
+  }
+  return { big: e, lo: e, hi: e };
+}
+function inside(kind, r, g, m) { const s = shown(kind, r[1], r[3], g, m); return r[2] >= s.lo && r[2] <= s.hi; }
+
+const CARDS = [
+  { k: 'now', title: 'Aujourd\'hui', what: 'Le montant estimé, au point près.' },
+  { k: 'a', title: 'A · Arrondi et marge', what: 'Un montant arrondi, sa marge à côté.' },
+  { k: 'b', title: 'B · Fourchette', what: 'Le plancher en grand, la fenêtre sur la barre.' },
+];
+const host = document.getElementById('cards');
+for (const c of CARDS) {
+  const el = document.createElement('article');
+  el.className = 'card'; el.dataset.k = c.k;
+  el.innerHTML =
+    '<header><h2>' + c.title + '</h2><p>' + c.what + '</p></header>' +
+    '<div class="stage"><div class="g">' +
+      '<span class="head"><span class="lab">MARQUE DE MORT</span><span class="tier"></span></span><span class="num"></span>' +
+      '<div class="track"><span class="ghost"></span><span class="win" hidden></span><span class="fill"></span>' +
+        '<s style="left:50%"></s><s style="left:75%"></s><span class="hit" hidden></span></div>' +
+      '<div class="clock"></div><span class="cap time" style="left:0"></span><span class="cap right" style="right:0"></span>' +
+      '<span class="cap edge lo" hidden></span><span class="cap edge hi" hidden></span>' +
+    '</div>' +
+    '<div class="foe"><div class="nm">Ogre de Cognepierre <span>· élite 48</span></div><div class="hpbar"><i></i><b>58 %</b></div></div></div>' +
+    '<p class="res" aria-live="polite"></p><p class="stat"></p>';
+  host.appendChild(el);
+  c.el = el; c.q = s => el.querySelector(s);
+}
+
+function at(table, t) { let v = table === BANK ? 0 : table[0][1]; for (const [when, x] of table) if (t >= when) v = table === BANK ? v + x : x; return v; }
+function tier(banked, cap) { const q = banked / cap; return q >= 1 - 1e-6 ? 'MAX' : q >= .75 ? 'III' : q >= .5 ? 'II' : 'I'; }
+
+function draw() {
+  const g = state.g, m = state.m[g] / 100, list = fights(g), r = list[state.i[g] % list.length];
+  const [, est, real, cap, cp] = r;
+  const t = Math.min(state.t, DURATION), done = state.t >= DURATION;
+  const whole = est * at(WHOLE, t), banked = Math.min(whole, est * at(BANK, t));
+  for (const c of CARDS) {
+    const s = shown(c.k, whole, cap, g, m);
+    const gEl = c.q('.g'), num = c.q('.num'), ghost = c.q('.ghost'), win = c.q('.win'), lo = c.q('.lo'), hi = c.q('.hi');
+    gEl.classList.toggle('done', done);
+    c.q('.tier').textContent = tier(banked, cap);
+    c.q('.fill').style.width = Math.min(100, banked / cap * 100) + '%';
+    c.q('.clock').style.width = (1 - t / DURATION) * 100 + '%';
+    c.q('.time').textContent = done ? '' : (DURATION - t).toFixed(1).replace('.', ',') + ' s';
+    const hit = c.q('.hit'); hit.hidden = !done; hit.style.left = Math.min(100, real / cap * 100) + '%';
+    ghost.style.maskImage = ghost.style.webkitMaskImage = '';
+    win.hidden = lo.hidden = hi.hidden = true;
+    c.q('.right').textContent = 'plafond ' + fmt(cap) + ' à ' + cp + ' point' + (cp > 1 ? 's' : '');
+    if (c.k === 'now') {
+      ghost.style.width = Math.min(100, whole / cap * 100) + '%';
+      num.innerHTML = '<small>≈</small>' + fmt(s.big);
+    } else if (c.k === 'a') {
+      // Hatched up to the high end, fading out from the low end on.
+      ghost.style.width = s.hi / cap * 100 + '%';
+      const from = Math.round(s.lo / s.hi * 100);
+      ghost.style.maskImage = ghost.style.webkitMaskImage = 'linear-gradient(90deg, #000 ' + from + '%, transparent 100%)';
+      num.innerHTML = '<small>≈</small>' + fmt(s.big) + '<em>±\u00a0' + state.m[g] + '\u00a0%</em>';
+    } else {
+      ghost.style.width = s.lo / cap * 100 + '%';
+      win.hidden = lo.hidden = hi.hidden = false;
+      win.style.left = s.lo / cap * 100 + '%'; win.style.width = (s.hi - s.lo) / cap * 100 + '%';
+      lo.style.left = s.lo / cap * 100 + '%'; hi.style.left = s.hi / cap * 100 + '%';
+      lo.textContent = fmt(s.lo); hi.textContent = fmt(s.hi);
+      c.q('.right').textContent = '';
+      // The time left gives way when the window's low end comes over it.
+      if (s.lo / cap < .16) c.q('.time').textContent = '';
+      num.innerHTML = '<small>≥</small>' + fmt(s.big);
+    }
+    const res = c.q('.res');
+    if (!done) { res.className = 'res'; res.textContent = 'La marque court encore : l\'explosion arrive à la fin des 6 s.'; continue; }
+    num.innerHTML = '<small>explosion</small>' + fmt(real);
+    const e = shown(c.k, est, cap, g, m), gap = real / e.big - 1;
+    let ok, head, tail;
+    if (c.k === 'now') {
+      ok = Math.abs(gap) < .005; head = ok ? 'Pile le montant annoncé' : pct(real / est - 1) + ' par rapport à l\'annonce';
+      tail = 'Annoncé ≈ ' + fmt(est) + ', explosion réelle ' + fmt(real) + '.';
+    } else if (c.k === 'a') {
+      ok = real >= e.lo && real <= e.hi; head = ok ? 'Dans la marge' : 'Hors marge';
+      tail = 'Annoncé ≈ ' + fmt(e.big) + ' ± ' + state.m[g] + ' %, soit ' + fmt(e.lo) + ' à ' + fmt(e.hi) + '. Explosion réelle ' + fmt(real) + ' (' + pct(gap) + ').';
+    } else {
+      ok = real >= e.lo && real <= e.hi; head = ok ? 'Dans la fourchette' : real < e.lo ? 'Sous le plancher' : 'Au-dessus de la fourchette';
+      tail = 'Annoncé ' + fmt(e.lo) + ' à ' + fmt(e.hi) + '. Explosion réelle ' + fmt(real) + '.';
+    }
+    res.className = 'res ' + (ok ? 'ok' : 'ko');
+    res.innerHTML = '<b>' + head + '</b><br>' + tail;
+  }
+}
+
+function stats() {
+  const g = state.g, m = state.m[g] / 100, list = fights(g), n = list.length, where = g ? 'en groupe' : 'seul';
+  const under = list.filter(r => r[2] < r[1]).length;
+  const med = list.map(r => Math.abs(r[2] / r[1] - 1)).sort((a, b) => a - b)[Math.floor(n / 2)];
+  const inA = list.filter(r => inside('a', r, g, m)).length, inB = list.filter(r => inside('b', r, g, m)).length;
+  const floorB = list.filter(r => r[2] >= shown('b', r[1], r[3], g, m).lo).length;
+  const share = k => Math.round(k / n * 100) + '\u00a0%';
+  CARDS[0].q('.stat').innerHTML = 'Sur tes ' + n + ' marques ' + where + ' : <strong>' + under + ' explosions sous le montant annoncé</strong>, écart médian ' + Math.round(med * 100) + '\u00a0%.';
+  CARDS[1].q('.stat').innerHTML = 'Sur tes ' + n + ' marques ' + where + ' : <strong>' + inA + ' dans la marge (' + share(inA) + ')</strong>.';
+  CARDS[2].q('.stat').innerHTML = 'Sur tes ' + n + ' marques ' + where + ' : <strong>' + inB + ' dans la fourchette (' + share(inB) + ')</strong>, ' + floorB + ' au-dessus du plancher (' + share(floorB) + ').';
+  const r = list[state.i[g] % n];
+  document.getElementById('which').innerHTML = 'Combat <b>' + (state.i[g] % n + 1) + '</b> sur ' + n + ' ' + where + ' · estimation finale <b>' + fmt(r[1]) + '</b> · explosion réelle <b>' + fmt(r[2]) + '</b> · ' + r[4] + ' point' + (r[4] > 1 ? 's' : '') + ' de combo';
+}
+
+function marginButtons() {
+  const box = document.getElementById('margins'); box.textContent = '';
+  for (const v of MARGINS[state.g]) {
+    const b = document.createElement('button');
+    b.textContent = '± ' + v + ' %'; b.dataset.v = v; b.setAttribute('aria-pressed', v === state.m[state.g]);
+    box.appendChild(b);
+  }
+}
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function frame(now) {
+  state.t = (now - state.start) / 1000 * SPEED;
+  draw();
+  if (state.t < DURATION) state.raf = requestAnimationFrame(frame);
+}
+function play() {
+  cancelAnimationFrame(state.raf);
+  state.frozen = false; document.getElementById('freeze').setAttribute('aria-pressed', 'false');
+  if (still) { state.t = DURATION; draw(); return; }
+  state.start = performance.now(); state.raf = requestAnimationFrame(frame);
+}
+function refresh(replay) { marginButtons(); stats(); if (replay) play(); else draw(); }
+
+document.getElementById('sit').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  state.g = +b.dataset.g;
+  for (const x of document.querySelectorAll('#sit button')) x.setAttribute('aria-pressed', x === b);
+  refresh(true);
+});
+document.getElementById('margins').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  state.m[state.g] = +b.dataset.v; refresh(false);
+});
+document.getElementById('replay').addEventListener('click', play);
+document.getElementById('next').addEventListener('click', () => { state.i[state.g]++; refresh(true); });
+document.getElementById('freeze').addEventListener('click', () => {
+  cancelAnimationFrame(state.raf);
+  state.frozen = !state.frozen; document.getElementById('freeze').setAttribute('aria-pressed', state.frozen);
+  if (state.frozen) { state.t = 3.2; draw(); } else play();
+});
+
+const all = DATA.length, solo = fights(0).length;
+document.getElementById('foot').textContent = 'Données : ' + all + ' marques de ton journal des 22 et 23 décembre (' + solo + ' seul, ' + (all - solo) +
+  ' en groupe), une ligne par combat à une seule marque. Les combats à plusieurs marques et les marques qui n\'ont pas explosé sont écartés. ' +
+  'Le déroulé de la marque (coups, ticks) est simulé ; l\'estimation finale et l\'explosion réelle sont celles du journal.';
+// Opens on the finished mark, so the three verdicts are there to read at once; "Rejouer" shows it run.
+marginButtons(); stats(); state.t = DURATION; draw();
+</script>
+</body>
+</html>
