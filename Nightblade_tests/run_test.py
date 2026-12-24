@@ -2263,7 +2263,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.12.0'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.12.1'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -2958,6 +2958,57 @@ def parity_runs():
     r.expect(f"#{M}.Store().dmlog == 42 and {M}.Store().dmlog[1].events == nil and {M}.Store().dmlog[2].events == nil and {M}.Store().dmlog[2].casts == nil "
              f"and {M}.Store().dmlog[2].meter == 280 and {M}.Store().dmlog[3].events == 'x' and {LAST}.events == 'x'",
              "only the last fights keep their lines; the older ones keep the rest")
+
+    # 1.12.1, journal only: the control of our character lost and found again during a mark.
+    LOC = ("LOC = {}; C_LossOfControl = { GetActiveLossOfControlDataCount = function() return #LOC end, "
+           "GetActiveLossOfControlData = function(i) return LOC[i] end }; HasFullControl = function() return #LOC == 0 end; "
+           "C_Spell.GetSpellLossOfControlCooldown = function() if LOC[1] then return LOC[1].startTime, LOC[1].duration end return 0, 0 end\n")
+    STUN = "LOC[1] = { locType = 'STUN', spellID = 1833, displayType = 2, startTime = now, timeRemaining = 3, duration = 3, lockoutSchool = 0 }"
+    END = "METER.spells = { [1325758] = 270 }; inCombat = false; Fire('PLAYER_REGEN_ENABLED'); Advance(1)"
+    r = run("perte de contrôle : rien à lire")
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Fire('LOSS_OF_CONTROL_ADDED', 'player', 1); Advance(5.5); " + END)
+    r.expect(f"{LAST}.bursts[1].lost == nil and {LAST}.bursts[1].lostBy == 'unreadable'", "1.12.1 a client that answers nothing: the mark says so, no seconds")
+    r.expect(f"{LAST}.control == '2000An-f-l-' and {M}.Store().control.events.LOSS_OF_CONTROL_ADDED == 1", "the event is still noted, with what was missing")
+    r.expect(f"{M}.Store().control.combatLog == 'no LoggingCombat'", "whether the game can write its combat log to a file")
+
+    r = run("perte de contrôle : étourdi 3 s", pre=LOC)
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.do(f"Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); {STUN}; Fire('LOSS_OF_CONTROL_ADDED', 'player', 1); Advance(3); LOC = {{}}; Advance(2.5); " + END)
+    r.expect(f"{LAST}.bursts[1].lostBy == 'count' and {LAST}.bursts[1].lost >= 3 and {LAST}.bursts[1].lost <= 3.2",
+             "stunned for 3 s of the window, by the count of losses: about 3 s without control")
+    r.expect(f"({LAST}.control):match('^2000An1f0l3:STUN/1833/3 5[01]%d%dTn0f1l0$') ~= nil",
+             "the stun's start on its event with kind, spell and time left; its end seen by the ticker, no event needed")
+    r.expect(f"(function() for _, a in ipairs({M}.Store().control.answers) do if a.code == 'A' and a.state == 'combat' and a.count == 'number=1' "
+             "and a.full == 'boolean=false' and a.lock == 'number/number' and a.data:find('kind:string=STUN spell:number=1833', 1, true) "
+             "and a.v == RH.VERSION then return true end end end)()", "what the game answered, once per distinct answer")
+    r.do(f"N = #{M}.Store().control.answers; Fire('LOSS_OF_CONTROL_ADDED', 'player', 1); Fire('LOSS_OF_CONTROL_UPDATE', 'player')")
+    r.expect(f"#{M}.Store().control.answers <= N + 2", "the same answer is not written twice")
+    # A mark cast while already stunned (the trinket's turn): the whole window, cut at the mark's end.
+    r.do(FIGHT)
+    cast(r, 11275)
+    r.do(f"Advance(0.1); {STUN}; Fire('LOSS_OF_CONTROL_ADDED', 'player', 1)")
+    cast(r, 1325758, cp=5)
+    r.do("Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); Advance(6.2); LOC = {}; Advance(0.5); " + END)
+    r.expect(f"{LAST}.bursts[1].lost == 6 and {LAST}.bursts[1].lostBy == 'count'", "lost before the mark and after its end: the window's 6 s, no more")
+
+    # The count hidden in combat: HasFullControl answers; nothing hidden is compared.
+    r = run("perte de contrôle : compte caché", pre=LOC)
+    r.do("C_LossOfControl.GetActiveLossOfControlDataCount = function() return MakeSecret(#LOC) end; "
+         "C_LossOfControl.GetActiveLossOfControlData = function(i) return MakeSecret(LOC[i] or 0) end; "
+         "C_Spell.GetSpellLossOfControlCooldown = function() return MakeSecret(0), MakeSecret(3) end")
+    cast(r, 11275)
+    r.do("Advance(0.1)")
+    cast(r, 1325758, cp=5)
+    r.do(f"Advance(1.8); Fire('UNIT_COMBAT', 'target', 'WOUND', '', MakeSecret(110), 1); {STUN}; Fire('PLAYER_CONTROL_LOST'); Advance(2); LOC = {{}}; Fire('PLAYER_CONTROL_GAINED'); Advance(3.5); " + END)
+    r.expect(f"{LAST}.bursts[1].lostBy == 'control' and {LAST}.bursts[1].lost == 2", "the count hidden: HasFullControl says it, 2 s")
+    r.expect(f"{LAST}.control == '100Tnsf1ls:s 2000Lnsf0ls:s 4000Gnsf1ls:s'",
+             "hidden answers are written as hidden (the first line: the ticker seeing the count turn hidden as the fight starts)")
+    r.check()
     r.do(f"for i = 1, 300 do {M}.RecordEvent('WOUND', '', 1) end; R = {M}.TakeRecord()")
     r.expect("#R.events == 0", "out of combat with no cast before: nothing is noted")
     r.do(f"inCombat = true; for _, f in ipairs({{ 'ABSORB', 'BLOCK', 'RESIST', 'GLANCING', 'CRUSHING', 'CRITICAL', 'ODD', '' }}) do {M}.RecordEvent('WOUND', f, 1) end; "
@@ -4838,7 +4889,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.12.0" not in read("Nightblade.toc"):
+    if "## Version: 1.12.1" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

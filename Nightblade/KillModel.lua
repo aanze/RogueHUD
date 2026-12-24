@@ -735,14 +735,14 @@ end
 --   casts:  "<ms>:<spell id>[:<combo points spent>]"
 -- ms from the first line of the fight. Nothing reads them back.
 ---------------------------------------------------------------------------
-M.REC = { lines = 200, fights = 40, idle = 20, targets = 40 }
+M.REC = { lines = 200, fights = 40, idle = 20, targets = 40, control = 60 }
 local REC_ACT = { WOUND = "W", ABSORB = "A", MISS = "M", DODGE = "D", PARRY = "P", BLOCK = "B" }
 local REC_FLAG = { CRITICAL = "!", ABSORB = "a", BLOCK = "b", RESIST = "r", GLANCING = "g", CRUSHING = "c" }
-local rec = { events = {}, casts = {}, targets = {}, ids = {} }
+local rec = { events = {}, casts = {}, targets = {}, ids = {}, control = {} }
 local function recMs()
     local now = GetTime()
     -- Lines left by a cast long before the fight (a stealth opener given up) go.
-    if rec.t0 and not ns.InCombat() and now - rec.last > M.REC.idle then rec.t0, rec.events, rec.casts, rec.targets, rec.ids = nil, {}, {}, {}, {} end
+    if rec.t0 and not ns.InCombat() and now - rec.last > M.REC.idle then rec.t0, rec.events, rec.casts, rec.targets, rec.ids, rec.control = nil, {}, {}, {}, {}, {} end
     if not rec.t0 then rec.t0 = now end
     rec.last = now
     return math.floor((now - rec.t0) * 1000 + 0.5)
@@ -797,11 +797,22 @@ function M.RecordTarget(id, guid)
     local kind = guid:find("^plate:") and "p" or guid:find("^target:") and "t" or "g"
     rec.targets[#rec.targets + 1] = ms .. ":" .. id .. ":" .. kind .. n .. "@" .. (K.stand and K.stand.n or "?")
 end
+-- 1.12.1, journal only: when we lost and got back the control of our
+-- character (a stun), as Control.lua reads it. The white swings of a mark
+-- are counted by the time auto attack is on, and a stunned rogue does not
+-- swing: the gauge went on climbing. Whether the game says so in a fight,
+-- and how, is to be measured before the model changes. Control.lua writes
+-- the line's text; its time is the fight's, as for the hits and the casts.
+function M.RecordControl(text)
+    if #rec.control >= M.REC.control then return end
+    if not (ns.InCombat() or rec.t0) then return end
+    rec.control[#rec.control + 1] = recMs() .. text
+end
 -- The fight's lines, handed over when it ends.
 function M.TakeRecord()
     local out = rec
     out.stop = rec.t0 and math.floor((GetTime() - rec.t0) * 1000 + 0.5) or nil
-    rec = { events = {}, casts = {}, targets = {}, ids = {} }
+    rec = { events = {}, casts = {}, targets = {}, ids = {}, control = {} }
     return out
 end
 
@@ -1177,12 +1188,15 @@ function M.FinishMark(guid, why)
         local seen = mark.seen or {}
         local function whole(v) return v and math.floor(v + 0.5) or nil end
         M.MarkOnTarget(mark, GetTime(), false)
+        M.IntegrateControl(mark, GetTime())
         -- mark.rec: FloatText.lua completes "float" when a hit comes after this.
         mark.rec = {
             cp = mark.points, pct = whole(mark.pct * 10) / 10, cap = mark.cap, est = whole(mark.est), raw = whole(mark.est / M.DMRatio()),
             ratio = M.DMRatio(), bleeds = whole(p.bleeds), direct = whole(p.direct), white = whole(p.white),
             hits = seen.hits, crits = seen.crits, phys = seen.phys, other = seen.other, unread = seen.unread, why = why,
             onTarget = math.floor((mark.onSecs or 0) * 10 + 0.5) / 10,
+            lost = not mark.ctlBlind and math.floor((mark.lostSecs or 0) * 10 + 0.5) / 10 or nil,
+            lostBy = mark.ctlBlind and "unreadable" or mark.ctlBy,
             caps = mark.caps, ap = mark.ap, crit = mark.crit, blind = mark.blind, told = mark.told, float = mark.floats,
         }
         dmTally.list[#dmTally.list + 1] = mark.rec
@@ -1202,6 +1216,26 @@ function M.MarkOnTarget(mark, now, on)
     local to = math.min(now, mark.expiresAt)
     if mark.onAt and to > mark.onAt then mark.onSecs = (mark.onSecs or 0) + (to - mark.onAt) end
     mark.onAt = on and now or nil
+end
+
+-- 1.12.1, journal only: how long of its window we had lost the control of
+-- our character (bursts[].lost, seconds), and which of the game's answers
+-- said so (bursts[].lostBy: "count", "control" or "spell", see Control.lua;
+-- "unreadable" when none could be read at some point of the window, and
+-- then no "lost"). The estimate does not use it yet.
+M.control = {}                          -- lost: true / false, nil while not known; by: the answer read
+function M.IntegrateControl(mark, now)
+    local from, to = mark.ctlAt or mark.castAt, math.min(now, mark.expiresAt)
+    if to > from then
+        if M.control.lost then mark.lostSecs = (mark.lostSecs or 0) + (to - from) end
+        if M.control.lost == nil then mark.ctlBlind = true else mark.ctlBy = M.control.by end
+        mark.ctlAt = to
+    end
+end
+function M.SetControl(lost, by)
+    local now = GetTime()
+    for _, mark in pairs(M.marks) do M.IntegrateControl(mark, now) end
+    M.control.lost, M.control.by = lost, by
 end
 
 function M.LearnDM(totals, counted)
@@ -1548,10 +1582,11 @@ function M.LogFight(totals, duration, dm, bleeds, why)
     if dm.rec then
         e.events, e.casts, e.recEnd = table.concat(dm.rec.events, " "), table.concat(dm.rec.casts, " "), dm.rec.stop
         if dm.rec.targets and #dm.rec.targets > 0 then e.targets = table.concat(dm.rec.targets, " ") end
+        if dm.rec.control and #dm.rec.control > 0 then e.control = table.concat(dm.rec.control, " ") end
     end
     s.dmlog[#s.dmlog + 1] = e
     local old = s.dmlog[#s.dmlog - M.REC.fights]
-    if old then old.events, old.casts, old.targets = nil, nil, nil end
+    if old then old.events, old.casts, old.targets, old.control = nil, nil, nil, nil end
     while #s.dmlog > M.DMLOG.keep do table.remove(s.dmlog, 1) end
 end
 
