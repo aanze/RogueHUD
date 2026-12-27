@@ -75,7 +75,7 @@ F.DM_WINDOW = { before = 0.1, after = 0.25 }
 -- under Hemorrhage's name. Critical hits are now told by their flag, so the
 -- floor only has to clear plain hits: `over` times a plain tick, a plain
 -- strike.
-F.DM_GATE = { share = 0.5, over = 1.25 }
+F.DM_GATE = { share = 0.5, over = 1.25, tick = 1.5 }
 F.GATED = 8                             -- entries with a gate (two per hit in the window)
 F.GATE = { w = 1000, h = 240, len = 60000 }
 F.DM_NOTES = 6                          -- journal lines per mark
@@ -411,12 +411,13 @@ end
 function F.TakeTick(dot, k) dot.floatTick, dot.floatFrom = k, dot.appliedAt end
 
 -- A Death Mark of ours ending now on this target: its spell id, the mark,
--- the seconds from its end (negative before).
+-- the seconds from its end (negative before). 1.13.1: also when the model has
+-- just let go of it, the fight over a moment before the burst (M.MarkOrGone).
 function F.MarkBurst(now)
     local K = ns.modules.Kill
     local M = K and K.Model
     local id = K and K.TargetId and K.TargetId()
-    local mark = M and id and M.marks and M.marks[id]
+    local mark = M and id and M.MarkOrGone and M.MarkOrGone(id)
     if not (mark and mark.expiresAt) or mark.unsure then return nil end
     local off = now - mark.expiresAt
     if off >= -F.DM_WINDOW.before and off <= F.DM_WINDOW.after then
@@ -426,7 +427,14 @@ end
 
 -- The amount from which a plain hit at that mark's end is its burst, or
 -- nil when the model has no estimate (then nothing is called a burst).
-function F.BurstGate(mark, now)
+-- 1.13.1, tick: the hit falls on the time of one of our ticks. The share of
+-- the estimate is left out: a plain hit well over our biggest plain tick is
+-- not that tick, however small beside the estimate. The estimate counts the
+-- swings to come; held away from the target none lands, and a burst under
+-- half of it was drawn as the tick (journal: 359 for 1560 estimated).
+-- `tick` times our biggest tick: another rogue's Hemorrhage, that the model
+-- does not see, makes it 1.4 times bigger.
+function F.BurstGate(mark, now, tick)
     local K = ns.modules.Kill
     local M = K and K.Model
     local id = K and K.TargetId and K.TargetId()
@@ -443,8 +451,9 @@ function F.BurstGate(mark, now)
         local unit = M.HitUnit(spell)
         if type(unit) == "number" and unit > strike then strike = unit end
     end
-    top = math.max(top, strike)
-    return math.floor(math.max(est * F.DM_GATE.share, top * F.DM_GATE.over) + 0.5)
+    local least = math.max(top, strike) * F.DM_GATE.over
+    if tick and top > 0 then return math.floor(math.max(top * F.DM_GATE.tick, least) + 0.5) end
+    return math.floor(math.max(est * F.DM_GATE.share, least) + 0.5)
 end
 
 -- A plain Physical hit while a mark of ours ends: drawn twice, as the tick
@@ -454,8 +463,8 @@ end
 function F.MarkHit(now, amount, crit)
     local id, mark, off = F.MarkBurst(now)
     if not id then return nil end
-    local gate = F.BurstGate(mark, now)
     local tick, dTick = F.BleedTick(now)
+    local gate = F.BurstGate(mark, now, tick)
     local plain, burst
     if gate and not crit then
         local kind = tick and (crit and "crit" or "tick") or (grouped() and "other" or (crit and "crit" or "white"))
@@ -472,7 +481,7 @@ function F.MarkHit(now, amount, crit)
         if mark.rec then mark.rec.float = mark.floats end
         local K = ns.modules.Kill
         if K and K.Diag then
-            K.Diag("dm float", { off = math.floor(off * 1000 + 0.5), gate = gate or "no estimate", crit = crit or nil,
+            K.Diag("dm float", { off = math.floor(off * 1000 + 0.5), gate = gate or "no estimate", crit = crit or nil, dropped = mark.dropped,
                 tick = dTick and math.floor(dTick * 1000 + 0.5) or nil,
                 set = crit and "critical: not the burst" or gate and ((burst and burst.gateSet and plain and plain.gateSet) and "yes" or "refused") or nil })
         end

@@ -2263,7 +2263,7 @@ NightbladeMenuCatcher.scripts.OnClick(NightbladeMenuCatcher)""")
     r.expect("34 + L1.label:GetStringWidth() <= L1.boxes[1].points[1][4] and L1.reset.label:GetStringWidth() < L1.reset.width and L1.boxes[5].points[1][4] + 32 + 6 + L1.reset.width <= L1.width", "they fit the line")
     r.do("L1.boxes[1]:SetText('13'); L1.boxes[1].scripts.OnEnterPressed(L1.boxes[1])")
     r.expect("W.sources[1].note.text == 'Minuterie depuis ton dernier Rupture : 13, 14, 16, 18, 20 s (réglé par toi). Lu dans sa description : 12, 14, 16, 18, 20 s.'", "set by the user")
-    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.13.0'", "the other French texts; the version")
+    r.expect("RH.LOCALES.fr['lasts (s)'] == 'dure (s)' and RH.LOCALES.fr['Timer from your last %s: %s.'] == 'Minuterie depuis ton dernier %s : %s.' and RH.VERSION == '1.13.1'", "the other French texts; the version")
 
 
 def spell_picker_runs():
@@ -4638,13 +4638,63 @@ function At(t) Advance(t - GetTime()) end
     r = run("burst beside a tick")
     r.do('Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11275); T0 = GetTime(); Advance(1.95)')
     r.do('STATE.targetCP = 5; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
-    r.do("At(T0 + 2); Hit(nil, 110); At(T0 + 4); Hit(nil, 110); At(T0 + 6); Hit(nil, 110); At(T0 + 8); Hit(nil, 150); Hit(nil, 2000)")
+    r.do("At(T0 + 2); Hit(nil, 110); At(T0 + 4); Hit(nil, 110); At(T0 + 6); Hit(nil, 110); At(T0 + 8); Hit(nil, 110); Hit(nil, 2000)")
     r.expect("Kinds('burst') == 2 and Kinds('tick') == 2", "two hits in the frame: each drawn both ways")
     r.expect("Seen('burst') == 1 and Seen('tick') == 1", "one is seen as the tick, the other as the burst")
     r.expect(f"GateShows({FT}.live[#{FT}.live].gate) and {FT}.live[#{FT}.live].kind == 'burst' and not GateShows({FT}.live[#{FT}.live - 2].gate)",
-             "the burst is the hit of 2000, not the tick of 150")
+             "the burst is the hit of 2000, not the tick of 110")
     r.expect(f"{FT}.live[#{FT}.live - 3].kind == 'tick' and {FT}.live[#{FT}.live - 3].tex == RH.SpellTexture(11275) and GateShows({FT}.live[#{FT}.live - 3].gate)",
              "the tick keeps Rupture's icon")
+    # 1.13.1, from a real fight (2026-12-27): the fight ended 66 ms before the mark's computed end, the model dropped
+    # the mark there, and the burst that landed 4 ms after that end was drawn as anybody's hit. With a bleed tick due
+    # at that time (Garrote cast 3 s before the mark: its third tick falls on the mark's end) it took the tick's icon.
+    END = 'inCombat = false; Fire("PLAYER_REGEN_ENABLED")'
+
+    def garrote_mark(name, before="", early=0.066):
+        r = run(name)
+        r.do(before + 'Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11290); T0 = GetTime(); Advance(3)')
+        r.do('Hit(nil, 160); STATE.targetCP = 5; Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
+        r.do(f"local _, m = next({M}.marks); MK = m; GoTo(T0 + 6); Hit(nil, 320); Advance(0.5)")
+        r.expect("MK ~= nil and MK.est > 0 and Kinds('tick') >= 1", "a mark with an estimate, Garrote ticking")
+        r.do(f"GoTo(MK.expiresAt - {early})")
+        return r
+    BURST = f"{FT}.live[#{FT}.live].kind == 'burst' and {FT}.live[#{FT}.live].tex == RH.SpellTexture(1325758)"
+    r = garrote_mark("fight over just before the burst")
+    r.do(END + "; GoTo(MK.expiresAt + 0.004)")
+    r.expect(f"next({M}.marks) == nil", "the model has dropped the mark with the fight")
+    r.do("Hit(nil, 971)")
+    r.expect(f"Kinds('burst') == 1 and Seen('burst') == 1 and {BURST}", "the burst is seen as Death Mark all the same")
+    r.expect(f"not GateShows({FT}.live[#{FT}.live - 1].gate)", "and not as Garrote's tick")
+    r.expect("Note('dm float', 'dropped', 'fight over') ~= nil", "journal: a mark the model had dropped, and why")
+    r.do("Hit(nil, 110)")
+    r.expect("Seen('burst') == 1 and Kinds('burst') == 2", "Garrote's own tick in the same frame is not seen as a burst")
+    r.do("GoTo(MK.expiresAt + 0.3); Hit(nil, 971)")
+    r.expect("Kinds('burst') == 2", "0.3 s after the end: nothing is its burst any more")
+    r.do("R0 = RH.modules.Kill.Model.DMRatio(); METER.spells = { [1325758] = 971, [11290] = 480 }; Advance(3)")
+    r.expect("(function() local l = NightbladeDB.killModel.dmlog; local e = l and l[#l]; return e and e.meter == 971 and e.killed ~= nil and #e.bursts == 1"
+             " and e.bursts[1].why == 'fight over' and e.bursts[1].float == '4:burst 4:burst' end)()", "the fight is kept in dmlog, with how its burst was drawn")
+    r.expect("RH.modules.Kill.Model.DMRatio() == R0", "and teaches the ratio nothing")
+    r = garrote_mark("fight over long before the burst", early=2)
+    r.do(END + "; GoTo(MK.expiresAt + 0.004); Hit(nil, 971)")
+    r.expect(f"Seen('burst') == 1 and {BURST} and MK.rec == nil", "out of the fight 2 s before the end, the target alive: its burst is seen; no record of the fight")
+    r = garrote_mark("fight over between the end and the burst")
+    r.do("GoTo(MK.expiresAt + 0.01); " + END + "; GoTo(MK.expiresAt + 0.05); Hit(nil, 971)")
+    r.expect(f"Seen('burst') == 1 and {BURST} and MK.rec ~= nil and MK.rec.float == '50:burst'", "the burst too, on the fight's record")
+    HIDDEN = "STATE.secretGuid = true; STATE.plateToken = 'nameplate7'; "
+    r = garrote_mark("plate gone before the burst", HIDDEN)
+    r.do("STATE.plateToken = nil; Fire('NAME_PLATE_UNIT_REMOVED', 'nameplate7'); GoTo(MK.expiresAt + 0.004); Hit(nil, 971)")
+    r.expect(f"Seen('burst') == 1 and {BURST}", "hidden GUID, the plate removed just before the burst: still the same target, its burst is seen")
+    r = garrote_mark("another target after the fight", HIDDEN)
+    r.do(END + "; Fire('NAME_PLATE_UNIT_REMOVED', 'nameplate7'); Fire('PLAYER_TARGET_CHANGED'); GoTo(MK.expiresAt + 0.004); Hit(nil, 971)")
+    r.expect("Kinds('burst') == 0", "another mob under the same plate token: a hit on it is not the mark's burst")
+    # 1.13.1: held away from the target, no swing lands and the burst falls far under the estimate.
+    r = garrote_mark("small burst on a tick's time", "IsInGroup = function() return true end; ")
+    r.do("GoTo(MK.expiresAt + 0.004); MK.est = 1560; Hit(nil, 359)")
+    r.expect(f"MK.est * 0.5 > 359 and Seen('burst') == 1 and {BURST}", "a plain hit well over our biggest tick is not the tick: the burst, though under half the estimate")
+    r.do("MK.est = 1560; Hit(nil, 110)")
+    r.expect(f"Seen('burst') == 1 and GateShows({FT}.live[#{FT}.live - 1].gate) and {FT}.live[#{FT}.live - 1].kind == 'tick'", "the tick itself stays a tick")
+    r.expect(f"{FT}.BurstGate(MK, GetTime(), 11290) == 150", "the threshold there: 1.5 x our tick (100)")
+    r.expect(f"{FT}.BurstGate(MK, GetTime()) == 780", "away from a tick's time, in a group: half the estimate still")
     # Nothing stored: no estimate, nothing is called a burst.
     r = run("burst without an estimate")
     r.do('STATE.targetCP = 5; Advance(0.1); Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1325758)')
@@ -4972,7 +5022,7 @@ def licence_runs():
         errors.append("LICENSE is not the GPL v3 text")
     if "## X-License: GPL-3.0-or-later" not in read("Nightblade.toc"):
         errors.append("toc: X-License missing")
-    if "## Version: 1.13.0" not in read("Nightblade.toc"):
+    if "## Version: 1.13.1" not in read("Nightblade.toc"):
         errors.append("toc: version")
     cr = read("CREDITS.md")
     for need in ("Ironship", "GPL-3.0-or-later", "Joe Greive", "MIT", "SmoothAnimatedBars", "0.9.155", "RoguecraftForever", "RogueResources",

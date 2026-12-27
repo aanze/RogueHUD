@@ -55,7 +55,7 @@ M.IKS = { ids = { 14174 }, perRank = 0.05, maxRank = 2,          -- Improved Kid
 -- grace: how long after its end a mark waits for the burst to be seen
 -- (the target's health changing); early: how soon before its end a health
 -- change counts as the burst (1.0.2).
-M.DM = { duration = 6, grace = 0.3, early = 0.05, doubled = { garrote = true, rupture = true } }
+M.DM = { duration = 6, grace = 0.3, early = 0.05, over = 0.1, doubled = { garrote = true, rupture = true } }
 M.LEARN = { min = 0.5, max = 3, cap = 10, retry = 0.5, tries = 20, critMult = 2 }
 
 M.dots = {}      -- guid -> key -> dot
@@ -480,7 +480,8 @@ function M.OnCast(key, spellID, cp)
         local n = math.max(1, math.min((cp and cp > 0) and cp or 1, #caps))
         local cdg, why = M.CdGFactor(pcts[n], n, spellID)
         local pct = pcts[n] * cdg
-        local mark = { castAt = now, expiresAt = now + M.DM.duration, points = n, pct = pct, cap = caps[n], past = {}, onAt = now }
+        local mark = { castAt = now, expiresAt = now + M.DM.duration, points = n, pct = pct, cap = caps[n], past = {}, onAt = now,
+                       stand = K.stand and K.stand.n }
         -- 1.4.8, journal only: the cap's formula is in the client's data
         -- ((156 + 245 n + 0.04 n AP) x (1 + crit) x 1.5 x Coup de Grace at rank
         -- 4, build 71542); the five caps with the attack power and the crit
@@ -554,7 +555,9 @@ ns.On("NAME_PLATE_UNIT_REMOVED", function(_, token)
     -- to 0.11.20 it was dropped, and the learned ratio doubled: the meter
     -- had two bursts for one estimate).
     local mark = M.marks[k]
-    if mark and GetTime() >= mark.expiresAt then M.FinishMark(k, "plate removed after the burst") end
+    if mark and GetTime() >= mark.expiresAt then M.FinishMark(k, "plate removed after the burst")
+    elseif mark then M.KeepGone(k, mark, "plate removed") end
+    if M.gone and M.gone.guid == k then M.gone.guid = nil end       -- the token may go to another mob
     M.dots[k], M.amps[k], M.marks[k], M.hitlog[k] = nil, nil, nil, nil
 end)
 
@@ -1238,8 +1241,29 @@ function M.MarkWindow(whole, cap, grouped)
     return math.min(lo, hi), hi, m
 end
 
+-- 1.13.1: the last mark taken out of M.marks, for the display of its burst
+-- (FloatText.lua). The burst's hit may be announced after the mark is gone:
+-- the fight that ends (or the plate that goes) with it comes first. A real
+-- fight, 2026-12-27: over 66 ms before the mark's computed end, its burst
+-- 4 ms after that end, drawn as anybody's hit. Nothing is estimated nor
+-- learned from it. guid: nil once its stand-in key may name another mob.
+function M.KeepGone(guid, mark, why)
+    if not mark then return end
+    mark.dropped = why
+    M.gone = { guid = guid, mark = mark }
+end
+-- The mark on the current target, or the last one gone if it was on it: cast
+-- on it with no change of target since, or kept under the same key.
+function M.MarkOrGone(id)
+    local mark = id and M.marks[id]
+    if mark then return mark end
+    local g = M.gone
+    if id and g and (g.guid == id or (g.mark.stand ~= nil and g.mark.stand == (K.stand and K.stand.n))) then return g.mark end
+end
+
 function M.FinishMark(guid, why)
     local mark = M.marks[guid]
+    M.KeepGone(guid, mark, why or "finished")
     if mark and mark.est and mark.est >= 1 and not mark.tallied then estimate(guid, mark, mark.expiresAt, true) end
     M.marks[guid] = nil
     if mark and mark.est and mark.est >= 1 and not mark.tallied then
@@ -1703,9 +1727,17 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     fightStart = nil
     -- A burst already due is counted; one still to come when the fight ends
     -- (the mob died first) never happened: dropped, not counted.
+    -- 1.13.1: bursts come from 91 ms before the computed end on (FloatText.lua,
+    -- F.DM_WINDOW): a fight over that close to it had its burst too. It is
+    -- kept in dmlog, marked as over right after the burst: it teaches nothing.
     local nowEnd = GetTime()
     for guid, mark in pairs(M.marks) do
-        if nowEnd >= mark.expiresAt then M.FinishMark(guid) else M.marks[guid] = nil end
+        if nowEnd >= mark.expiresAt then M.FinishMark(guid)
+        elseif nowEnd >= mark.expiresAt - M.DM.over then M.FinishMark(guid, "fight over")
+        else
+            M.KeepGone(guid, mark, "fight over")
+            M.marks[guid] = nil
+        end
     end
     local dm = { expected = dmTally.expected, n = dmTally.n, list = dmTally.list, blind = dmTally.blind, rec = M.TakeRecord() }
     -- 1.9.1: a burst that killed its target shows on the meter as the health
